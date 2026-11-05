@@ -1,0 +1,45 @@
+# 原始数据与外部资料（不进入 Git）
+数据/
+参考论文/
+github项目/
+*.parquet
+*.xlsx
+*.xls
+*.docx
+*.pdf
+*.zip
+
+# 模型、检查点与运行产物
+outputs/
+checkpoints/
+weights/
+runs/
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.onnx
+*.npz
+*.npy
+*.pkl
+*.joblib
+
+# 环境与缓存
+.venv/
+.venvs/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# 临时文件与日志
+tmp/
+*.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
+desktop.ini
