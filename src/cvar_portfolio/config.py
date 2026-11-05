@@ -28,6 +28,7 @@ import yaml
 
 __all__ = [
     "AlphaConfig",
+    "AlphaModelConfig",
     "BootstrapConfig",
     "CandidateConfig",
     "ConfigError",
@@ -247,6 +248,24 @@ class FixedFactorConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class AlphaModelConfig:
+    """Frozen LightGBM search space for one alpha model (design §10.3).
+
+    ``grid`` holds the exact candidate parameter sets of the implementation
+    default search space; the walk-forward coordinator (plan Stage 3 Task 3)
+    selects among them on validation folds. Every value is a plain number so
+    the grid can be hashed into the model id and the config fingerprint.
+    """
+
+    objective: str
+    eval_at: tuple[int, ...]
+    n_estimators: int
+    early_stopping_rounds: int
+    random_state: int
+    grid: tuple[Mapping[str, float | int], ...]
+
+
+@dataclass(frozen=True, slots=True)
 class AlphaConfig:
     main_model: str
     label_bins: int
@@ -257,6 +276,8 @@ class AlphaConfig:
     factor_combination: str
     fixed_factors: tuple[FixedFactorConfig, ...]
     label_range: tuple[int, int]
+    lambdarank: AlphaModelConfig
+    regression: AlphaModelConfig
 
 
 @dataclass(frozen=True, slots=True)
@@ -465,6 +486,16 @@ _ALPHA_KEYS = (
     "factor_combination",
     "fixed_factors",
     "label_range",
+    "lambdarank",
+    "regression",
+)
+_ALPHA_MODEL_KEYS = (
+    "objective",
+    "eval_at",
+    "n_estimators",
+    "early_stopping_rounds",
+    "random_state",
+    "grid",
 )
 _FIXED_FACTOR_KEYS = ("name", "sign")
 _FOLD_KEYS = (
@@ -794,6 +825,43 @@ def _load_rule_baseline(root: Mapping[str, Any]) -> RuleBaselineConfig:
     )
 
 
+def _load_alpha_model(
+    section: Mapping[str, Any], key: str, where: str
+) -> AlphaModelConfig:
+    model_where = f"{where}.{key}"
+    model_section = _mapping(section, key, _ALPHA_MODEL_KEYS, model_where)
+
+    raw_grid = _sequence(model_section, "grid", model_where)
+    grid: list[Mapping[str, float | int]] = []
+    for index, entry in enumerate(raw_grid):
+        entry_where = f"{model_where}.grid[{index}]"
+        if not isinstance(entry, Mapping) or not entry:
+            raise ConfigError(f"{entry_where} must be a non-empty mapping")
+        parameters: dict[str, float | int] = {}
+        for name, value in entry.items():
+            if not isinstance(name, str) or not name.strip():
+                raise ConfigError(f"{entry_where} has an invalid parameter name {name!r}")
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ConfigError(
+                    f"{entry_where}.{name} must be a number, got {value!r}"
+                )
+            parameters[name] = value
+        grid.append(parameters)
+    if not grid:
+        raise ConfigError(f"{model_where}.grid must not be empty")
+
+    return AlphaModelConfig(
+        objective=_string(model_section, "objective", model_where),
+        eval_at=_integer_list(model_section, "eval_at", model_where),
+        n_estimators=_integer(model_section, "n_estimators", model_where),
+        early_stopping_rounds=_integer(
+            model_section, "early_stopping_rounds", model_where
+        ),
+        random_state=_integer(model_section, "random_state", model_where),
+        grid=tuple(grid),
+    )
+
+
 def _load_alpha(root: Mapping[str, Any]) -> AlphaConfig:
     section = _mapping(root, "alpha", _ALPHA_KEYS, "config")
     where = "config.alpha"
@@ -830,6 +898,8 @@ def _load_alpha(root: Mapping[str, Any]) -> AlphaConfig:
         factor_combination=_string(section, "factor_combination", where),
         fixed_factors=tuple(factors),
         label_range=(label_range[0], label_range[1]),
+        lambdarank=_load_alpha_model(section, "lambdarank", where),
+        regression=_load_alpha_model(section, "regression", where),
     )
 
 
@@ -1017,6 +1087,31 @@ def _validate(config: ExperimentConfig) -> None:
             raise ConfigError(
                 f"config.alpha.fixed_factors[{factor.name}].sign must be -1 or 1"
             )
+    if alpha.lambdarank.objective != "lambdarank":
+        raise ConfigError(
+            "config.alpha.lambdarank.objective must be 'lambdarank', got "
+            f"{alpha.lambdarank.objective!r}"
+        )
+    if alpha.regression.objective != "regression":
+        raise ConfigError(
+            "config.alpha.regression.objective must be 'regression', got "
+            f"{alpha.regression.objective!r}"
+        )
+    for name, model in (
+        ("lambdarank", alpha.lambdarank),
+        ("regression", alpha.regression),
+    ):
+        where = f"config.alpha.{name}"
+        if model.n_estimators < 1:
+            raise ConfigError(f"{where}.n_estimators must be positive")
+        if model.early_stopping_rounds < 0:
+            raise ConfigError(f"{where}.early_stopping_rounds must be non-negative")
+        if model.random_state < 0:
+            raise ConfigError(f"{where}.random_state must be non-negative")
+        if any(value < 1 for value in model.eval_at):
+            raise ConfigError(f"{where}.eval_at values must be positive")
+        if not model.grid:
+            raise ConfigError(f"{where}.grid must not be empty")
 
     folds = config.folds
     if folds.purge_trading_days < 5:

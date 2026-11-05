@@ -143,6 +143,28 @@ alpha:
     - { name: max_drawdown_60, sign: -1 }
     - { name: amihud_illiquidity_20, sign: -1 }
   label_range: [0, 19]
+  # 设计 §10.3：LightGBM 搜索空间为“实现者默认”，在此固化；每项都是数值，
+  # 参与配置指纹与模型 ID 哈希。评测阶段由走步协调器只用验证折选择。
+  lambdarank:
+    objective: lambdarank
+    eval_at: [50]
+    n_estimators: 400
+    early_stopping_rounds: 50
+    random_state: 7
+    grid:
+      - { num_leaves: 15, learning_rate: 0.05, min_child_samples: 100, feature_fraction: 0.80, bagging_fraction: 0.80, bagging_freq: 1, lambda_l2: 1.0 }
+      - { num_leaves: 31, learning_rate: 0.03, min_child_samples: 200, feature_fraction: 0.70, bagging_fraction: 0.70, bagging_freq: 1, lambda_l2: 5.0 }
+      - { num_leaves: 63, learning_rate: 0.02, min_child_samples: 400, feature_fraction: 0.60, bagging_fraction: 0.60, bagging_freq: 1, lambda_l2: 10.0 }
+  regression:
+    objective: regression
+    eval_at: []
+    n_estimators: 400
+    early_stopping_rounds: 50
+    random_state: 7
+    grid:
+      - { num_leaves: 15, learning_rate: 0.05, min_child_samples: 100, feature_fraction: 0.80, bagging_fraction: 0.80, bagging_freq: 1, lambda_l2: 1.0 }
+      - { num_leaves: 31, learning_rate: 0.03, min_child_samples: 200, feature_fraction: 0.70, bagging_fraction: 0.70, bagging_freq: 1, lambda_l2: 5.0 }
+      - { num_leaves: 63, learning_rate: 0.02, min_child_samples: 400, feature_fraction: 0.60, bagging_fraction: 0.60, bagging_freq: 1, lambda_l2: 10.0 }
 
 # 设计 §10.1 / §10.2：三折滚动验证 + 锁定样本外测试
 folds:
