@@ -1,0 +1,6 @@
+extends: ../main.yaml
+suite: core
+label: static_cvar
+strategy:
+  dynamic_budget: false
+  static_state: normal

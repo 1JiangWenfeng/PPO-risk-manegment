@@ -1,0 +1,5 @@
+extends: ../main.yaml
+suite: core
+label: factor_alpha
+strategy:
+  alpha_source: fixed_factor

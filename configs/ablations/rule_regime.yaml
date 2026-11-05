@@ -1,0 +1,5 @@
+extends: ../main.yaml
+suite: comparison
+label: rule_regime
+strategy:
+  regime_source: rule

@@ -1,0 +1,9 @@
+extends: ../main.yaml
+suite: robustness
+runs:
+  - label: cvar_90_252
+    dimension: risk
+    cvar: { alpha: 0.90, scenarios: 252 }
+  - label: cvar_95_504
+    dimension: risk
+    cvar: { alpha: 0.95, scenarios: 504 }

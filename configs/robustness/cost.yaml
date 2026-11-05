@@ -1,0 +1,12 @@
+extends: ../main.yaml
+suite: robustness
+runs:
+  - label: cost_5bp
+    dimension: cost
+    cost: { per_side_rate: 0.005 }
+  - label: cost_20bp
+    dimension: cost
+    cost: { per_side_rate: 0.020 }
+  - label: cost_30bp
+    dimension: cost
+    cost: { per_side_rate: 0.030 }

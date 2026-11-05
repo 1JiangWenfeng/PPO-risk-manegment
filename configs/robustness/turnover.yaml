@@ -1,0 +1,9 @@
+extends: ../main.yaml
+suite: robustness
+runs:
+  - label: turnover_30
+    dimension: turnover
+    turnover: { cap: 0.30 }
+  - label: turnover_70
+    dimension: turnover
+    turnover: { cap: 0.70 }
