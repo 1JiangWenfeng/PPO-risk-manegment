@@ -8,6 +8,9 @@ design makes load-bearing:
 * the scenario matrix and the budget stop on that date;
 * price drift between two signal dates moves the pre-trade weights;
 * a missing close is carried for at most five trading days, then written off;
+* the budget scale is fitted once per month on data before the retrain date and
+  frozen for the month, and ``scale_history_end`` caps the window in a backtest;
+* a signal date without usable scores holds the book instead of liquidating it;
 * the solver's target CVaR and the executed book's actual CVaR are separate;
 * identical inputs reproduce identical frames and manifest hashes.
 """
@@ -33,15 +36,21 @@ from cvar_portfolio.backtest.engine import (
     reference_daily_returns,
     run_backtest,
 )
-from cvar_portfolio.backtest.ledger import PortfolioLedger
+from cvar_portfolio.backtest.ledger import PortfolioLedger, Position
 from cvar_portfolio.config import ExperimentConfig
-from cvar_portfolio.risk import BudgetGrid, build_scenarios, empirical_cvar
+from cvar_portfolio.risk import (
+    BudgetGrid,
+    build_scenarios,
+    calibrate_budget_scale,
+    empirical_cvar,
+)
 
 FIRST_SIGNAL = dt.date(2024, 1, 12)
 SECOND_SIGNAL = dt.date(2024, 1, 19)
 THIRD_SIGNAL = dt.date(2024, 1, 26)
 FIRST_EXEC = dt.date(2024, 1, 15)
 SECOND_EXEC = dt.date(2024, 1, 22)
+THIRD_EXEC = dt.date(2024, 1, 29)
 
 
 @pytest.fixture(scope="module")
@@ -246,6 +255,9 @@ def test_target_and_actual_cvar_are_separate_measurements(
         "actual_cvar",
         "target_violation",
         "actual_violation",
+        "scale",
+        "scale_as_of",
+        "scale_rows",
     ]
 
     solved = artifacts.solves.select(
@@ -315,7 +327,11 @@ def test_target_and_actual_cvar_are_separate_measurements(
         pl.col("signal_date") == signal
     ).row(0, named=True)
     assert deviated_row["target_cvar"] == pytest.approx(base_row["target_cvar"])
-    assert deviated_row["actual_cvar"] < base_row["actual_cvar"] - 5e-4
+    # The unfilled buy removes most of the book's loss tail, so the executed
+    # CVaR drops well below what was targeted -- measured against the same book
+    # it is a separate quantity, not a restatement of ``target_cvar``.
+    assert base_row["actual_cvar"] > 0.0
+    assert deviated_row["actual_cvar"] < 0.8 * base_row["actual_cvar"]
 
 
 def test_identical_runs_reproduce_frames_and_manifest(
@@ -385,3 +401,429 @@ def test_reference_daily_returns_rejects_an_empty_window() -> None:
             candidates=2,
             model=fx.MODEL,
         )
+
+
+# --------------------------------------------------------------------------- #
+# Budget scale window (design §11.3): training window only, monthly freeze
+# --------------------------------------------------------------------------- #
+def _probe_reference(
+    shock_from: dt.date | None = None, shock: float = -0.5
+) -> tuple[np.ndarray, tuple[dt.date, ...]]:
+    """A reference series whose losses deepen over time.
+
+    The median rolling CVaR therefore grows with the length of the window, so a
+    scale fitted on a longer history is measurably different from one fitted on
+    a shorter history. This makes "which observations produced this budget"
+    observable instead of coincidental.
+
+    Args:
+        shock_from: When given, every return dated on or after it is replaced by
+            ``shock``, which models observations that arrive after a signal.
+        shock: Replacement return.
+    """
+    days = tuple(day for day in fx.trading_days() if day <= fx.WINDOW_END)
+    values = np.array([-0.001 * (index + 1) for index in range(len(days))])
+    if shock_from is not None:
+        values = np.array(
+            [
+                shock if day >= shock_from else value
+                for day, value in zip(days, values, strict=True)
+            ]
+        )
+    return values, days
+
+
+def _scale_oracle(
+    config: ExperimentConfig, stop: int, shock_from: dt.date | None = None
+) -> float:
+    """Independently calibrate the scale on the first ``stop`` probe returns."""
+    grid = BudgetGrid.from_config(config)
+    returns, dates = _probe_reference(shock_from=shock_from)
+    return calibrate_budget_scale(returns[:stop], grid, dates=dates[:stop]).scale
+
+
+def _audit_by_signal(
+    artifacts: BacktestArtifacts,
+) -> dict[dt.date, dict[str, object]]:
+    return {
+        row["signal_date"]: row for row in artifacts.cvar_audit.iter_rows(named=True)
+    }
+
+
+def test_monthly_scale_is_fitted_once_at_the_first_signal_of_the_month(
+    config: ExperimentConfig,
+) -> None:
+    returns, dates = _probe_reference()
+    inputs = replace(fx.inputs(), reference_returns=returns, reference_dates=dates)
+    artifacts = run_backtest(inputs, fx.strategy(), config)
+
+    audit = _audit_by_signal(artifacts)
+    expected = _scale_oracle(config, stop=8)  # 2024-01-02 .. 2024-01-11
+    for day in fx.WINDOW_SIGNALS:
+        assert audit[day]["scale"] == pytest.approx(expected, rel=1e-12)
+        assert audit[day]["scale_as_of"] == dt.date(2024, 1, 11)
+        assert audit[day]["scale_rows"] == 8
+
+    # A weekly refit re-reads the reference series at every signal date, so the
+    # mid-month scale is a strictly different number.
+    weekly = run_backtest(inputs, fx.strategy(scale_refit="weekly"), config)
+    weekly_audit = _audit_by_signal(weekly)
+    assert weekly_audit[FIRST_SIGNAL]["scale"] == pytest.approx(expected, rel=1e-12)
+    assert weekly_audit[THIRD_SIGNAL]["scale"] != pytest.approx(expected, rel=1e-9)
+    assert weekly_audit[THIRD_SIGNAL]["scale_rows"] > weekly_audit[FIRST_SIGNAL][
+        "scale_rows"
+    ]
+    # The frozen month therefore spends a different budget than the weekly refit.
+    assert audit[THIRD_SIGNAL]["budget"] != pytest.approx(
+        weekly_audit[THIRD_SIGNAL]["budget"], rel=1e-9
+    )
+
+
+def test_reference_returns_after_the_month_anchor_cannot_move_the_scale(
+    config: ExperimentConfig,
+) -> None:
+    returns, dates = _probe_reference()
+    shocked, shocked_dates = _probe_reference(shock_from=dt.date(2024, 1, 16))
+    base = run_backtest(
+        replace(fx.inputs(), reference_returns=returns, reference_dates=dates),
+        fx.strategy(),
+        config,
+    )
+    perturbed = run_backtest(
+        replace(
+            fx.inputs(), reference_returns=shocked, reference_dates=shocked_dates
+        ),
+        fx.strategy(),
+        config,
+    )
+
+    assert_frame_equal(base.cvar_audit, perturbed.cvar_audit)
+    assert_frame_equal(base.targets, perturbed.targets)
+    assert_frame_equal(base.solves, perturbed.solves)
+    assert_frame_equal(base.daily, perturbed.daily)
+
+
+def test_scale_history_end_caps_the_reference_window(
+    config: ExperimentConfig,
+) -> None:
+    shocked, shocked_dates = _probe_reference(shock_from=dt.date(2024, 1, 11))
+    capped_inputs = replace(
+        fx.inputs(),
+        reference_returns=shocked,
+        reference_dates=shocked_dates,
+        scale_history_end=dt.date(2024, 1, 11),
+    )
+    capped = run_backtest(capped_inputs, fx.strategy(), config)
+
+    audit = _audit_by_signal(capped)
+    expected = _scale_oracle(config, stop=7, shock_from=dt.date(2024, 1, 11))
+    normal = BudgetGrid.from_config(
+        config, fx.strategy().multipliers
+    ).multipliers[config.states.state_index("normal")]
+    for day in fx.WINDOW_SIGNALS:
+        assert audit[day]["scale"] == pytest.approx(expected, rel=1e-12)
+        assert audit[day]["scale_as_of"] < dt.date(2024, 1, 11)
+        assert audit[day]["scale_rows"] == 7
+        assert audit[day]["budget"] == pytest.approx(expected * normal, rel=1e-12)
+
+    # The cap alone excludes the later observations: the same series without it
+    # reads them and produces a different scale.
+    uncapped = run_backtest(
+        replace(
+            fx.inputs(), reference_returns=shocked, reference_dates=shocked_dates
+        ),
+        fx.strategy(),
+        config,
+    )
+    assert _audit_by_signal(uncapped)[THIRD_SIGNAL]["scale"] != pytest.approx(
+        expected, rel=1e-9
+    )
+
+
+# --------------------------------------------------------------------------- #
+# Missing scores (design §18): hold the book, count the fallback
+# --------------------------------------------------------------------------- #
+def test_a_signal_date_without_scores_holds_the_book_unchanged(
+    config: ExperimentConfig,
+) -> None:
+    scores = fx.scores().filter(pl.col("signal_date") != SECOND_SIGNAL)
+    artifacts = run_backtest(
+        replace(fx.inputs(), scores=scores), fx.strategy(), config
+    )
+
+    solve = artifacts.solves.filter(
+        pl.col("signal_date") == SECOND_SIGNAL
+    ).row(0, named=True)
+    assert solve["solver_status"] == "no_signal_data"
+    assert "score" in solve["fallback_reason"]
+    assert fx.MODEL in solve["fallback_reason"]
+
+    # No target is produced, so nothing is executed and the book is untouched.
+    assert (
+        artifacts.targets.filter(pl.col("signal_date") == SECOND_SIGNAL).height == 0
+    )
+    assert artifacts.trades.filter(pl.col("exec_date") == SECOND_EXEC).height == 0
+
+    before = artifacts.actuals.filter(
+        pl.col("trade_date") == SECOND_SIGNAL
+    ).sort("ts_code")
+    after = artifacts.actuals.filter(pl.col("trade_date") == SECOND_EXEC).sort(
+        "ts_code"
+    )
+    assert before.height == 2
+    assert_frame_equal(
+        before.select("ts_code", "shares"), after.select("ts_code", "shares")
+    )
+
+    # The fallback is emitted and counted once per affected signal date.
+    assert (
+        artifacts.solves.filter(
+            pl.col("solver_status") == "no_signal_data"
+        ).height
+        == 1
+    )
+
+
+def test_nonfinite_scores_are_dropped_from_the_ranking_and_counted(
+    config: ExperimentConfig,
+) -> None:
+    scores = fx.scores().with_columns(
+        pl.when(
+            (pl.col("signal_date") == FIRST_SIGNAL) & (pl.col("ts_code") == "CCC")
+        )
+        .then(None)
+        .otherwise(pl.col("score_percentile"))
+        .alias("score_percentile")
+    )
+    artifacts = run_backtest(
+        replace(fx.inputs(), scores=scores), fx.strategy(), config
+    )
+
+    solve = artifacts.solves.filter(
+        pl.col("signal_date") == FIRST_SIGNAL
+    ).row(0, named=True)
+    assert solve["solver_status"] != "no_signal_data"
+    assert "dropped_nonfinite_scores=1" in solve["fallback_reason"]
+
+    candidates = artifacts.targets.filter(
+        (pl.col("signal_date") == FIRST_SIGNAL) & pl.col("can_increase")
+    )
+    assert sorted(candidates["ts_code"]) == ["AAA", "BBB"]
+
+
+def test_a_signal_date_whose_scores_are_all_nonfinite_falls_back(
+    config: ExperimentConfig,
+) -> None:
+    scores = fx.scores().with_columns(
+        pl.when(pl.col("signal_date") == THIRD_SIGNAL)
+        .then(None)
+        .otherwise(pl.col("score_percentile"))
+        .alias("score_percentile")
+    )
+    artifacts = run_backtest(
+        replace(fx.inputs(), scores=scores), fx.strategy(), config
+    )
+
+    solve = artifacts.solves.filter(
+        pl.col("signal_date") == THIRD_SIGNAL
+    ).row(0, named=True)
+    assert solve["solver_status"] == "no_signal_data"
+    assert "dropped_nonfinite_scores=3" in solve["fallback_reason"]
+    assert artifacts.trades.filter(pl.col("exec_date") == THIRD_EXEC).height == 0
+    assert_frame_equal(
+        artifacts.actuals.filter(pl.col("trade_date") == THIRD_SIGNAL)
+        .sort("ts_code")
+        .select("ts_code", "shares"),
+        artifacts.actuals.filter(pl.col("trade_date") == THIRD_EXEC)
+        .sort("ts_code")
+        .select("ts_code", "shares"),
+    )
+
+
+# --------------------------------------------------------------------------- #
+# Optimisation candidate set (design §7.2)
+# --------------------------------------------------------------------------- #
+def _panel_without_returns(
+    panel: pl.DataFrame, code: str, start: dt.date, end: dt.date
+) -> pl.DataFrame:
+    """Blank the ``pct_chg`` of ``code`` inside ``[start, end]``."""
+    mask = (pl.col("ts_code") == code) & pl.col("trade_date").is_between(start, end)
+    return panel.with_columns(
+        pl.when(mask).then(None).otherwise(pl.col("pct_chg")).alias("pct_chg")
+    )
+
+
+def _invalid_aaa_panel() -> pl.DataFrame:
+    """``AAA`` has no usable return on 5 of the 6 scenarios ending 2024-01-19."""
+    return _panel_without_returns(
+        fx.panel(), "AAA", dt.date(2024, 1, 15), SECOND_SIGNAL
+    )
+
+
+def test_scenario_invalid_candidate_is_dropped_and_backfilled(
+    config: ExperimentConfig,
+) -> None:
+    artifacts = run_backtest(
+        fx.inputs(panel_frame=_invalid_aaa_panel()), fx.strategy(), config
+    )
+
+    solve = artifacts.solves.filter(
+        pl.col("signal_date") == SECOND_SIGNAL
+    ).row(0, named=True)
+    assert solve["solver_status"] not in ("no_signal_data", "no_candidates")
+
+    rows = artifacts.targets.filter(pl.col("signal_date") == SECOND_SIGNAL)
+    assert rows["ts_code"].n_unique() == rows.height
+    assert set(rows["ts_code"]) == {"AAA", "BBB", "CCC"}
+
+    # ``AAA`` is dropped, ``BBB`` keeps its rank and ``CCC`` -- the next ranked
+    # eligible asset -- backfills the second slot exactly once.
+    candidates = rows.filter(pl.col("can_increase"))
+    assert sorted(candidates["ts_code"]) == ["BBB", "CCC"]
+    assert candidates["target_weight"].min() > 0.0
+
+
+def test_scenario_invalid_holding_is_forced_to_zero_until_sold(
+    config: ExperimentConfig,
+) -> None:
+    artifacts = run_backtest(
+        fx.inputs(panel_frame=_invalid_aaa_panel()), fx.strategy(), config
+    )
+
+    rows = artifacts.targets.filter(
+        (pl.col("signal_date") == SECOND_SIGNAL) & (pl.col("ts_code") == "AAA")
+    )
+    assert rows.height == 1
+    target = rows.row(0, named=True)
+    assert target["target_weight"] == pytest.approx(0.0, abs=1e-12)
+    assert target["is_incumbent"] is True
+    assert target["can_increase"] is False
+
+    # The asset stays in the ledger until the execution day sells it.
+    held = artifacts.actuals.filter(
+        (pl.col("trade_date") == SECOND_SIGNAL) & (pl.col("ts_code") == "AAA")
+    )
+    assert held.height == 1
+    assert held["shares"].item() > 0.0
+    sold = artifacts.trades.filter(
+        (pl.col("exec_date") == SECOND_EXEC)
+        & (pl.col("ts_code") == "AAA")
+        & (pl.col("side") == "sell")
+    )
+    assert sold.height == 1
+    assert sold["filled_notional"].item() > 0.0
+    assert (
+        artifacts.actuals.filter(
+            (pl.col("trade_date") == SECOND_EXEC) & (pl.col("ts_code") == "AAA")
+        ).height
+        == 0
+    )
+
+
+def _scores_with_lagging_bbb() -> pl.DataFrame:
+    """Push ``BBB`` below ``CCC`` on the third signal date."""
+    return fx.scores().with_columns(
+        pl.when(
+            (pl.col("signal_date") == THIRD_SIGNAL) & (pl.col("ts_code") == "BBB")
+        )
+        .then(0.1)
+        .otherwise(pl.col("score_percentile"))
+        .alias("score_percentile")
+    )
+
+
+def test_holding_outside_the_top_n_is_scored_zero_and_capped(
+    config: ExperimentConfig,
+) -> None:
+    inputs = replace(fx.inputs(), scores=_scores_with_lagging_bbb())
+    artifacts = run_backtest(inputs, fx.strategy(), config)
+
+    rows = artifacts.targets.filter(pl.col("signal_date") == THIRD_SIGNAL)
+    incumbent = rows.filter(pl.col("ts_code") == "BBB").row(0, named=True)
+    assert incumbent["is_incumbent"] is True
+    assert incumbent["can_increase"] is False
+    assert sorted(rows.filter(pl.col("can_increase"))["ts_code"]) == ["AAA", "CCC"]
+
+    held_fraction = artifacts.actuals.filter(
+        (pl.col("trade_date") == THIRD_SIGNAL) & (pl.col("ts_code") == "BBB")
+    )["actual_weight"].item()
+    assert incumbent["target_weight"] <= held_fraction + 1e-9
+
+    # The request itself carries the zero score, so the objective cannot reward
+    # buying a name that fell out of the model's top N.
+    view = AsOfView.from_inputs(inputs, THIRD_SIGNAL)
+    book = PortfolioLedger(
+        trade_date=THIRD_SIGNAL,
+        cash=0.5,
+        positions=(Position(ts_code="BBB", shares=0.05, last_price=10.0),),
+    )
+    plan = plan_signal(
+        view,
+        book,
+        fx.strategy(),
+        config,
+        BudgetGrid.from_config(config),
+        ReferenceSeries(
+            returns=inputs.reference_returns, dates=inputs.reference_dates
+        ),
+        scale_anchor=THIRD_SIGNAL,
+    )
+    assert plan.request is not None
+    index = plan.request.assets.index("BBB")
+    assert plan.request.scores[index] == 0.0
+    assert not plan.request.can_increase[index]
+
+
+def test_static_normal_budget_equals_scale_times_normal_multiplier(
+    config: ExperimentConfig,
+) -> None:
+    strategy = fx.strategy(dynamic_budget=False, static_state="normal")
+    artifacts = run_backtest(fx.inputs(), strategy, config)
+
+    grid = BudgetGrid.from_config(config, strategy.multipliers)
+    normal = grid.multipliers[config.states.state_index("normal")]
+    audit = artifacts.cvar_audit
+    assert audit.height == len(fx.WINDOW_SIGNALS)
+    assert artifacts.solves.height == len(fx.WINDOW_SIGNALS)
+    for solve, scale in zip(
+        artifacts.solves.iter_rows(named=True),
+        audit["scale"].to_list(),
+        strict=True,
+    ):
+        assert solve["cvar_budget"] == pytest.approx(scale * normal, rel=1e-12)
+
+
+# --------------------------------------------------------------------------- #
+# Reference basket valuation
+# --------------------------------------------------------------------------- #
+def test_reference_basket_writes_off_a_stale_price_after_five_days() -> None:
+    removed = (pl.col("ts_code") == "BBB") & (pl.col("trade_date") >= fx.STALE_FROM)
+    panel = fx.panel().with_columns(
+        pl.when(removed).then(None).otherwise(pl.col("close")).alias("close"),
+        pl.when(removed).then(None).otherwise(pl.col("vwap")).alias("vwap"),
+    )
+    # One signal only, so the basket is held across the stale window instead of
+    # being re-entered at a fresh VWAP.
+    calendar = fx.calendar().with_columns(
+        (pl.col("trade_date") == fx.SIGNAL_DATES[0]).alias("is_signal_date")
+    )
+    returns = reference_daily_returns(
+        panel,
+        calendar,
+        fx.scores(),
+        start=fx.TRADING_START,
+        end=fx.WINDOW_END,
+        candidates=2,
+        model=fx.MODEL,
+    )
+    days = [
+        day
+        for day in fx.trading_days()
+        if fx.TRADING_START <= day <= fx.WINDOW_END
+    ]
+    assert returns.size == len(days)
+
+    carried = days.index(dt.date(2024, 1, 22))
+    written = days.index(fx.ZERO_WRITE_DATE)
+    assert returns[carried] > -0.05
+    assert returns[written] < -0.2

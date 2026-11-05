@@ -25,6 +25,23 @@ the code is recorded in ``daily.zero_written`` (design §13.2).
 The book is self-financing: cash only changes in an execution, and the executor
 guarantees it never goes negative. ``daily_return`` is ``nav_t / nav_{t-1} - 1``,
 so an execution day's return already includes the costs charged that day.
+
+Budget scale
+------------
+The CVaR budget is ``state_weighted_budget(probabilities, m, multipliers)`` where
+``m`` is the median rolling CVaR of the reference strategy over training data
+only (design §11.3). ``m`` is read strictly before the retrain date of the
+signal's month and frozen for that month (:attr:`StrategySpec.scale_refit`), and
+:attr:`BacktestInputs.scale_history_end` caps the window so a validation fold
+never calibrates on its own evaluation period. Each signal date records the
+scale, its last observation and its row count in the ``cvar_audit`` frame.
+
+Fallbacks
+---------
+A signal date without a usable score is not treated as "hold cash": the book is
+left untouched, the solve log records ``solver_status="no_signal_data"`` with the
+cause, and the CVaR audit records the budget without target or actual CVaR
+(design §18).
 """
 
 from __future__ import annotations
@@ -112,6 +129,7 @@ __all__ = [
     "BacktestArtifacts",
     "BacktestInputs",
     "LeakageError",
+    "NO_SIGNAL_STATUS",
     "ReferenceSeries",
     "SignalPlan",
     "StrategySpec",
@@ -142,6 +160,10 @@ _HMM_SOURCE: Final = "hmm"
 
 _SCORE_MODES: Final[tuple[str, ...]] = ("scores", "equal_weight")
 _METHODS: Final[tuple[str, ...]] = ("hard", "soft")
+_SCALE_REFITS: Final[tuple[str, ...]] = ("monthly", "weekly")
+
+#: Solve-log status of a signal date without usable scores (design §18).
+NO_SIGNAL_STATUS: Final = "no_signal_data"
 
 _DAILY_SCHEMA: Final[dict[str, pl.DataType]] = {
     COL_TRADE_DATE: pl.Date,
@@ -214,6 +236,9 @@ _AUDIT_SCHEMA: Final[dict[str, pl.DataType]] = {
     "actual_cvar": pl.Float64,
     "target_violation": pl.Float64,
     "actual_violation": pl.Float64,
+    "scale": pl.Float64,
+    "scale_as_of": pl.Date,
+    "scale_rows": pl.Int64,
 }
 
 
@@ -245,6 +270,10 @@ class StrategySpec:
         candidates: Number of ranked candidates entering the optimizer.
         cost_rate: Per-side cost rate charged on actual traded notional.
         turnover_cap: Maximum ``0.5 * sum(abs(weight change))`` including cash.
+        scale_refit: ``"monthly"`` fits the CVaR budget scale once at the first
+            signal date of each calendar month and freezes it for the rest of
+            that month (design §11.3, ``folds.monthly_retrain``); ``"weekly"``
+            re-fits it at every signal date.
     """
 
     name: str
@@ -259,6 +288,7 @@ class StrategySpec:
     candidates: int
     cost_rate: float
     turnover_cap: float
+    scale_refit: str = "monthly"
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name:
@@ -273,6 +303,11 @@ class StrategySpec:
             )
         if self.method not in _METHODS:
             raise ValueError(f"method must be one of {_METHODS}, got {self.method!r}")
+        if self.scale_refit not in _SCALE_REFITS:
+            raise ValueError(
+                f"scale_refit must be one of {_SCALE_REFITS}, got "
+                f"{self.scale_refit!r}"
+            )
         if isinstance(self.candidates, bool) or not isinstance(self.candidates, int):
             raise TypeError(
                 f"candidates must be an int, got {type(self.candidates).__name__}"
@@ -322,6 +357,10 @@ class BacktestInputs:
         reference_dates: Trade dates of ``reference_returns``. When ``None`` the
             series is the trailing block of calendar trading days ending on the
             last trading day strictly before ``start``.
+        scale_history_end: Latest date the budget scale may read, exclusive.
+            ``None`` lets the scale expand up to each retrain date; Stage 5
+            passes a validation fold's ``train_end`` so the fold's budget is
+            fitted on its training window only (design §11.3).
     """
 
     panel: pl.DataFrame
@@ -333,13 +372,16 @@ class BacktestInputs:
     end: dt.date
     reference_returns: np.ndarray | None = None
     reference_dates: tuple[dt.date, ...] | None = None
+    scale_history_end: dt.date | None = None
 
     def __post_init__(self) -> None:
         for name in ("panel", "calendar", "universes", "scores", "regime"):
             if not isinstance(getattr(self, name), pl.DataFrame):
                 raise TypeError(f"{name} must be a polars DataFrame")
-        for name in ("start", "end"):
+        for name in ("start", "end", "scale_history_end"):
             value = getattr(self, name)
+            if value is None:
+                continue
             if isinstance(value, dt.datetime) or not isinstance(value, dt.date):
                 raise TypeError(f"{name} must be a date, got {type(value).__name__}")
         if self.start > self.end:
@@ -477,8 +519,9 @@ class AsOfView:
 class ReferenceSeries:
     """Dated daily returns of the reference strategy behind the budget scale.
 
-    :meth:`upto` is the only way the engine reads the series, so the scale of a
-    signal dated ``T`` can never be calibrated on a later observation.
+    :meth:`before` is the only way the engine reads the series, so the scale of
+    a signal dated ``T`` can never be calibrated on an observation dated ``T``
+    or later.
     """
 
     returns: np.ndarray
@@ -505,9 +548,9 @@ class ReferenceSeries:
         object.__setattr__(self, "returns", values)
         object.__setattr__(self, "dates", dates)
 
-    def upto(self, as_of: dt.date) -> tuple[np.ndarray, tuple[dt.date, ...]]:
-        """Return the observations dated on or before ``as_of``."""
-        keep = [index for index, day in enumerate(self.dates) if day <= as_of]
+    def before(self, day: dt.date) -> tuple[np.ndarray, tuple[dt.date, ...]]:
+        """Return the observations dated strictly before ``day``."""
+        keep = [index for index, value in enumerate(self.dates) if value < day]
         if not keep:
             return np.empty(0), ()
         stop = keep[-1] + 1
@@ -563,10 +606,22 @@ def _positive(value: object) -> float | None:
     return number
 
 
-def _mark(known: Mapping[str, float], price: float | None, code: str) -> float:
-    """Price of ``code``: the fresh one, else its last known price, else zero."""
+def _mark(
+    known: Mapping[str, float],
+    price: float | None,
+    code: str,
+    stale_days: int,
+) -> float:
+    """Price of ``code``: fresh, else its last known price, else zero.
+
+    ``stale_days`` counts trading days since the last fresh mark. The last known
+    price is carried for :data:`MAX_STALE_TRADING_DAYS` days only; after that the
+    holding is worth zero, exactly as :func:`_mark_to_close` writes it off.
+    """
     if price is not None:
         return price
+    if stale_days > MAX_STALE_TRADING_DAYS:
+        return 0.0
     return known.get(code, 0.0)
 
 
@@ -694,19 +749,27 @@ def reference_daily_returns(
             vwaps[(day, code)] = vwap
 
     known: dict[str, float] = {}
+    fresh_at: dict[str, int] = {}
     shares: dict[str, float] = {}
     cash = 1.0
     value = 1.0
     returns: list[float] = []
-    for day in days:
+    for index, day in enumerate(days):
         if day in picks:
             held = cash + sum(
-                quantity * _mark(known, vwaps.get((day, code)), code)
+                quantity
+                * _mark(
+                    known,
+                    vwaps.get((day, code)),
+                    code,
+                    index - fresh_at.get(code, index),
+                )
                 for code, quantity in shares.items()
             )
             basket = picks[day]
             slot = held / float(len(basket))
             shares = {}
+            fresh_at = {}
             cash = 0.0
             for code in basket:
                 price = vwaps.get((day, code))
@@ -715,12 +778,19 @@ def reference_daily_returns(
                     continue
                 shares[code] = slot / price
                 known[code] = price
+                fresh_at[code] = index
             value = held
         total = cash
-        for code, quantity in shares.items():
-            price = _mark(known, closes.get((day, code)), code)
-            known[code] = price
-            total += quantity * price
+        for code in list(shares):
+            price = closes.get((day, code))
+            if price is not None:
+                known[code] = price
+                fresh_at[code] = index
+            if index - fresh_at.get(code, index) > MAX_STALE_TRADING_DAYS:
+                # Written to zero for good, like the daily valuation (design §13.2).
+                shares.pop(code)
+                continue
+            total += shares[code] * known[code]
         returns.append(total / value - 1.0)
         value = total
     return np.asarray(returns, dtype=float)
@@ -733,9 +803,23 @@ def reference_daily_returns(
 class SignalPlan:
     """One signal date's optimisation input, or the reason there is none.
 
-    ``request`` is ``None`` only when the date has neither a valid candidate nor
-    an incumbent, i.e. an all-cash book with nothing eligible; ``budget`` and
+    ``request`` is ``None`` when the date has no usable score for the requested
+    model (:attr:`no_signal`), or when it has neither a valid candidate nor an
+    incumbent (an all-cash book with nothing eligible); ``budget`` and
     ``probabilities`` are still reported so the audit trail stays complete.
+
+    Attributes:
+        as_of: Signal date.
+        request: Optimisation request, or ``None``.
+        assets: Optimisation variables in request order.
+        budget: State-weighted CVaR budget of the date.
+        probabilities: State probabilities used.
+        reason: Human-readable cause; the solve log's ``fallback_reason``.
+        no_signal: True when the date has no usable score (design §18), so the
+            caller must hold the actual book instead of trading.
+        scale: Budget scale ``m`` used, and the window it was fitted on.
+        scale_as_of: Last reference date the scale reads.
+        scale_rows: Number of reference observations the scale reads.
     """
 
     as_of: dt.date
@@ -744,6 +828,10 @@ class SignalPlan:
     budget: float
     probabilities: np.ndarray
     reason: str
+    no_signal: bool = False
+    scale: float = 0.0
+    scale_as_of: dt.date | None = None
+    scale_rows: int = 0
 
 
 def _probabilities(
@@ -786,23 +874,42 @@ def _probabilities(
     return vector / total
 
 
-def _percentiles(
-    view: AsOfView, strategy: StrategySpec
-) -> tuple[set[str], dict[str, float]]:
-    """Eligible codes of this date and their score percentile."""
+@dataclass(frozen=True, slots=True)
+class _ScoreView:
+    """Usable scores of one signal date, plus what had to be discarded.
+
+    Attributes:
+        eligible: Point-in-time eligible codes.
+        percentiles: Finite score percentile per code (eligible or not).
+        rows: Score rows of the requested model on the date.
+        dropped: Rows whose percentile was null or non-finite; they never enter
+            the ranking and are reported in the solve log.
+    """
+
+    eligible: frozenset[str]
+    percentiles: Mapping[str, float]
+    rows: int
+    dropped: int
+
+    @property
+    def usable(self) -> int:
+        """Number of rows that produced a finite percentile."""
+        return len(self.percentiles)
+
+
+def _scores(view: AsOfView, strategy: StrategySpec) -> _ScoreView:
+    """Eligible codes and scored codes of this date (design §7.2, §18)."""
     as_of = view.as_of
     universe = view.universes().filter(
         (pl.col(COL_SIGNAL_DATE) == as_of) & pl.col(COL_ELIGIBLE)
     )
-    eligible = set(universe[COL_TS_CODE].to_list())
-    if not eligible:
-        return set(), {}
+    eligible = frozenset(universe[COL_TS_CODE].to_list())
     scores = view.scores().filter(
         (pl.col(COL_SIGNAL_DATE) == as_of)
         & (pl.col(_COL_MODEL_ID) == strategy.alpha_model)
     )
     if scores.height == 0:
-        return eligible, {}
+        return _ScoreView(eligible, {}, 0, 0)
     duplicated = scores.height - scores[COL_TS_CODE].n_unique()
     if duplicated:
         raise ValueError(
@@ -810,18 +917,37 @@ def _percentiles(
             f"model {strategy.alpha_model!r} on {as_of}"
         )
     percentiles: dict[str, float] = {}
+    dropped = 0
     for row in scores.iter_rows(named=True):
         value = row[COL_SCORE_PERCENTILE]
         if value is None:
+            dropped += 1
             continue
         number = float(value)
         if not np.isfinite(number):
+            dropped += 1
             continue
         percentiles[str(row[COL_TS_CODE])] = min(max(number, 0.0), 1.0)
-    return eligible, percentiles
+    return _ScoreView(eligible, percentiles, scores.height, dropped)
 
 
-def _ranked(eligible: set[str], percentiles: Mapping[str, float]) -> tuple[str, ...]:
+def _no_signal_reason(score_view: _ScoreView, strategy: StrategySpec) -> str:
+    """Solve-log text naming why a date has no usable score."""
+    if score_view.rows == 0:
+        return (
+            f"no score rows for model {strategy.alpha_model!r}: holding the "
+            "actual positions unchanged"
+        )
+    return (
+        f"dropped_nonfinite_scores={score_view.dropped} of "
+        f"{score_view.rows}: no usable score for model "
+        f"{strategy.alpha_model!r}, holding the actual positions unchanged"
+    )
+
+
+def _ranked(
+    eligible: set[str] | frozenset[str], percentiles: Mapping[str, float]
+) -> tuple[str, ...]:
     """Eligible assets ranked by percentile, ties broken by ``ts_code``."""
     return tuple(
         sorted(
@@ -879,6 +1005,54 @@ def _select_candidates(
     return selected
 
 
+def _month_anchors(days: Sequence[dt.date]) -> dict[dt.date, dt.date]:
+    """Map every signal date to the first signal date of its calendar month."""
+    anchors: dict[dt.date, dt.date] = {}
+    first: dict[tuple[int, int], dt.date] = {}
+    for day in sorted(days):
+        key = (day.year, day.month)
+        first.setdefault(key, day)
+        anchors[day] = first[key]
+    return anchors
+
+
+def _scale_window_end(
+    strategy: StrategySpec,
+    as_of: dt.date,
+    anchor: dt.date | None,
+    history_end: dt.date | None,
+) -> dt.date:
+    """Return the exclusive upper bound of the budget scale's reference window.
+
+    The scale is the training-window ``m`` of design §11.3, so it may only read
+    observations dated strictly before the retrain date. Under
+    ``scale_refit="monthly"`` that date is the month's anchor, which freezes the
+    scale until the next retrain; ``"weekly"`` re-fits on ``as_of``.
+    ``history_end`` caps the window further, so a validation fold never reads
+    its own evaluation period.
+
+    Raises:
+        ValueError: If the anchor is after the signal date or in another month.
+    """
+    if strategy.scale_refit == "monthly" and anchor is not None:
+        if anchor > as_of:
+            raise ValueError(
+                f"scale anchor {anchor.isoformat()} is after the signal date "
+                f"{as_of.isoformat()}"
+            )
+        if (anchor.year, anchor.month) != (as_of.year, as_of.month):
+            raise ValueError(
+                f"scale anchor {anchor.isoformat()} is not in the month of the "
+                f"signal date {as_of.isoformat()}"
+            )
+        cutoff = anchor
+    else:
+        cutoff = as_of
+    if history_end is not None:
+        cutoff = min(cutoff, history_end)
+    return cutoff
+
+
 def plan_signal(
     view: AsOfView,
     book: PortfolioLedger,
@@ -886,6 +1060,9 @@ def plan_signal(
     config: ExperimentConfig,
     grid: BudgetGrid,
     reference: ReferenceSeries,
+    *,
+    scale_anchor: dt.date | None = None,
+    scale_history_end: dt.date | None = None,
 ) -> SignalPlan:
     """Build the optimisation request of one signal date from its view only.
 
@@ -897,41 +1074,69 @@ def plan_signal(
         config: Frozen experiment configuration.
         grid: Budget multiplier grid carrying the selected triple.
         reference: Reference return series behind the budget scale.
+        scale_anchor: Retrain date of the month the signal belongs to. Under
+            ``scale_refit="monthly"`` the scale is read strictly before it and
+            frozen for the month; ``None`` means ``view.as_of`` (a one-off
+            refit, as when Stage 5 prices a single fold boundary).
+        scale_history_end: Exclusive upper bound of the scale window; see
+            :attr:`BacktestInputs.scale_history_end`.
 
     Returns:
-        A :class:`SignalPlan`; ``request`` is ``None`` when the date has no
-        valid candidate and no holding.
+        A :class:`SignalPlan`; ``no_signal`` is set when the date has no usable
+        score, and ``request`` is ``None`` when there is nothing to optimise.
 
     Raises:
         LeakageError: If ``view`` is asked for a later date.
         ValueError: If the reference window is too short, the score table is
-            ambiguous, or the probabilities are unusable.
+            ambiguous, the scale anchor is unusable, or the probabilities are
+            unusable.
         DataContractError: If a table violates its contract.
     """
     as_of = view.as_of
     probabilities = _probabilities(view, strategy, config)
 
-    returns, dates = reference.upto(as_of)
+    cutoff = _scale_window_end(strategy, as_of, scale_anchor, scale_history_end)
+    returns, dates = reference.before(cutoff)
     if returns.size < grid.scenarios:
         raise ValueError(
-            f"the reference series holds {returns.size} observation(s) up to "
-            f"{as_of}, fewer than the {grid.scenarios}-day calibration window"
+            f"the reference series holds {returns.size} observation(s) before "
+            f"{cutoff}, fewer than the {grid.scenarios}-day calibration window"
         )
     scale = calibrate_budget_scale(returns, grid, dates=dates)
     budget = state_weighted_budget(probabilities, scale.scale, grid.multipliers)
+    scores_of = _scores(view, strategy)
+    window = {
+        "scale": float(scale.scale),
+        "scale_as_of": dates[-1],
+        "scale_rows": int(returns.size),
+    }
 
     panel = view.panel()
     held = tuple(
         position.ts_code for position in book.positions if position.shares > 0.0
     )
-    eligible, percentiles = _percentiles(view, strategy)
-    ranked = _ranked(eligible, percentiles)
+    if scores_of.usable == 0:
+        return SignalPlan(
+            as_of=as_of,
+            request=None,
+            assets=(),
+            budget=budget,
+            probabilities=probabilities,
+            reason=_no_signal_reason(scores_of, strategy),
+            no_signal=True,
+            **window,
+        )
+
+    ranked = _ranked(scores_of.eligible, scores_of.percentiles)
     selected = _select_candidates(panel, ranked, strategy, config, as_of)
     held_valid = _validity(panel, held, as_of, config)
 
     selected_set = set(selected)
     incumbents = [code for code in held if code not in selected_set]
     assets = tuple(selected) + tuple(incumbents)
+    dropped = (
+        f"dropped_nonfinite_scores={scores_of.dropped}" if scores_of.dropped else ""
+    )
     if not assets:
         return SignalPlan(
             as_of=as_of,
@@ -941,14 +1146,16 @@ def plan_signal(
             probabilities=probabilities,
             reason=(
                 "no eligible candidate and no holding: the target is all cash "
-                f"(ranked {len(ranked)}, eligible {len(eligible)}, held "
-                f"{len(held)})"
+                f"(ranked {len(ranked)}, eligible {len(scores_of.eligible)}, "
+                f"held {len(held)})"
+                + (f"; {dropped}" if dropped else "")
             ),
+            **window,
         )
 
     valid_of = dict(zip(held, held_valid, strict=True))
     base = [
-        percentiles[code] if strategy.score_mode == "scores" else 1.0
+        scores_of.percentiles[code] if strategy.score_mode == "scores" else 1.0
         for code in selected
     ]
     scores = np.array(base + [0.0] * len(incumbents), dtype=float)
@@ -1003,7 +1210,8 @@ def plan_signal(
         assets=assets,
         budget=budget,
         probabilities=probabilities,
-        reason="",
+        reason=dropped,
+        **window,
     )
 
 
@@ -1212,11 +1420,17 @@ def _actual_cvar(
 class _Pending:
     """A target waiting for its execution day."""
 
-    signal_date: dt.date
+    plan: SignalPlan
     target: TargetWeights
-    budget: float
     target_cvar: float
-    scenarios: ScenarioMatrix | None
+
+    @property
+    def signal_date(self) -> dt.date:
+        return self.plan.as_of
+
+    @property
+    def scenarios(self) -> ScenarioMatrix | None:
+        return None if self.plan.request is None else self.plan.request.scenarios
 
 
 @dataclass(slots=True)
@@ -1237,14 +1451,45 @@ class _Records:
         )
 
 
+def _audit_row(
+    plan: SignalPlan,
+    target_cvar: float | None,
+    actual_cvar: float | None,
+) -> dict[str, object]:
+    """One CVaR audit record: target and actual CVaR against the same budget.
+
+    ``actual_cvar`` is filled in on the execution day; both measurements stay
+    ``None`` when the date produced no target at all (design §18 fallback), so a
+    missing measurement is never reported as a zero CVaR.
+    """
+    budget = plan.budget
+    return {
+        COL_SIGNAL_DATE: plan.as_of,
+        COL_BUDGET: budget,
+        "target_cvar": target_cvar,
+        "actual_cvar": actual_cvar,
+        "target_violation": (
+            None if target_cvar is None else max(0.0, target_cvar - budget)
+        ),
+        "actual_violation": (
+            None if actual_cvar is None else max(0.0, actual_cvar - budget)
+        ),
+        "scale": plan.scale,
+        "scale_as_of": plan.scale_as_of,
+        "scale_rows": plan.scale_rows,
+    }
+
+
 def _solve_row(
     signal_date: dt.date, result: OptimizationResult | None, plan: SignalPlan
 ) -> dict[str, object]:
     """One ``SOLVE_LOG_COLUMNS`` record."""
-    if result is None:
+    if plan.no_signal or result is None:
         return {
             COL_SIGNAL_DATE: signal_date,
-            COL_SOLVER_STATUS: "no_candidates",
+            COL_SOLVER_STATUS: (
+                NO_SIGNAL_STATUS if plan.no_signal else "no_candidates"
+            ),
             "backend": "",
             COL_OBJECTIVE_VALUE: 0.0,
             COL_CVAR_BUDGET: plan.budget,
@@ -1254,6 +1499,9 @@ def _solve_row(
             "weight_sum_residual": 0.0,
             "fallback_reason": plan.reason,
         }
+    notes = [event.detail for event in result.events]
+    if plan.reason:
+        notes.append(plan.reason)
     return {
         COL_SIGNAL_DATE: signal_date,
         COL_SOLVER_STATUS: result.status,
@@ -1264,7 +1512,7 @@ def _solve_row(
         COL_CVAR_RESIDUAL: abs(result.modeled_cvar - result.empirical_cvar),
         COL_TURNOVER: result.turnover,
         "weight_sum_residual": result.residuals.weight_sum,
-        "fallback_reason": "; ".join(event.detail for event in result.events),
+        "fallback_reason": "; ".join(notes),
     }
 
 
@@ -1392,8 +1640,14 @@ def run_backtest(
        is built through an :class:`AsOfView` and solved, and the result becomes
        the pending target of the next trading day.
 
+    The budget scale of a signal date is read strictly before the first signal
+    date of its month (``scale_refit="monthly"``) and, when
+    :attr:`BacktestInputs.scale_history_end` is set, strictly before that date
+    as well. A signal date without a usable score leaves the book untouched and
+    is logged as ``no_signal_data``.
+
     Args:
-        inputs: Tables, window and reference series.
+        inputs: Tables, window, reference series and optional scale cutoff.
         strategy: Strategy configuration.
         config: Frozen experiment configuration.
 
@@ -1440,6 +1694,7 @@ def run_backtest(
     )
     pending: _Pending | None = None
     previous_nav = INITIAL_CASH
+    anchors = _month_anchors([day for day in days if is_signal[day]])
 
     for day in horizon:
         cost_today = 0.0
@@ -1463,16 +1718,7 @@ def run_backtest(
                 )
             )
             records.audit.append(
-                {
-                    COL_SIGNAL_DATE: pending.signal_date,
-                    COL_BUDGET: pending.budget,
-                    "target_cvar": pending.target_cvar,
-                    "actual_cvar": actual,
-                    "target_violation": max(
-                        0.0, pending.target_cvar - pending.budget
-                    ),
-                    "actual_violation": max(0.0, actual - pending.budget),
-                }
+                _audit_row(pending.plan, pending.target_cvar, actual)
             )
             book = _post_execution_book(executed, book, day)
             pending = None
@@ -1501,8 +1747,23 @@ def run_backtest(
         if not is_signal.get(day, False) or day > inputs.end:
             continue
 
-        view = AsOfView(tables, day)
-        plan = plan_signal(view, ledger, strategy, config, grid, reference)
+        view = AsOfView.from_inputs(inputs, day)
+        plan = plan_signal(
+            view,
+            ledger,
+            strategy,
+            config,
+            grid,
+            reference,
+            scale_anchor=anchors[day],
+            scale_history_end=inputs.scale_history_end,
+        )
+        if plan.no_signal:
+            # Design §18: an unusable score is a recorded fallback, not a reason
+            # to liquidate. No target is emitted, so no order is placed.
+            records.solves.append(_solve_row(day, None, plan))
+            records.audit.append(_audit_row(plan, None, None))
+            continue
         result = (
             None
             if plan.request is None
@@ -1513,24 +1774,13 @@ def run_backtest(
         target_cvar = 0.0 if result is None else float(result.modeled_cvar)
         exec_date = next_of.get(day)
         if exec_date is None:
-            records.audit.append(
-                {
-                    COL_SIGNAL_DATE: day,
-                    COL_BUDGET: plan.budget,
-                    "target_cvar": target_cvar,
-                    "actual_cvar": None,
-                    "target_violation": max(0.0, target_cvar - plan.budget),
-                    "actual_violation": None,
-                }
-            )
+            records.audit.append(_audit_row(plan, target_cvar, None))
             pending = None
             continue
         pending = _Pending(
-            signal_date=day,
+            plan=plan,
             target=_target_of(plan, result, day, exec_date),
-            budget=plan.budget,
             target_cvar=target_cvar,
-            scenarios=None if plan.request is None else plan.request.scenarios,
         )
 
     daily = _frame(records.daily, _DAILY_SCHEMA)
