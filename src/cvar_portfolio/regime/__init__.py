@@ -17,7 +17,12 @@ Modules:
 
 * :mod:`cvar_portfolio.regime.diagnostics` -- :class:`StateMap`,
   :func:`map_states_economically`, :class:`RegimeDiagnostics`,
-  :func:`diagnose`.
+  :func:`diagnose`;
+* :mod:`cvar_portfolio.regime.hmm` -- the three-state diagonal Gaussian HMM
+  (Baum-Welch EM, fixed seeds, forward-only filtering, degenerate-fit audit);
+* :mod:`cvar_portfolio.regime.rules` -- the volatility/drawdown rule baseline;
+* :mod:`cvar_portfolio.regime.walkforward` -- the monthly point-in-time
+  coordinator, the only API that fits a regime model and emits probabilities.
 """
 
 from __future__ import annotations
@@ -32,14 +37,34 @@ from .diagnostics import (
     diagnose,
     map_states_economically,
 )
+from .hmm import (
+    FittedRegimeModel,
+    HMMFitAudit,
+    RegimeSelection,
+    filter_probabilities,
+    fit_hmm,
+    select_regime_model,
+)
+from .rules import RuleBaselineError, RuleConfig, rule_probabilities
+from .walkforward import run_regime_walkforward
 
 __all__ = [
     "RISK_FEATURE_ALIASES",
     "SCORE_WEIGHTS",
     "STATE_ORDER",
+    "FittedRegimeModel",
+    "HMMFitAudit",
     "RegimeDiagnostics",
+    "RegimeSelection",
+    "RuleBaselineError",
+    "RuleConfig",
     "StateMap",
     "StateMappingError",
     "diagnose",
+    "filter_probabilities",
+    "fit_hmm",
     "map_states_economically",
+    "rule_probabilities",
+    "run_regime_walkforward",
+    "select_regime_model",
 ]
