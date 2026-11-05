@@ -11,12 +11,19 @@ The primary risk block lists the three violation layers separately
 (``target_*``, ``actual_*``, ``realized_*``). ``configs/main.yaml`` still names
 a single ``cvar_budget_violation_frequency``; merging the layers would hide
 which stage of the budget promise failed, so the layered names are used here.
+
+Each audit layer keeps its own date key. The audit table is dated by
+``signal_date``, but ``actual_violation`` is measured when the target is filled,
+on the next trading day. The target layer is therefore filtered on the signal
+date and the actual layer on the derived execution date, exactly as
+``alignment_table`` reports the two row counts.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import datetime as dt
+from bisect import bisect_right
 from dataclasses import dataclass
 from typing import Final
 
@@ -150,28 +157,70 @@ def _between(
     return frame.filter((pl.col(column) >= start) & (pl.col(column) <= end))
 
 
+def _execution_day(days: list[dt.date], signal: dt.date) -> dt.date | None:
+    """First trading day of the run's own grid strictly after ``signal``."""
+    position = bisect_right(days, signal)
+    return days[position] if position < len(days) else None
+
+
+def _audit_by_execution_date(
+    audit: pl.DataFrame, daily: pl.DataFrame, start: dt.date, end: dt.date
+) -> pl.DataFrame:
+    """Audit rows whose execution day falls inside ``[start, end]``.
+
+    The audit table is keyed by ``signal_date`` and carries no execution-date
+    column: the engine writes ``actual_violation`` when the target is filled,
+    which is the next trading day of the run's own ``daily`` grid. Filtering
+    the actual layer on the signal date instead would pull ``common_end + 1``'s
+    execution into the slice and drop the one executed on ``common_start``.
+    """
+    if audit.height == 0:
+        return audit
+    if COL_SIGNAL_DATE not in audit.columns:
+        raise ValueError(
+            f"cvar_audit has no {COL_SIGNAL_DATE!r} column to execute from"
+        )
+    days = sorted(set(daily[COL_TRADE_DATE].to_list()))
+    keep: list[bool] = []
+    for signal in audit[COL_SIGNAL_DATE].to_list():
+        execution = None if signal is None else _execution_day(days, signal)
+        keep.append(execution is not None and start <= execution <= end)
+    return audit.filter(pl.Series(keep))
+
+
 def _aligned_metrics(
     run: BacktestArtifacts,
     dates: list[dt.date],
     calendar: pl.DataFrame,
     risk_free: float,
-) -> MetricSet:
-    """Recompute every metric of ``run`` on the aligned ``dates`` only."""
+) -> tuple[MetricSet, int, int]:
+    """Recompute every metric of ``run`` on the aligned ``dates`` only.
+
+    Returns the metric set plus the audit row counts of the two solver-side
+    layers: the target rows dated by signal and the actual rows dated by
+    execution.
+    """
     daily = run.daily.filter(pl.col(COL_TRADE_DATE).is_in(dates)).sort(
         COL_TRADE_DATE
     )
     weekly = build_weekly_returns(daily, calendar)
     start, end = dates[0], dates[-1]
-    return compute_metrics(
+    target_audit = _between(run.cvar_audit, COL_SIGNAL_DATE, start, end)
+    actual_audit = _audit_by_execution_date(
+        run.cvar_audit, run.daily, start, end
+    )
+    metrics = compute_metrics(
         daily,
         weekly,
         risk_free=risk_free,
-        audit=_between(run.cvar_audit, COL_SIGNAL_DATE, start, end),
+        audit=target_audit,
+        actual_audit=actual_audit,
         targets=_between(run.targets, COL_SIGNAL_DATE, start, end),
         actuals=run.actuals.filter(pl.col(COL_TRADE_DATE).is_in(dates)),
         trades=_between(run.trades, COL_EXEC_DATE, start, end),
         solves=_between(run.solves, COL_SIGNAL_DATE, start, end),
     )
+    return metrics, target_audit.height, actual_audit.height
 
 
 def _differences(treatment: MetricSet, control: MetricSet) -> dict[str, float]:
@@ -214,10 +263,13 @@ def build_core_comparisons(
     Returns:
         A :class:`ComparisonBundle` with the three comparisons in design order,
         a long-form ``strategy, metric, value`` table and a per-comparison
-        alignment table. A strategy that takes part in several comparisons is
-        listed once in ``metric_table``, from the first comparison it appears
-        in; its aligned slice is therefore reported explicitly rather than
-        averaged.
+        alignment table. The alignment table reports the common and dropped
+        daily dates plus ``n_target_audit_rows`` (rows dated by signal) and
+        ``n_actual_audit_rows`` (rows dated by execution), so the two solver
+        layers can be checked against the slice they claim to cover. A strategy
+        that takes part in several comparisons is listed once in
+        ``metric_table``, from the first comparison it appears in; its aligned
+        slice is therefore reported explicitly rather than averaged.
 
     Raises:
         KeyError: Naming the core strategy that is absent from ``runs``.
@@ -233,7 +285,7 @@ def build_core_comparisons(
 
     comparisons: list[CoreComparison] = []
     metric_rows: list[tuple[str, str, float]] = []
-    alignment_rows: list[tuple[str, str, int, int]] = []
+    alignment_rows: list[tuple[str, str, int, int, int, int]] = []
     seen: set[tuple[str, str]] = set()
 
     for comparison_id, treatment, control, hypothesis in _CORE_PAIRS:
@@ -250,8 +302,11 @@ def build_core_comparisons(
             treatment: len(left_dates - set(common)),
             control: len(right_dates - set(common)),
         }
-        treatment_metrics = _aligned_metrics(left, common, calendar, risk_free)
-        control_metrics = _aligned_metrics(right, common, calendar, risk_free)
+        aligned = _aligned_metrics(left, common, calendar, risk_free)
+        treatment_metrics, treatment_targets, treatment_actuals = aligned
+        control_metrics, control_targets, control_actuals = _aligned_metrics(
+            right, common, calendar, risk_free
+        )
         comparisons.append(
             CoreComparison(
                 comparison_id=comparison_id,
@@ -268,12 +323,19 @@ def build_core_comparisons(
                 differences=_differences(treatment_metrics, control_metrics),
             )
         )
-        for name, metrics in (
-            (treatment, treatment_metrics),
-            (control, control_metrics),
+        for name, metrics, n_targets, n_actuals in (
+            (treatment, treatment_metrics, treatment_targets, treatment_actuals),
+            (control, control_metrics, control_targets, control_actuals),
         ):
             alignment_rows.append(
-                (comparison_id, name, len(common), dropped[name])
+                (
+                    comparison_id,
+                    name,
+                    len(common),
+                    dropped[name],
+                    n_targets,
+                    n_actuals,
+                )
             )
             for row in _metric_rows(name, metrics):
                 if (row[0], row[1]) in seen:
@@ -295,12 +357,16 @@ def build_core_comparisons(
             "strategy": [row[1] for row in alignment_rows],
             "n_common_dates": [row[2] for row in alignment_rows],
             "n_dropped": [row[3] for row in alignment_rows],
+            "n_target_audit_rows": [row[4] for row in alignment_rows],
+            "n_actual_audit_rows": [row[5] for row in alignment_rows],
         },
         schema={
             "comparison_id": pl.String,
             "strategy": pl.String,
             "n_common_dates": pl.Int64,
             "n_dropped": pl.Int64,
+            "n_target_audit_rows": pl.Int64,
+            "n_actual_audit_rows": pl.Int64,
         },
     )
     return ComparisonBundle(

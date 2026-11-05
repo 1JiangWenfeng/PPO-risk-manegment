@@ -2,22 +2,48 @@
 
 Sign convention
 ---------------
-Every CVaR figure and every budget-violation magnitude is a positive loss.
+Two conventions run through this module and are never mixed:
+
+* **returns are return-signed** -- ``daily_return``, ``worst_daily_return`` and
+  ``worst_weekly_return`` are negative on a losing day or week;
+* **risk magnitudes are loss-signed** -- every CVaR figure (including
+  ``realized_daily_cvar_95``), ``max_drawdown`` and every budget-violation
+  magnitude is a positive loss.
+
 ``empirical_cvar`` already reports tail loss as a positive number, and a
 violation is ``max(0, measured - budget)``, so a losing path can never produce a
-negative risk metric.
+negative risk metric and a negative return is never reported as a risk figure.
 
 Annualisation
 -------------
 252 trading days. ``annualized_return_net = (nav_end / nav_start) ** (252 /
 n_days) - 1`` where ``n_days`` is the number of valued rows. The gross variant
 replaces the terminal value with ``nav_end + cumulative_cost`` because the
-execution costs are already deducted from the net NAV. Volatility, Sharpe and
-Sortino all use the sample standard deviation (``ddof=1``); Sharpe divides the
-mean per-day excess return by it and Sortino the annualised mean excess return
-by the downside deviation ``sqrt(mean(min(excess, 0) ** 2))``. Calmar divides
-the net annualised return by the maximum drawdown and is ``0.0`` when the path
-never draws down.
+execution costs are already deducted from the net NAV. ``n_days`` counts every
+valued row, the first included, but the growth factor starts from ``nav[0]``
+-- the first mark, whose ``daily_return`` was already earned against the
+pre-run mark -- so the path spans ``n_days - 1`` return periods. The exponent
+``252 / n_days`` is therefore one period too long and understates the
+annualised return slightly; on a 252-day sample the gap is exactly one period.
+Volatility, Sharpe and Sortino all use the sample standard deviation
+(``ddof=1``); Sharpe divides the mean per-day excess return by it and Sortino
+the annualised mean excess return by the downside deviation
+``sqrt(mean(min(excess, 0) ** 2))``, reporting ``0.0`` when no excess return is
+negative (the ratio is undefined, and a finite ``0.0`` is the frozen
+convention). Calmar divides the net annualised return by the maximum drawdown
+and is ``0.0`` when the path never draws down.
+
+Turnover
+--------
+One-way, as defined in design §12.2: ``0.5 * sum |w_new - w_pre|`` where the
+weight vector holds every stock *and* the cash position, so a full A -> B
+rotation is ``1.0`` and never ``2.0``. Per execution this is
+``0.5 * (buy_notional + sell_notional) / nav``; the ledger records each side as
+a separate non-negative ``filled_notional`` leg, so half of the summed absolute
+notional is the one-way traded amount. The measure is traded notional against
+NAV, so a build funded purely from cash counts only its stock leg; the
+self-funded rotation the design names is exact. The window total is annualised
+by ``252 / n_days``.
 
 Drawdown
 --------
@@ -32,12 +58,19 @@ The three budget layers stay in six separate columns and are never merged:
 1. ``target_*`` -- solver target weights in the signal-date scenarios, read from
    the ``target_violation`` column of the CVaR audit;
 2. ``actual_*`` -- post-execution actual weights in the same scenarios, read
-   from the ``actual_violation`` column of the audit;
+   from the ``actual_violation`` column of the audit; the engine measures it on
+   the execution day, so it is attributed to the execution date, not the signal
+   date;
 3. ``realized_*`` -- the rolling ``cvar_window``-day empirical CVaR of the
    realised daily returns minus the most recent budget at or before that date,
    counted only once the window is full.
 
-A null measurement is not a compliant date: it leaves the denominator.
+A null measurement is not a compliant date: it leaves the denominator. When no
+usable audit table was supplied, or the slice is shorter than ``cvar_window``,
+the layer's fields stay ``0.0`` and its flag (``audit_layers_measured`` for
+layers 1 and 2, ``realized_layer_measured`` for layer 3) is ``False``: a
+``0.0`` reported with ``measured=False`` means "not measured", never
+"compliant".
 
 Stress metrics
 --------------
@@ -83,7 +116,9 @@ __all__ = [
     "SOLVE_FALLBACK_STATUSES",
     "STRESS_STATE",
     "TOLERANCE_VIOLATION_THRESHOLD",
+    "WEEK_END_COLUMN",
     "WEEK_RETURN_COLUMN",
+    "WEEK_START_COLUMN",
     "build_weekly_returns",
     "compute_metrics",
 ]
@@ -96,6 +131,18 @@ DAILY_RETURN_COLUMN: Final = "daily_return"
 
 #: Column name of the compounded weekly return of :func:`build_weekly_returns`.
 WEEK_RETURN_COLUMN: Final = "week_return"
+
+#: First trade date of a week in the output of :func:`build_weekly_returns`.
+WEEK_START_COLUMN: Final = "week_start"
+
+#: Last trade date of a week in the output of :func:`build_weekly_returns`.
+WEEK_END_COLUMN: Final = "week_end"
+
+#: Audit column holding the solver-target CVaR violation of a signal date.
+TARGET_VIOLATION_COLUMN: Final = "target_violation"
+
+#: Audit column holding the post-execution CVaR violation of an execution day.
+ACTUAL_VIOLATION_COLUMN: Final = "actual_violation"
 
 #: Regime state whose days feed the ``stress_*`` metrics.
 STRESS_STATE: Final = "stress"
@@ -116,7 +163,16 @@ class MetricSet:
 
     The risk block is primary, the return block secondary and the implementation
     block diagnostic; the three budget-violation layers are separate fields.
-    ``stress_*`` is ``None`` when no regime-state table was supplied.
+    ``worst_daily_return`` and ``worst_weekly_return`` are return-signed, so a
+    loss is negative; every CVaR, drawdown and violation field is a positive
+    loss.
+
+    ``audit_layers_measured`` is ``True`` only when a usable audit table
+    supplied at least one measured target or actual violation, and
+    ``realized_layer_measured`` only when at least one full ``cvar_window``
+    exists. A ``0.0`` in a layer whose flag is ``False`` means "not measured",
+    never "compliant". ``stress_*`` is ``None`` when no regime-state table was
+    supplied.
     """
 
     realized_daily_cvar_95: float
@@ -133,6 +189,8 @@ class MetricSet:
     realized_violation_frequency: float
     realized_violation_mean: float
     realized_violation_max: float
+    audit_layers_measured: bool
+    realized_layer_measured: bool
     stress_cvar: float | None
     stress_max_drawdown: float | None
     stress_volatility: float | None
@@ -182,6 +240,46 @@ def _audit_values(audit: pl.DataFrame | None, column: str) -> np.ndarray:
     if audit is None or column not in audit.columns:
         return np.empty(0)
     return _column_values(audit, column)
+
+
+def _weekly_returns(
+    weekly: pl.DataFrame, first: dt.date, last: dt.date
+) -> np.ndarray:
+    """Weekly returns, after proving every week lies inside the daily slice.
+
+    A full-sample weekly frame passed next to an aligned daily slice would let a
+    week from another year pose as the slice's worst week, so both ends of every
+    week must sit inside ``[first, last]``.
+    """
+    _require_columns(
+        weekly,
+        (WEEK_RETURN_COLUMN, WEEK_START_COLUMN, WEEK_END_COLUMN),
+        "weekly",
+    )
+    for column in (WEEK_START_COLUMN, WEEK_END_COLUMN):
+        for value in weekly[column].to_list():
+            if value is None:
+                raise ValueError(
+                    f"weekly {column} is null: a week needs both ends"
+                )
+            if isinstance(value, dt.datetime) or not isinstance(value, dt.date):
+                raise TypeError(
+                    f"weekly {column} must hold dates, got "
+                    f"{type(value).__name__}"
+                )
+    for row in weekly.select(
+        WEEK_START_COLUMN, WEEK_END_COLUMN
+    ).iter_rows(named=True):
+        week_start = row[WEEK_START_COLUMN]
+        week_end = row[WEEK_END_COLUMN]
+        if week_start > week_end or week_start < first or week_end > last:
+            raise ValueError(
+                f"weekly week {week_start.isoformat()}..{week_end.isoformat()} "
+                f"lies outside the daily range {first.isoformat()}.."
+                f"{last.isoformat()}: build the weekly frame from the same "
+                "daily slice"
+            )
+    return _column_values(weekly, WEEK_RETURN_COLUMN)
 
 
 def _daily_path(
@@ -321,7 +419,17 @@ def _turnover_annualized(
     nav: np.ndarray,
     n_days: int,
 ) -> float:
-    """One-way traded notional over the window's mean NAV, annualised."""
+    """One-way turnover over the window, annualised by ``252 / n_days``.
+
+    Design §12.2 defines turnover as ``0.5 * sum |w_new - w_pre|`` over stocks
+    and cash, so a full A -> B rotation is ``1.0``. The ledger stores each side
+    as its own non-negative ``filled_notional`` row, so the one-way amount per
+    execution is ``0.5 * (buy_notional + sell_notional) / nav_at_execution``;
+    summing both legs without the ``0.5`` would report a rotation as ``2.0``.
+    The formula measures traded notional against NAV, so a build funded purely
+    from cash counts only its stock leg; a self-funded rotation, the case the
+    design names, is exact.
+    """
     if trades is None or trades.height == 0:
         return 0.0
     _require_columns(trades, (COL_EXEC_DATE, COL_FILLED_NOTIONAL), "trades")
@@ -336,7 +444,9 @@ def _turnover_annualized(
             continue
         totals[day] = totals.get(day, 0.0) + abs(float(value))
     traded = sum(
-        amount / nav_of[day] for day, amount in totals.items() if day in nav_of
+        0.5 * amount / nav_of[day]
+        for day, amount in totals.items()
+        if day in nav_of
     )
     return float(traded * ANNUALIZATION_DAYS / n_days)
 
@@ -527,6 +637,7 @@ def compute_metrics(
     cvar_alpha: float = 0.95,
     cvar_window: int = 252,
     audit: pl.DataFrame | None = None,
+    actual_audit: pl.DataFrame | None = None,
     targets: pl.DataFrame | None = None,
     actuals: pl.DataFrame | None = None,
     trades: pl.DataFrame | None = None,
@@ -537,16 +648,26 @@ def compute_metrics(
     Args:
         daily: Daily valuation with ``trade_date, nav, daily_return`` and,
             optionally, ``cash`` and ``cost``.
-        weekly: Output of :func:`build_weekly_returns`.
+        weekly: Output of :func:`build_weekly_returns`. Every
+            ``week_start``/``week_end`` must lie inside the daily range, so a
+            full-sample weekly frame cannot stand in for an aligned slice.
         risk_free: Annualised risk-free rate; divided by 252 per day. Zero by
             default, matching the frozen evaluation protocol.
         states: Optional ``trade_date, state`` regime table; without it every
             ``stress_*`` metric is ``None``.
         cvar_alpha: CVaR confidence level, ``0.95`` by default.
         cvar_window: Rolling window of the realised violation layer; that layer
-            stays empty until a full window exists.
+            stays empty -- and ``realized_layer_measured`` stays ``False`` --
+            until a full window exists.
         audit: CVaR audit table (``signal_date, budget, target_violation,
-            actual_violation``). Without it the solver-side layers read zero.
+            actual_violation``) attributed to signal dates; it feeds the target
+            layer and the budgets of the realised layer. Without it both audit
+            layers read zero and ``audit_layers_measured`` is ``False``.
+        actual_audit: The same audit rows attributed to their *execution*
+            dates, feeding only the actual layer. ``None`` reuses ``audit``,
+            which is correct only if that table is already keyed by execution
+            day. Comparisons pass the two date keys separately because the
+            engine measures ``actual_violation`` on the execution day.
         targets: Target-weight table used for the target/actual deviation.
         actuals: Post-execution weight table used for the same deviation.
         trades: Execution ledger used for fill rate, unfilled notional and
@@ -555,11 +676,14 @@ def compute_metrics(
 
     Returns:
         A :class:`MetricSet` over every row of ``daily``. Metrics whose input
-        table was not supplied are reported as ``0.0`` rather than guessed.
+        table was not supplied are reported as ``0.0`` rather than guessed; the
+        two ``*_measured`` flags say which zeros mean "not measured" instead of
+        "compliant".
 
     Raises:
         ValueError: If a required column is missing, the path is empty or
-            non-finite, or a parameter is out of range.
+            non-finite, a week leaves the daily range, or a parameter is out of
+            range.
         TypeError: If a date column or ``states`` has the wrong type.
     """
     if isinstance(cvar_window, bool) or not isinstance(cvar_window, int):
@@ -573,11 +697,10 @@ def compute_metrics(
         raise TypeError(f"risk_free must be a number, got {type(risk_free)}")
     if weekly is None or not isinstance(weekly, pl.DataFrame):
         raise TypeError("weekly must be a polars DataFrame")
-    _require_columns(weekly, (WEEK_RETURN_COLUMN,), "weekly")
 
     dates, nav, returns = _daily_path(daily)
     n_days = len(dates)
-    weekly_returns = _column_values(weekly, WEEK_RETURN_COLUMN)
+    weekly_returns = _weekly_returns(weekly, dates[0], dates[-1])
 
     drawdown, duration = _drawdown(nav)
     cumulative_cost = (
@@ -616,14 +739,18 @@ def compute_metrics(
     )
     calmar = annualized_net / drawdown if drawdown > 0.0 else 0.0
 
-    target_frequency, target_mean, target_max = _violation_stats(
-        _audit_values(audit, "target_violation")
+    target_values = _audit_values(audit, TARGET_VIOLATION_COLUMN)
+    actual_values = _audit_values(
+        audit if actual_audit is None else actual_audit,
+        ACTUAL_VIOLATION_COLUMN,
     )
-    actual_frequency, actual_mean, actual_max = _violation_stats(
-        _audit_values(audit, "actual_violation")
+    realized_values = _realized_violations(
+        dates, returns, audit, alpha, cvar_window
     )
+    target_frequency, target_mean, target_max = _violation_stats(target_values)
+    actual_frequency, actual_mean, actual_max = _violation_stats(actual_values)
     realized_frequency, realized_mean, realized_max = _violation_stats(
-        _realized_violations(dates, returns, audit, alpha, cvar_window)
+        realized_values
     )
     stress_cvar, stress_drawdown, stress_volatility, stress_loss_ratio = (
         _stress_metrics(dates, nav, returns, states, alpha)
@@ -648,6 +775,8 @@ def compute_metrics(
         realized_violation_frequency=realized_frequency,
         realized_violation_mean=realized_mean,
         realized_violation_max=realized_max,
+        audit_layers_measured=bool(target_values.size or actual_values.size),
+        realized_layer_measured=bool(realized_values.size),
         stress_cvar=stress_cvar,
         stress_max_drawdown=stress_drawdown,
         stress_volatility=stress_volatility,

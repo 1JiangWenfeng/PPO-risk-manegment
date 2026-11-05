@@ -178,6 +178,29 @@ def test_sharpe_uses_the_per_day_risk_free_rate() -> None:
     assert charged.sharpe == pytest.approx(expected * math.sqrt(252))
 
 
+def test_calmar_is_zero_and_finite_without_a_drawdown() -> None:
+    # A monotonically rising path has no drawdown, so the ratio is undefined;
+    # the convention is to report 0.0 rather than inf.
+    daily = _path([0.01, 0.02, 0.01])
+
+    metrics = compute_metrics(daily, _one_week(daily))
+
+    assert metrics.max_drawdown == 0.0
+    assert metrics.calmar == 0.0
+    assert math.isfinite(metrics.calmar)
+
+
+def test_sortino_is_zero_and_finite_without_negative_excess_returns() -> None:
+    # Every day beats a zero risk-free rate, so the downside deviation is zero
+    # and Sortino is undefined; the convention is a finite 0.0.
+    daily = _path([0.01, 0.02])
+
+    metrics = compute_metrics(daily, _one_week(daily))
+
+    assert metrics.sortino == 0.0
+    assert math.isfinite(metrics.sortino)
+
+
 def test_weekly_returns_follow_the_calendar_week_assignment() -> None:
     # Monday 2024-01-01 to Friday 2024-01-05 is one week; Monday 2024-01-08
     # belongs to the next week and must not be folded into the first one.
@@ -269,6 +292,41 @@ def test_weekly_returns_reject_a_daily_frame_repeating_a_date() -> None:
         build_weekly_returns(repeated, calendar)
 
 
+def test_weekly_frame_outside_the_daily_slice_is_rejected() -> None:
+    # A full-sample weekly frame handed to a three-day slice must not let a
+    # 2019 week masquerade as the slice's worst week.
+    daily = _path([0.01, -0.02, 0.0])
+    stale = pl.DataFrame(
+        {
+            "week_id": ["2019-W01", "2024-W01"],
+            "week_start": [dt.date(2018, 12, 31), dt.date(2024, 1, 1)],
+            "week_end": [dt.date(2019, 1, 4), dt.date(2024, 1, 3)],
+            "week_return": [-0.50, 0.01],
+        },
+        schema_overrides={"week_start": pl.Date, "week_end": pl.Date},
+    )
+
+    # The message names the offending week, not just the daily range.
+    with pytest.raises(ValueError, match=r"2018-12-31\.\.2019-01-04"):
+        compute_metrics(daily, stale)
+
+
+def test_weekly_frame_ending_after_the_daily_slice_is_rejected() -> None:
+    daily = _path([0.01, 0.0], start=dt.date(2024, 1, 2))
+    overrun = pl.DataFrame(
+        {
+            "week_id": ["2024-W01"],
+            "week_start": [dt.date(2024, 1, 2)],
+            "week_end": [dt.date(2024, 1, 5)],
+            "week_return": [0.01],
+        },
+        schema_overrides={"week_start": pl.Date, "week_end": pl.Date},
+    )
+
+    with pytest.raises(ValueError, match="2024-01-05"):
+        compute_metrics(daily, overrun)
+
+
 def test_three_violation_layers_stay_separate_columns() -> None:
     # Realised layer: a 2-day rolling CVaR of -0.05 against a 0.04 budget.
     daily = _path([-0.05, 0.01, 0.02])
@@ -297,6 +355,71 @@ def test_three_violation_layers_stay_separate_columns() -> None:
     assert metrics.realized_violation_frequency == pytest.approx(0.5)
     assert metrics.realized_violation_mean == pytest.approx(0.005)
     assert metrics.realized_violation_max == pytest.approx(0.01)
+
+    # Both layers had input data, so a zero here would mean "compliant".
+    assert metrics.audit_layers_measured is True
+    assert metrics.realized_layer_measured is True
+
+
+def test_absent_audit_is_reported_as_unmeasured_not_compliant() -> None:
+    daily = _path([0.01, -0.02, 0.0])
+
+    metrics = compute_metrics(daily, _one_week(daily), cvar_window=2)
+
+    assert metrics.audit_layers_measured is False
+    assert metrics.realized_layer_measured is False
+    assert metrics.target_violation_frequency == 0.0
+    assert metrics.actual_violation_frequency == 0.0
+    assert metrics.realized_violation_frequency == 0.0
+
+
+def test_a_measured_compliant_run_reports_zero_with_measured_true() -> None:
+    daily = _path([0.01, -0.02, 0.0])
+    audit = pl.DataFrame(
+        {
+            "signal_date": daily["trade_date"],
+            "budget": [0.50, 0.50, 0.50],
+            "target_violation": [0.0, 0.0, 0.0],
+            "actual_violation": [0.0, 0.0, 0.0],
+        },
+        schema_overrides={"signal_date": pl.Date},
+    )
+
+    metrics = compute_metrics(
+        daily, _one_week(daily), audit=audit, cvar_window=2
+    )
+
+    assert metrics.audit_layers_measured is True
+    assert metrics.realized_layer_measured is True
+    assert metrics.target_violation_frequency == 0.0
+    assert metrics.target_violation_max == 0.0
+    assert metrics.actual_violation_frequency == 0.0
+    assert metrics.actual_violation_max == 0.0
+    assert metrics.realized_violation_frequency == 0.0
+    assert metrics.realized_violation_max == 0.0
+
+
+def test_realized_layer_is_unmeasured_until_a_full_window_exists() -> None:
+    daily = _path([0.01, -0.02, 0.0])
+    audit = pl.DataFrame(
+        {
+            "signal_date": daily["trade_date"],
+            "budget": [0.50, 0.50, 0.50],
+            "target_violation": [0.0, 0.0, 0.0],
+            "actual_violation": [0.0, 0.0, 0.0],
+        },
+        schema_overrides={"signal_date": pl.Date},
+    )
+
+    metrics = compute_metrics(
+        daily, _one_week(daily), audit=audit, cvar_window=10
+    )
+
+    # The audit was supplied, but three days cannot fill a ten-day window.
+    assert metrics.audit_layers_measured is True
+    assert metrics.realized_layer_measured is False
+    assert metrics.realized_violation_frequency == 0.0
+    assert metrics.realized_violation_max == 0.0
 
 
 def test_violation_layers_ignore_unmeasured_dates() -> None:
@@ -436,7 +559,33 @@ def test_implementation_metrics_read_the_audit_tables() -> None:
     assert metrics.tolerance_violation_rate == pytest.approx(1.0 / 3.0)
     assert metrics.target_actual_deviation == pytest.approx(0.10 / 3.0)
     assert metrics.mean_cash_ratio == pytest.approx(0.5)
-    assert metrics.turnover_annualized > 0.0
+    # One-way: half of the 0.10 traded on each of the three valued days, scaled
+    # by 252 / 3. A two-sided sum would report exactly twice this figure.
+    navs = [1.01, 1.01, 1.01 * 0.98]
+    expected_turnover = 0.5 * sum(0.10 / nav for nav in navs) * 252.0 / 3.0
+    assert metrics.turnover_annualized == pytest.approx(expected_turnover)
+
+
+def test_turnover_of_a_full_rotation_is_one_not_two() -> None:
+    # 100% in A to 100% in B on a flat NAV of 1.0: one sell leg and one buy leg
+    # of 1.0 each. The design's one-way definition (0.5 * sum |w_new - w_pre|
+    # over stocks *and* cash) gives 1.0; summing both legs reported 2.0.
+    daily = _path([0.0] * 252)
+    day = daily["trade_date"][0]
+    trades = pl.DataFrame(
+        {
+            "exec_date": [day, day],
+            "side": ["sell", "buy"],
+            "filled_notional": [1.0, 1.0],
+        },
+        schema_overrides={"exec_date": pl.Date},
+    )
+
+    metrics = compute_metrics(daily, _one_week(daily), trades=trades)
+
+    # 0.5 * (1.0 + 1.0) / 1.0 = 1.0 one-way; 252 / 252 leaves it unchanged.
+    assert metrics.turnover_annualized == pytest.approx(1.0)
+    assert metrics.turnover_annualized != pytest.approx(2.0)
 
 
 def test_metric_set_is_frozen_and_requires_every_field() -> None:
