@@ -103,6 +103,15 @@ optimizer:
     - raise_turnover_cap_to_required_minimum
     - hold_actual_positions_and_flag_failure
 
+# 设计 §10.3 / §12.1：gamma 与软惩罚 rho 本应由滚动验证选择，但本项目实施中
+# 没有执行验证扫描。这里冻结预先设定的值，并用 selection_source 明确标注其来源；
+# 报告必须披露 gamma/rho 不是验证选择结果，不得表述为“经验证选择”。
+# gamma 必须取自 optimizer.gamma_candidates（加载时校验）。
+strategy:
+  gamma: 1.0
+  rho: 1.0
+  selection_source: provisional_prior
+
 # 设计 §8.1 / §8.3：三状态高斯 HMM，对角协方差，只用过滤概率，状态按风险分数映射
 hmm:
   n_states: 3

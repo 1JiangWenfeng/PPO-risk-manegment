@@ -14,7 +14,7 @@ from __future__ import annotations
 import copy
 import tempfile
 from contextlib import contextmanager
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, fields
 from datetime import date
 from pathlib import Path
 from typing import Any, Iterator
@@ -26,7 +26,9 @@ from cvar_portfolio.config import (
     FINGERPRINT_HEX_CHARS,
     ConfigError,
     ExperimentConfig,
+    StrategyConfig,
     load_config,
+    load_config_mapping,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -261,3 +263,48 @@ def test_config_rejects_unknown_key() -> None:
 def test_config_rejects_missing_file() -> None:
     with pytest.raises(ConfigError, match="not found"):
         load_config(MAIN_CONFIG.parent / "does-not-exist.yaml")
+
+
+# --------------------------------------------------------------------------- #
+# Frozen strategy section (Task 3a)
+# --------------------------------------------------------------------------- #
+def test_strategy_section_is_parsed_as_a_prior(config: ExperimentConfig) -> None:
+    assert isinstance(config.strategy, StrategyConfig)
+    assert config.strategy.gamma == pytest.approx(1.0)
+    assert config.strategy.rho == pytest.approx(1.0)
+    # The values are a provisional prior, never a validation sweep result.
+    assert config.strategy.selection_source == "provisional_prior"
+    assert config.strategy.gamma in config.optimizer.gamma_candidates
+    # Field order is part of the canonical form: strategy follows optimizer.
+    names = [field.name for field in fields(ExperimentConfig)]
+    assert names.index("strategy") == names.index("optimizer") + 1
+
+
+def test_strategy_gamma_must_come_from_the_frozen_grid() -> None:
+    document = _raw_main_config()
+    assert 1.01 not in document["optimizer"]["gamma_candidates"]
+    document["strategy"]["gamma"] = 1.01
+    with scratch_directory() as directory:
+        with pytest.raises(ConfigError, match="gamma_candidates"):
+            load_config(_write_variant(directory, document))
+
+
+def test_strategy_rejects_unknown_selection_source() -> None:
+    document = _raw_main_config()
+    document["strategy"]["selection_source"] = "validated_by_hand"
+    with scratch_directory() as directory:
+        with pytest.raises(ConfigError, match="selection_source"):
+            load_config(_write_variant(directory, document))
+
+
+def test_load_config_mapping_equals_load_config(config: ExperimentConfig) -> None:
+    from_mapping = load_config_mapping(_raw_main_config())
+    assert from_mapping == config
+    assert from_mapping.fingerprint() == config.fingerprint()
+    # Missing sections are reported by the shared validator, with the same
+    # message load_config has always produced.
+    with pytest.raises(ConfigError, match="config: missing required key"):
+        load_config_mapping({})
+    # A non-mapping names its origin, which load_config sets to the file path.
+    with pytest.raises(ConfigError, match="overlay.yaml"):
+        load_config_mapping([], origin="overlay.yaml")  # type: ignore[arg-type]

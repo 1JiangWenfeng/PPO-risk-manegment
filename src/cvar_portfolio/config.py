@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields, is_dataclass
 from datetime import date, datetime
@@ -48,10 +49,12 @@ __all__ = [
     "RuleBaselineConfig",
     "SignalConfig",
     "StateConfig",
+    "StrategyConfig",
     "TurnoverConfig",
     "UniverseConfig",
     "canonical_json",
     "load_config",
+    "load_config_mapping",
 ]
 
 #: Length of the truncated SHA-256 fingerprint (16 hex chars = 64 bits).
@@ -62,6 +65,9 @@ _CANONICAL_FLOAT_FORMAT = ".12g"
 
 #: Market state names, in ascending risk order. Design section 8.1 fixes them.
 STATE_NAMES: tuple[str, str, str] = ("low", "normal", "stress")
+
+#: Admissible provenances of ``strategy.gamma``/``strategy.rho`` (design §10.3).
+SELECTION_SOURCES: tuple[str, str] = ("validation_sweep", "provisional_prior")
 
 
 class ConfigError(ValueError):
@@ -220,6 +226,31 @@ class OptimizerConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class StrategyConfig:
+    """Frozen optimizer parameters of the primary strategy (design §12.1, §12.3).
+
+    Attributes:
+        gamma: Ridge penalty of the primary objective
+            ``score_percentile - gamma * ||w||^2``. Load-time validation requires
+            it to be a member of :attr:`OptimizerConfig.gamma_candidates`, so the
+            frozen grid stays the only admissible source.
+        rho: Soft-arm penalty per unit of CVaR budget excess (design §12.3).
+        selection_source: Where ``gamma``/``rho`` came from: ``validation_sweep``
+            when a rolling-validation sweep produced them, or
+            ``provisional_prior`` when they were set in advance because no sweep
+            was run. The distinction is reported, never silently dropped.
+
+    Neither ``gamma`` nor ``rho`` was selected by rolling validation in this
+    implementation; ``configs/main.yaml`` records that as
+    ``selection_source: provisional_prior``.
+    """
+
+    gamma: float
+    rho: float
+    selection_source: str
+
+
+@dataclass(frozen=True, slots=True)
 class HmmConfig:
     n_states: int
     covariance_type: str
@@ -331,6 +362,7 @@ class ExperimentConfig:
     cost: CostConfig
     states: StateConfig
     optimizer: OptimizerConfig
+    strategy: StrategyConfig
     hmm: HmmConfig
     rule_baseline: RuleBaselineConfig
     alpha: AlphaConfig
@@ -401,6 +433,7 @@ _TOP_LEVEL_KEYS = (
     "cost",
     "states",
     "optimizer",
+    "strategy",
     "hmm",
     "rule_baseline",
     "alpha",
@@ -468,6 +501,7 @@ _HMM_KEYS = (
     "state_mapping_rule",
     "fallback_order",
 )
+_STRATEGY_KEYS = ("gamma", "rho", "selection_source")
 _RULE_KEYS = (
     "volatility_window",
     "drawdown_window",
@@ -570,6 +604,13 @@ def _number(section: Mapping[str, Any], key: str, where: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ConfigError(f"{where}.{key} must be a number, got {value!r}")
     return float(value)
+
+
+def _finite_number(section: Mapping[str, Any], key: str, where: str) -> float:
+    value = _number(section, key, where)
+    if not math.isfinite(value):
+        raise ConfigError(f"{where}.{key} must be finite, got {value!r}")
+    return value
 
 
 def _integer(section: Mapping[str, Any], key: str, where: str) -> int:
@@ -794,6 +835,26 @@ def _load_optimizer(root: Mapping[str, Any]) -> OptimizerConfig:
         min_active_weight=_number(section, "min_active_weight", where),
         cash_cost_reserve=_string(section, "cash_cost_reserve", where),
         fallback_order=_string_list(section, "fallback_order", where),
+    )
+
+
+def _load_strategy(root: Mapping[str, Any]) -> StrategyConfig:
+    section = _mapping(root, "strategy", _STRATEGY_KEYS, "config")
+    where = "config.strategy"
+    gamma = _finite_number(section, "gamma", where)
+    if gamma < 0.0:
+        raise ConfigError(f"{where}.gamma must be non-negative, got {gamma}")
+    rho = _finite_number(section, "rho", where)
+    if rho <= 0.0:
+        raise ConfigError(f"{where}.rho must be positive, got {rho}")
+    selection_source = _string(section, "selection_source", where)
+    if selection_source not in SELECTION_SOURCES:
+        raise ConfigError(
+            f"{where}.selection_source must be one of {list(SELECTION_SOURCES)}, "
+            f"got {selection_source!r}"
+        )
+    return StrategyConfig(
+        gamma=gamma, rho=rho, selection_source=selection_source
     )
 
 
@@ -1165,6 +1226,13 @@ def _validate(config: ExperimentConfig) -> None:
         if tolerance <= 0.0:
             raise ConfigError(f"{name} must be positive")
 
+    strategy = config.strategy
+    if strategy.gamma not in optimizer.gamma_candidates:
+        raise ConfigError(
+            "config.strategy.gamma must be one of config.optimizer.gamma_candidates "
+            f"{list(optimizer.gamma_candidates)}, got {strategy.gamma}"
+        )
+
     bootstrap = config.evaluation.bootstrap
     if bootstrap.repetitions < 1:
         raise ConfigError("config.evaluation.bootstrap.repetitions must be positive")
@@ -1178,20 +1246,29 @@ def _validate(config: ExperimentConfig) -> None:
 # --------------------------------------------------------------------------- #
 # Public loader
 # --------------------------------------------------------------------------- #
-def load_config(path: str | Path) -> ExperimentConfig:
-    """Load and validate ``main.yaml`` into an immutable :class:`ExperimentConfig`.
+def load_config_mapping(
+    raw: Mapping[str, Any], *, origin: str = "<mapping>"
+) -> ExperimentConfig:
+    """Validate an already-parsed configuration mapping into a frozen config.
+
+    This is the single validation path: :func:`load_config` only reads YAML and
+    delegates here, so an overlay resolved in memory (``configs/ablations``,
+    ``configs/robustness``) is checked exactly like ``configs/main.yaml`` and
+    cannot bypass a type or frozen-value check.
+
+    Args:
+        raw: Mapping with the same top-level sections as ``configs/main.yaml``.
+        origin: Name used in every error message; callers pass the file the
+            mapping was read from so a failure names the offending file.
 
     Raises:
-        ConfigError: If the file is missing, not a mapping, has unknown or
-            missing keys, or violates a frozen design constraint (including
-            ``B_stress < B_normal < B_low``).
+        ConfigError: If the mapping is not a mapping, has unknown or missing
+            keys, or violates a frozen design constraint (including
+            ``B_stress < B_normal < B_low`` and
+            ``strategy.gamma in optimizer.gamma_candidates``).
     """
-    config_path = Path(path)
-    if not config_path.is_file():
-        raise ConfigError(f"configuration file not found: {config_path}")
-    raw = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     if not isinstance(raw, Mapping):
-        raise ConfigError(f"{config_path} must contain a YAML mapping at the top level")
+        raise ConfigError(f"{origin} must contain a YAML mapping at the top level")
     _check_keys(raw, _TOP_LEVEL_KEYS, "config")
 
     config = ExperimentConfig(
@@ -1205,6 +1282,7 @@ def load_config(path: str | Path) -> ExperimentConfig:
         cost=_load_cost(raw),
         states=_load_states(raw),
         optimizer=_load_optimizer(raw),
+        strategy=_load_strategy(raw),
         hmm=_load_hmm(raw),
         rule_baseline=_load_rule_baseline(raw),
         alpha=_load_alpha(raw),
@@ -1213,3 +1291,18 @@ def load_config(path: str | Path) -> ExperimentConfig:
     )
     _validate(config)
     return config
+
+
+def load_config(path: str | Path) -> ExperimentConfig:
+    """Load and validate ``main.yaml`` into an immutable :class:`ExperimentConfig`.
+
+    Raises:
+        ConfigError: If the file is missing, not a mapping, has unknown or
+            missing keys, or violates a frozen design constraint (including
+            ``B_stress < B_normal < B_low``).
+    """
+    config_path = Path(path)
+    if not config_path.is_file():
+        raise ConfigError(f"configuration file not found: {config_path}")
+    raw = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    return load_config_mapping(raw, origin=str(config_path))
