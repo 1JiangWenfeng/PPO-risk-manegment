@@ -1,0 +1,483 @@
+"""Risk-first metric conventions pinned on hand-calculated paths (design §15).
+
+Every expected number here is either hand-computed from the published formula
+or read directly off a hand-built NAV path, so a silent change of sign,
+annualisation base or week grouping breaks a test instead of a report table.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import datetime as dt
+import math
+
+import numpy as np
+import polars as pl
+import pytest
+
+from cvar_portfolio.evaluation.metrics import (
+    MetricSet,
+    build_weekly_returns,
+    compute_metrics,
+)
+
+DAY = dt.timedelta(days=1)
+
+
+def _frame(
+    dates: list[dt.date],
+    navs: list[float],
+    returns: list[float],
+    *,
+    cash_ratio: float = 0.5,
+    cost: float = 0.0,
+) -> pl.DataFrame:
+    return pl.DataFrame(
+        {
+            "trade_date": dates,
+            "nav": [float(value) for value in navs],
+            "daily_return": [float(value) for value in returns],
+            "cash": [cash_ratio * float(value) for value in navs],
+            "cost": [float(cost)] * len(dates),
+        },
+        schema_overrides={"trade_date": pl.Date},
+    )
+
+
+def _path(
+    returns: list[float],
+    *,
+    nav0: float = 1.0,
+    start: dt.date = dt.date(2024, 1, 1),
+    dates: list[dt.date] | None = None,
+    cash_ratio: float = 0.5,
+    cost: float = 0.0,
+) -> pl.DataFrame:
+    """Daily frame whose NAV compounds ``returns`` from ``nav0``."""
+    navs: list[float] = []
+    nav = nav0
+    for value in returns:
+        nav *= 1.0 + value
+        navs.append(nav)
+    if dates is None:
+        dates = [start + index * DAY for index in range(len(returns))]
+    return _frame(dates, navs, returns, cash_ratio=cash_ratio, cost=cost)
+
+
+def _nav_path(
+    navs: list[float], *, start: dt.date = dt.date(2024, 1, 1)
+) -> pl.DataFrame:
+    """Daily frame read off a hand-written NAV path; day one earns 0%."""
+    returns = [0.0] + [
+        navs[index] / navs[index - 1] - 1.0 for index in range(1, len(navs))
+    ]
+    dates = [start + index * DAY for index in range(len(navs))]
+    return _frame(dates, navs, returns)
+
+
+def _calendar(daily: pl.DataFrame, week_ids: list[str]) -> pl.DataFrame:
+    return pl.DataFrame(
+        {"trade_date": daily["trade_date"], "week_id": week_ids},
+        schema_overrides={"trade_date": pl.Date, "week_id": pl.String},
+    )
+
+
+def _one_week(daily: pl.DataFrame) -> pl.DataFrame:
+    return build_weekly_returns(daily, _calendar(daily, ["W"] * daily.height))
+
+
+def test_realized_cvar_is_a_positive_loss_on_a_losing_path() -> None:
+    # Sorted: -0.10, -0.02, 0.01, 0.03. quantile(0.05) = -0.088, so the tail
+    # is the single -10% day and the reported CVaR is +0.10, not -0.10.
+    daily = _path([0.01, -0.02, 0.03, -0.10])
+
+    metrics = compute_metrics(daily, _one_week(daily))
+
+    assert metrics.realized_daily_cvar_95 == pytest.approx(0.10)
+    assert metrics.realized_daily_cvar_95 > 0.0
+    assert metrics.worst_daily_return == pytest.approx(-0.10)
+    assert metrics.n_days == 4
+    assert metrics.start == dt.date(2024, 1, 1)
+    assert metrics.end == dt.date(2024, 1, 4)
+
+
+def test_max_drawdown_and_duration_stop_at_recovery() -> None:
+    # 100 -> 90 -> 95 -> 100: trough is day 1, recovery day 3, 3 days of drawdown.
+    recovered = _nav_path([100.0, 90.0, 95.0, 100.0])
+
+    metrics = compute_metrics(recovered, _one_week(recovered))
+
+    assert metrics.max_drawdown == pytest.approx(0.10)
+    assert metrics.max_drawdown_duration == 3
+
+
+def test_max_drawdown_duration_runs_to_the_final_day_without_recovery() -> None:
+    # 100 -> 90 -> 80: the peak is day 0, nothing recovers, so the duration is
+    # counted to the final day (2 trading days later).
+    unrecovered = _nav_path([100.0, 90.0, 80.0])
+
+    metrics = compute_metrics(unrecovered, _one_week(unrecovered))
+
+    assert metrics.max_drawdown == pytest.approx(0.20)
+    assert metrics.max_drawdown_duration == 2
+
+
+def test_annualisation_identity_on_a_252_day_ten_percent_path() -> None:
+    growth = 1.1 ** (1.0 / 251.0) - 1.0
+    daily = _path([0.0] + [growth] * 251)
+
+    metrics = compute_metrics(daily, _one_week(daily))
+
+    assert metrics.n_days == 252
+    assert daily["nav"][-1] == pytest.approx(1.1)
+    # 252 valued days cancel the annualisation exponent exactly.
+    assert metrics.annualized_return_net == pytest.approx(0.10)
+
+
+def test_gross_return_adds_the_deducted_costs_back_to_the_terminal_nav() -> None:
+    growth = 1.1 ** (1.0 / 251.0) - 1.0
+    daily = _path([0.0] + [growth] * 251, cost=0.001)
+
+    metrics = compute_metrics(daily, _one_week(daily))
+
+    assert metrics.cumulative_cost == pytest.approx(0.252)
+    # Gross terminal value is nav_end plus the costs already deducted from it.
+    assert metrics.annualized_return_gross == pytest.approx(1.1 + 0.252 - 1.0)
+
+
+def test_sharpe_sortino_and_calmar_on_a_two_value_fixture() -> None:
+    returns = np.array([0.02, -0.01])
+    daily = _path([0.02, -0.01])
+
+    metrics = compute_metrics(daily, _one_week(daily))
+
+    nav = np.array([1.02, 1.02 * 0.99])
+    drawdown = (nav[0] - nav[1]) / nav[0]
+    annualised_net = (nav[-1] / nav[0]) ** (252.0 / 2.0) - 1.0
+    sample_std = float(np.std(returns, ddof=1))
+    mean_excess = float(np.mean(returns))
+    downside = float(np.sqrt(np.mean(np.minimum(returns, 0.0) ** 2)))
+
+    assert metrics.annualized_volatility == pytest.approx(sample_std * math.sqrt(252))
+    assert metrics.sharpe == pytest.approx(mean_excess / sample_std * math.sqrt(252))
+    assert metrics.sortino == pytest.approx(
+        mean_excess * 252.0 / (downside * math.sqrt(252))
+    )
+    assert metrics.calmar == pytest.approx(annualised_net / drawdown)
+    assert metrics.max_drawdown == pytest.approx(drawdown)
+
+
+def test_sharpe_uses_the_per_day_risk_free_rate() -> None:
+    daily = _path([0.02, -0.01])
+    free = compute_metrics(daily, _one_week(daily), risk_free=0.0)
+    charged = compute_metrics(daily, _one_week(daily), risk_free=0.0252)
+
+    excess = np.array([0.02, -0.01]) - 0.0252 / 252.0
+    expected = float(np.mean(excess)) / float(np.std([0.02, -0.01], ddof=1))
+    assert free.sharpe > charged.sharpe
+    assert charged.sharpe == pytest.approx(expected * math.sqrt(252))
+
+
+def test_weekly_returns_follow_the_calendar_week_assignment() -> None:
+    # Monday 2024-01-01 to Friday 2024-01-05 is one week; Monday 2024-01-08
+    # belongs to the next week and must not be folded into the first one.
+    dates = [dt.date(2024, 1, day) for day in (1, 2, 3, 4, 5, 8, 9)]
+    daily = _path([-0.01, -0.02, 0.0, 0.0, 0.05, 0.10, -0.03], dates=dates)
+    calendar = _calendar(
+        daily,
+        ["2024-W01"] * 5 + ["2024-W02"] * 2,
+    )
+
+    weekly = build_weekly_returns(daily, calendar)
+
+    assert weekly.columns == ["week_id", "week_start", "week_end", "week_return"]
+    assert weekly["week_id"].to_list() == ["2024-W01", "2024-W02"]
+    assert weekly["week_start"].to_list() == [
+        dt.date(2024, 1, 1),
+        dt.date(2024, 1, 8),
+    ]
+    assert weekly["week_end"].to_list() == [
+        dt.date(2024, 1, 5),
+        dt.date(2024, 1, 9),
+    ]
+    first = 0.99 * 0.98 * 1.0 * 1.0 * 1.05 - 1.0
+    second = 1.10 * 0.97 - 1.0
+    assert weekly["week_return"].to_list() == [
+        pytest.approx(first),
+        pytest.approx(second),
+    ]
+
+    metrics = compute_metrics(daily, weekly)
+    assert metrics.worst_weekly_return == pytest.approx(min(first, second))
+    assert metrics.n_weeks == 2
+
+
+def test_weekly_grouping_never_invents_iso_weeks() -> None:
+    # Thursday, Friday and the following Monday share one calendar week id:
+    # the grouping must follow the calendar instead of re-deriving ISO weeks.
+    dates = [dt.date(2024, 1, 4), dt.date(2024, 1, 5), dt.date(2024, 1, 8)]
+    daily = _path([0.01, 0.02, -0.01], dates=dates)
+    calendar = _calendar(daily, ["block-7"] * 3)
+
+    weekly = build_weekly_returns(daily, calendar)
+
+    assert weekly.height == 1
+    assert weekly["week_id"].to_list() == ["block-7"]
+    assert weekly["week_start"].to_list() == [dt.date(2024, 1, 4)]
+    assert weekly["week_end"].to_list() == [dt.date(2024, 1, 8)]
+    assert weekly["week_return"].to_list()[0] == pytest.approx(
+        1.01 * 1.02 * 0.99 - 1.0
+    )
+
+
+def test_weekly_returns_reject_daily_rows_outside_the_calendar() -> None:
+    daily = _path([0.01, 0.02])
+    calendar = _calendar(daily.head(1), ["2024-W01"])
+
+    with pytest.raises(ValueError, match="calendar"):
+        build_weekly_returns(daily, calendar)
+
+
+def test_weekly_returns_reject_a_null_week_id() -> None:
+    daily = _path([0.01, 0.02])
+    calendar = pl.DataFrame(
+        {"trade_date": daily["trade_date"], "week_id": [None, "W"]},
+        schema_overrides={"trade_date": pl.Date, "week_id": pl.String},
+    )
+
+    with pytest.raises(ValueError, match="week_id"):
+        build_weekly_returns(daily, calendar)
+
+
+def test_weekly_returns_reject_a_calendar_repeating_a_date() -> None:
+    daily = _path([0.01])
+    calendar = pl.DataFrame(
+        {"trade_date": [daily["trade_date"][0]] * 2, "week_id": ["W", "W"]},
+        schema_overrides={"trade_date": pl.Date, "week_id": pl.String},
+    )
+
+    with pytest.raises(ValueError, match="repeats"):
+        build_weekly_returns(daily, calendar)
+
+
+def test_weekly_returns_reject_a_daily_frame_repeating_a_date() -> None:
+    daily = _path([0.01, 0.02])
+    repeated = pl.concat([daily, daily.head(1)])
+    calendar = _calendar(daily, ["W", "W"])
+
+    with pytest.raises(ValueError, match="repeats"):
+        build_weekly_returns(repeated, calendar)
+
+
+def test_three_violation_layers_stay_separate_columns() -> None:
+    # Realised layer: a 2-day rolling CVaR of -0.05 against a 0.04 budget.
+    daily = _path([-0.05, 0.01, 0.02])
+    audit = pl.DataFrame(
+        {
+            "signal_date": daily["trade_date"][:2],
+            "budget": [0.04, 0.04],
+            "target_violation": [0.0, 0.0],
+            "actual_violation": [0.002, 0.0],
+        },
+        schema_overrides={"signal_date": pl.Date},
+    )
+
+    metrics = compute_metrics(
+        daily, _one_week(daily), audit=audit, cvar_window=2
+    )
+
+    assert metrics.target_violation_frequency == 0.0
+    assert metrics.target_violation_mean == 0.0
+    assert metrics.target_violation_max == 0.0
+
+    assert metrics.actual_violation_frequency == pytest.approx(0.5)
+    assert metrics.actual_violation_mean == pytest.approx(0.001)
+    assert metrics.actual_violation_max == pytest.approx(0.002)
+
+    assert metrics.realized_violation_frequency == pytest.approx(0.5)
+    assert metrics.realized_violation_mean == pytest.approx(0.005)
+    assert metrics.realized_violation_max == pytest.approx(0.01)
+
+
+def test_violation_layers_ignore_unmeasured_dates() -> None:
+    # A null target/actual measurement means "not measured", so it leaves the
+    # denominator instead of being counted as a compliant date.
+    daily = _path([0.0, -0.02])
+    audit = pl.DataFrame(
+        {
+            "signal_date": daily["trade_date"],
+            "budget": [0.05, 0.05],
+            "target_violation": [None, 0.01],
+            "actual_violation": [0.01, None],
+        },
+        schema_overrides={"signal_date": pl.Date},
+    )
+
+    metrics = compute_metrics(daily, _one_week(daily), audit=audit)
+
+    assert metrics.target_violation_frequency == pytest.approx(1.0)
+    assert metrics.target_violation_mean == pytest.approx(0.01)
+    assert metrics.actual_violation_frequency == pytest.approx(1.0)
+    assert metrics.actual_violation_max == pytest.approx(0.01)
+
+
+def test_stress_metrics_are_none_without_regime_states() -> None:
+    daily = _path([-0.10, 0.05, -0.02, 0.01, -0.03])
+
+    metrics = compute_metrics(daily, _one_week(daily))
+
+    assert metrics.stress_cvar is None
+    assert metrics.stress_max_drawdown is None
+    assert metrics.stress_volatility is None
+    assert metrics.stress_loss_day_ratio is None
+
+
+def test_stress_metrics_use_only_the_stress_state_days() -> None:
+    # The -20% day 1 is the worst day of the path but is a normal-state day,
+    # so it must not enter any stress figure: stress CVaR stays at 0.10 while
+    # the full-sample CVaR is 0.20.
+    daily = _path([-0.10, -0.20, -0.02, 0.01, 0.03, -0.03])
+    states = pl.DataFrame(
+        {
+            "trade_date": daily["trade_date"],
+            "state": [
+                "stress",
+                "normal",
+                "stress",
+                "normal",
+                "stress",
+                "normal",
+            ],
+        },
+        schema_overrides={"trade_date": pl.Date},
+    )
+
+    metrics = compute_metrics(daily, _one_week(daily), states=states)
+
+    stress_nav = [0.90, 0.90 * 0.80 * 0.98, 0.90 * 0.80 * 0.98 * 1.01 * 1.03]
+    stress_returns = np.array([-0.10, -0.02, 0.03])
+    assert metrics.realized_daily_cvar_95 == pytest.approx(0.20)
+    assert metrics.stress_cvar == pytest.approx(0.10)
+    assert metrics.stress_max_drawdown == pytest.approx(
+        (stress_nav[0] - stress_nav[1]) / stress_nav[0]
+    )
+    assert metrics.stress_volatility == pytest.approx(
+        float(np.std(stress_returns, ddof=1)) * math.sqrt(252)
+    )
+    assert metrics.stress_loss_day_ratio == pytest.approx(2.0 / 3.0)
+
+
+def test_stress_metrics_are_none_when_no_day_is_in_stress() -> None:
+    daily = _path([0.01, 0.02])
+    states = pl.DataFrame(
+        {
+            "trade_date": daily["trade_date"],
+            "state": ["normal", "low"],
+        },
+        schema_overrides={"trade_date": pl.Date},
+    )
+
+    metrics = compute_metrics(daily, _one_week(daily), states=states)
+
+    assert metrics.stress_cvar is None
+
+
+def test_implementation_metrics_read_the_audit_tables() -> None:
+    daily = _path([0.01, 0.0, -0.02])
+    dates = daily["trade_date"]
+    targets = pl.DataFrame(
+        {
+            "signal_date": dates,
+            "ts_code": ["A"] * 3,
+            "target_weight": [0.50, 0.50, 0.50],
+            "cash_weight": [0.50, 0.50, 0.50],
+        },
+        schema_overrides={"signal_date": pl.Date},
+    )
+    actuals = pl.DataFrame(
+        {
+            "trade_date": dates,
+            "ts_code": ["A"] * 3,
+            "actual_weight": [0.40, 0.50, 0.50],
+        },
+        schema_overrides={"trade_date": pl.Date},
+    )
+    trades = pl.DataFrame(
+        {
+            "exec_date": dates,
+            "filled_notional": [0.10, 0.10, 0.10],
+            "unfilled_notional": [0.05, 0.0, 0.0],
+        },
+        schema_overrides={"exec_date": pl.Date},
+    )
+    solves = pl.DataFrame(
+        {
+            "signal_date": dates,
+            "solver_status": ["optimal", "failed", "no_signal_data"],
+            "cvar_budget_violation": [0.0, 1e-6, 0.0],
+            "fallback_reason": ["", "", "no score"],
+        },
+        schema_overrides={"signal_date": pl.Date},
+    )
+
+    metrics = compute_metrics(
+        daily,
+        _one_week(daily),
+        trades=trades,
+        solves=solves,
+        targets=targets,
+        actuals=actuals,
+    )
+
+    assert metrics.fill_rate == pytest.approx(0.30 / 0.35)
+    assert metrics.unfilled_notional == pytest.approx(0.05)
+    assert metrics.solve_failure_rate == pytest.approx(1.0 / 3.0)
+    assert metrics.fallback_rate == pytest.approx(1.0 / 3.0)
+    assert metrics.tolerance_violation_rate == pytest.approx(1.0 / 3.0)
+    assert metrics.target_actual_deviation == pytest.approx(0.10 / 3.0)
+    assert metrics.mean_cash_ratio == pytest.approx(0.5)
+    assert metrics.turnover_annualized > 0.0
+
+
+def test_metric_set_is_frozen_and_requires_every_field() -> None:
+    with pytest.raises(TypeError):
+        MetricSet()  # type: ignore[call-arg]
+
+    daily = _path([0.0, 0.01])
+    metrics = compute_metrics(daily, _one_week(daily))
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        metrics.n_days = 3  # type: ignore[misc]
+
+
+def test_compute_metrics_rejects_an_empty_path() -> None:
+    empty = pl.DataFrame(
+        {
+            "trade_date": [],
+            "nav": [],
+            "daily_return": [],
+            "cash": [],
+        },
+        schema={
+            "trade_date": pl.Date,
+            "nav": pl.Float64,
+            "daily_return": pl.Float64,
+            "cash": pl.Float64,
+        },
+    )
+    weekly = pl.DataFrame(
+        {
+            "week_id": [],
+            "week_start": [],
+            "week_end": [],
+            "week_return": [],
+        },
+        schema={
+            "week_id": pl.String,
+            "week_start": pl.Date,
+            "week_end": pl.Date,
+            "week_return": pl.Float64,
+        },
+    )
+
+    with pytest.raises(ValueError, match="empty"):
+        compute_metrics(empty, weekly)
