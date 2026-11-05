@@ -1,0 +1,207 @@
+# 全 A 股机器学习辅助动态配置与 CVaR 风控 —— 主配置（唯一事实来源）
+#
+# 依据：docs/superpowers/specs/2026-11-05-cvar-ml-portfolio-design.md（用户已批准）
+# 所有“用户已确认”的研究设定在此冻结。模型、测试与脚本必须通过
+# cvar_portfolio.config.load_config 读取，禁止在代码中复制这些常量。
+# 修改任何值都必须同步更新设计文档、docs/项目说明.md 与 docs/版本迭代记录.md。
+
+project:
+  name: cvar-ml-portfolio
+  version: v4-design
+  schema_version: "1.0.0"
+
+# 设计 §6：时间信息契约
+signal:
+  frequency: weekly
+  rule: last_valid_trading_day_of_week
+  execution: next_trading_day_vwap
+  daily_valuation: true
+
+data:
+  source_path: 'E:\AI+风险管理\数据\A股数据集.parquet'
+  read_only: true
+  start_date: 2016-01-04
+  end_date: 2026-09-30
+  warmup_year: 2016
+
+# 设计 §7.1：点时模型股票池
+universe:
+  size: 1000
+  min_history_days: 252
+  recent20_days: 20
+  recent20_min: 18
+  recent5_days: 5
+  recent5_min: 4
+  require_positive_signal_volume: true
+  require_positive_signal_amount: true
+  require_complete_features: true
+  ranking_metric: avg_amt_20
+  ranking_order: descending
+  tie_break: ts_code
+  sensitivity_sizes: [500, 1000]
+
+# 设计 §7.2：优化候选集
+candidates:
+  count: 50
+  sensitivity_counts: [30, 50, 80]
+  scenario_validity_min_ratio: 0.90
+  incumbent_rule: hold_or_reduce_only
+  incumbent_zero_score: true
+
+# 设计 §11：历史情景与 CVaR
+cvar:
+  alpha: 0.95
+  scenarios: 252
+  scenario_return_source: pct_chg_div_100
+  risk_unit: single_day_portfolio_loss
+  cash_daily_return: 0.0
+  linearization: rockafellar_uryasev
+  missing_return_fill: 0.0
+  sensitivities:
+    - { alpha: 0.90, scenarios: 252 }
+    - { alpha: 0.95, scenarios: 504 }
+  budget_scale_rule: median_rolling_95_252_cvar_of_fixed_factor_top50_equal_weight
+  budget_scale_source: training_window_only
+
+# 设计 §12.2：换手（0.5 * sum|w_new - w_pre|，含现金）
+turnover:
+  cap: 0.50
+  definition: half_sum_abs_weight_change_including_cash
+  sensitivities: [0.30, 0.70]
+
+# 设计 §13.1：买卖双边各 10bp
+cost:
+  per_side_rate: 0.001
+  charge_timing: same_day_cash_deduction
+  sensitivities: [0.005, 0.020, 0.030]
+
+# 设计 §11.3 / §12.2：状态按 low -> normal -> stress 排列，
+# 现金下限递增、单股上限递减；预算倍数按概率加权且须满足
+# B_stress < B_normal < B_low（加载时校验，不可达即报错）。
+states:
+  names: [low, normal, stress]
+  cash_floor: [0.0, 0.10, 0.30]
+  stock_cap: [0.05, 0.04, 0.03]
+  budget_multiplier:
+    stress: [0.60, 0.75]
+    normal: [0.80, 1.00]
+    low: [1.00, 1.20]
+
+# 设计 §12：目标函数与求解回退
+optimizer:
+  objective: "score_percentile - gamma * ||w||^2"
+  gamma_candidates: [0.0, 0.5, 1.0, 2.0, 5.0]
+  solver_order: [CLARABEL, OSQP]
+  weights_sum_tolerance: 1.0e-8
+  cvar_tolerance: 1.0e-8
+  min_active_weight: 1.0e-10
+  cash_cost_reserve: target_cash_ge_state_cash_floor_plus_estimated_cost
+  fallback_order:
+    - relax_stock_cap_for_incumbents
+    - raise_turnover_cap_to_required_minimum
+    - hold_actual_positions_and_flag_failure
+
+# 设计 §8.1 / §8.3：三状态高斯 HMM，对角协方差，只用过滤概率，状态按风险分数映射
+hmm:
+  n_states: 3
+  covariance_type: diag
+  seeds: [7, 17, 27]
+  probability_type: filtered
+  retrain_frequency: monthly
+  zscore_clip: 5.0
+  state_mapping_rule: "risk_score = 20d_vol - 60d_drawdown + extreme_down_share + cross_section_dispersion - 5d_return - advance_share; highest -> stress, lowest -> low, middle -> normal"
+  fallback_order:
+    - previous_valid_fit
+    - one_hot_rule_baseline
+
+# 设计 §8.2：波动率—回撤规则基线，阈值只用训练窗口
+rule_baseline:
+  volatility_window: 20
+  drawdown_window: 60
+  stress_quantile: 0.80
+  low_quantile: 0.40
+  threshold_source: training_window_only
+  state_mapping_rule: "any indicator above stress_quantile -> stress; both below low_quantile -> low; otherwise normal"
+
+# 设计 §9：LambdaRank 主模型、固定因子基线（方向在测试前固定）
+alpha:
+  main_model: lambdarank
+  label_bins: 20
+  ablation_model: regression
+  score_transform: cross_sectional_percentile
+  winsorize_quantiles: [0.01, 0.99]
+  zero_variance_policy: set_to_zero_and_log
+  factor_combination: equal_weight_after_cross_sectional_percentile
+  fixed_factors:
+    - { name: momentum_20, sign: 1 }
+    - { name: momentum_60, sign: 1 }
+    - { name: momentum_120, sign: 1 }
+    - { name: return_5, sign: -1 }
+    - { name: volatility_20, sign: -1 }
+    - { name: volatility_60, sign: -1 }
+    - { name: max_drawdown_20, sign: -1 }
+    - { name: max_drawdown_60, sign: -1 }
+    - { name: amihud_illiquidity_20, sign: -1 }
+  label_range: [0, 19]
+
+# 设计 §10.1 / §10.2：三折滚动验证 + 锁定样本外测试
+folds:
+  purge_trading_days: 5
+  max_training_years: 6
+  final_test_start: 2024-01-01
+  final_test_end: 2026-09-30
+  monthly_retrain: true
+  definitions:
+    - { name: fold_1, train_start: 2017-01-01, train_end: 2020-12-31, validate_start: 2021-01-01, validate_end: 2021-12-31 }
+    - { name: fold_2, train_start: 2017-01-01, train_end: 2021-12-31, validate_start: 2022-01-01, validate_end: 2022-12-31 }
+    - { name: fold_3, train_start: 2017-01-01, train_end: 2022-12-31, validate_start: 2023-01-01, validate_end: 2023-12-31 }
+
+# 设计 §15：风险优先的评价与配对区块 Bootstrap
+evaluation:
+  risk_free_rate: 0.0
+  primary_risk_metrics:
+    - realized_daily_cvar_95
+    - max_drawdown
+    - max_drawdown_duration
+    - worst_daily_return
+    - worst_weekly_return
+    - cvar_budget_violation_frequency
+    - cvar_budget_violation_mean
+    - cvar_budget_violation_max
+    - stress_state_cvar
+    - stress_state_max_drawdown
+    - stress_state_volatility
+    - stress_state_loss_day_ratio
+  secondary_return_metrics:
+    - annualized_return_net
+    - annualized_volatility
+    - sharpe
+    - sortino
+    - calmar
+    - cumulative_cost
+  implementation_metrics:
+    - hmm_state_share
+    - hmm_state_duration
+    - hmm_transition_matrix
+    - hmm_risk_discrimination
+    - ndcg_at_50
+    - rank_ic
+    - icir
+    - top50_return
+    - group_monotonicity
+    - turnover
+    - cash_ratio
+    - fill_rate
+    - unfilled_notional
+    - solve_failure_rate
+    - fallback_rate
+    - tolerance_violation_rate
+    - target_actual_weight_deviation
+  bootstrap:
+    method: stationary
+    mean_block_length: 20
+    repetitions: 1000
+    seed: 20240101
+    confidence: 0.95
+    block_length_sensitivity: [10, 40]
+    paired: true
