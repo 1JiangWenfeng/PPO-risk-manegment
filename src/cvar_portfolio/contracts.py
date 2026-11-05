@@ -79,6 +79,7 @@ __all__ = [
     "COL_Y_RET_1D",
     "DAILY_PANEL_COLUMNS",
     "DAILY_PANEL_FEATURE_COLUMNS",
+    "DataContractError",
     "LABEL_ONLY_COLUMNS",
     "LEDGER_CASH_EVENT_COLUMNS",
     "LEDGER_POSITION_COLUMNS",
@@ -89,6 +90,7 @@ __all__ = [
     "TARGET_WEIGHT_COLUMNS",
     "WEEKLY_LABEL_COLUMNS",
     "WEEKLY_UNIVERSE_COLUMNS",
+    "sha256_file",
 ]
 
 # --- identifiers -----------------------------------------------------------
@@ -302,12 +304,23 @@ SOLVE_LOG_COLUMNS: tuple[str, ...] = (
 )
 
 
-def _sha256_file(path: Path) -> str:
+def sha256_file(path: str | Path) -> str:
+    """Return the SHA-256 hex digest of ``path`` (streamed, 1 MiB chunks)."""
     digest = hashlib.sha256()
-    with path.open("rb") as handle:
+    with Path(path).open("rb") as handle:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+class DataContractError(ValueError):
+    """Raised when the source or an artifact violates a data contract.
+
+    Contract violations (duplicate primary keys, missing columns, unparsable
+    dates, impossible units) stop the pipeline; they are never repaired by
+    silently dropping rows.
+    """
+
 
 
 def _parquet_row_count(path: Path) -> int | None:
@@ -365,7 +378,7 @@ class ArtifactManifest:
             as_of_date=as_of_date,
             schema_version=schema_version,
             config_hash=config_hash,
-            content_hash=_sha256_file(resolved),
+            content_hash=sha256_file(resolved),
             byte_size=resolved.stat().st_size,
             row_count=_parquet_row_count(resolved),
             created_utc=datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -383,7 +396,9 @@ class ArtifactManifest:
             "row_count": self.row_count,
             "source_hash": self.source_hash,
             "date_range": (
-                [start.isoformat(), end.isoformat()] if self.date_range else None
+                [self.date_range[0].isoformat(), self.date_range[1].isoformat()]
+                if self.date_range
+                else None
             ),
             "created_utc": self.created_utc,
         }
