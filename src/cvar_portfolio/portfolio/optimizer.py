@@ -71,6 +71,10 @@ DEFAULT_INEQUALITY_TOLERANCE: Final = 1e-6
 #: evidence that the problem is infeasible, not as solver noise.
 GROSS_VIOLATION_TOLERANCE: Final = 1e-4
 
+#: Largest per-weight correction applied to the solver output before the
+#: executed book is formed; anything bigger is reported, never silently cleaned.
+CLAMP_TOLERANCE: Final = 1e-9
+
 _SOLVER_BACKENDS: Final[dict[str, str]] = {
     "slsqp": "SLSQP",
     "trust-constr": "trust-constr",
@@ -274,6 +278,12 @@ class OptimizationResult:
     while ``empirical_cvar`` applies the shared tail definition to the same
     scenario returns; both are recorded because ties at the quantile can make
     them differ slightly.
+
+    ``clamp_adjustment`` is the largest per-weight correction applied to the
+    solver output to form the executed book (negative dust clipped to zero and
+    forced exits snapped to zero). Only numerical dust (``<= CLAMP_TOLERANCE``)
+    is ever corrected; a larger value means the audited point needed a real
+    correction and the attempt is reported ``optimal_inaccurate``.
     """
 
     status: str
@@ -290,6 +300,7 @@ class OptimizationResult:
     residuals: ConstraintResiduals
     events: tuple[RelaxationEvent, ...]
     slack: float
+    clamp_adjustment: float
     iterations: int
     message: str
 
@@ -326,6 +337,7 @@ class _Solution:
     residuals: ConstraintResiduals
     slack: float
     slack_gap: float
+    clamp_adjustment: float
     violation: float
     converged: bool
     status_code: int
@@ -405,15 +417,24 @@ def _initial_point(
     Primary start: distribute ``1 - cash_floor_eff`` equally across the assets,
     clip to the per-asset upper bounds, put the remainder in cash, set
     ``eta = 0`` and ``u = max(0, L(w) - eta)``, then scale ``t`` down when the
-    turnover cap would be exceeded. If that start breaks the cash floor or the
-    CVaR budget, the second start clips the pre-trade stock weights instead
-    (all-cash is always a feasible fallback for those two constraints).
+    turnover cap would be exceeded. Candidates are tried in a fixed order and
+    the first one that clears the cash floor (including the cost reserve) and
+    the CVaR budget is returned:
+
+    1. the equal-weight start above;
+    2. the all-cash book ``w = 0``, ``c = 1``, which clears both whenever the
+       reserve for unwinding the stock book fits inside cash;
+    3. the pre-trade stock weights clipped to the bounds.
+
+    If none clears both, the third is still returned: the audit then reports
+    the violation instead of the solve starting from an invented book.
     """
     n_assets = ctx.n_assets
     pre = request.pre_weights
     upper = _weight_upper(request, ctx.caps)
     share = max(1.0 - ctx.cash_floor_eff, 0.0) / float(n_assets)
     primary = np.minimum(np.full(n_assets, share), upper)
+    all_cash = np.zeros(n_assets)
     secondary = np.minimum(pre[:n_assets].copy(), upper)
 
     returns = request.scenarios.returns
@@ -440,10 +461,53 @@ def _initial_point(
             raise AssertionError("initial point has the wrong dimension")
         return vector, cash_ok and cvar_ok
 
-    primary_vector, primary_ok = build(primary)
-    if primary_ok:
-        return primary_vector
+    for weights in (primary, all_cash):
+        vector, ok = build(weights)
+        if ok:
+            return vector
     return build(secondary)[0]
+
+
+def _context(
+    request: OptimizationRequest,
+    *,
+    soft: bool,
+    rho: float,
+    cap_values: np.ndarray | None = None,
+    turnover_cap: float | None = None,
+    enforce_turnover: bool = True,
+) -> _Context:
+    """Assemble the constants of one attempt, ladder overrides included."""
+    scenarios, n_assets = request.scenarios.returns.shape
+    alpha = request.config.cvar.alpha
+    state_cap = _probability_weighted(
+        request.config.states.stock_caps, request.probabilities
+    )
+    cash_floor_eff = _probability_weighted(
+        request.config.states.cash_floors, request.probabilities
+    )
+    budget = state_weighted_budget(
+        request.probabilities, request.budget_scale.scale, request.multipliers
+    )
+    caps = (
+        np.full(n_assets, state_cap)
+        if cap_values is None
+        else np.asarray(cap_values, dtype=float)
+    )
+    limit = request.turnover_cap if turnover_cap is None else float(turnover_cap)
+    return _Context(
+        n_assets=n_assets,
+        scenarios=scenarios,
+        alpha=alpha,
+        tail_scale=1.0 / ((1.0 - alpha) * scenarios),
+        cash_floor_eff=cash_floor_eff,
+        caps=caps,
+        budget=budget,
+        turnover_cap=limit,
+        enforce_turnover=enforce_turnover,
+        soft=soft,
+        rho=rho,
+    )
 
 
 def _solver_order(config: ExperimentConfig) -> tuple[str, str]:
@@ -556,12 +620,18 @@ def _build_problem(request: OptimizationRequest, ctx: _Context) -> _Problem:
     )
 
 
-def _linear_feasible(problem: _Problem) -> tuple[bool, str]:
+def _linear_feasible(problem: _Problem) -> tuple[str, str]:
     """Run an exact linear feasibility check before the nonlinear solve.
 
     Every constraint is linear, including the Rockafellar-Uryasev rows, so a
     zero-objective HiGHS run proves infeasibility at LP cost. This keeps SLSQP
     from spending its whole iteration budget on a problem with no solution.
+
+    Returns:
+        ``("feasible", "")``, ``("infeasible", reason)`` or ``("failed",
+        reason)``. The gate never claims feasibility it did not prove: an
+        exception or an inconclusive LP status is reported as a failure, and
+        the caller records it instead of falling through to the nonlinear solve.
     """
     try:
         result = linprog(
@@ -574,10 +644,16 @@ def _linear_feasible(problem: _Problem) -> tuple[bool, str]:
             method="highs",
         )
     except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
-        return True, f"linear feasibility check skipped: {type(exc).__name__}: {exc}"
-    if int(getattr(result, "status", -1)) == 2:
-        return False, f"linear feasibility check: {result.message}"
-    return True, ""
+        return "failed", f"linear feasibility check raised {type(exc).__name__}: {exc}"
+    status = int(getattr(result, "status", -1))
+    if status == 2:
+        return "infeasible", f"linear feasibility check: {result.message}"
+    if status != 0:
+        return "failed", (
+            f"linear feasibility check inconclusive (status {status}): "
+            f"{result.message}"
+        )
+    return "feasible", ""
 
 
 def _raw_solve(problem: _Problem, method: str) -> _Raw:
@@ -683,19 +759,40 @@ def _evaluate(
     status_code: int,
     iterations: int,
     message: str,
+    clean: bool = True,
 ) -> _Solution:
-    """Recompute every constraint from the decision vector, never from flags."""
+    """Recompute every constraint from the decision vector, never from flags.
+
+    The weight residuals (``weight_sum``, ``min_weight``, ``forced_exit``,
+    ``stock_cap``, ``no_increase``) are measured on the raw solver output, so
+    cleaning the point can never satisfy them. Cleaning is limited to numerical
+    dust: negative weights and forced exits are snapped only within
+    ``CLAMP_TOLERANCE`` per weight, the size of the correction is reported as
+    ``clamp_adjustment``, and the executed cash is re-derived from the executed
+    stocks so the book stays self-financing. The remaining residuals
+    (``cash_floor``, ``cvar``, ``turnover``) are measured on that executed book,
+    which is what a backtest would trade. ``clean=False`` audits a book that is
+    already a portfolio (the untouched pre-trade book), where snapping a forced
+    exit would hide the position actually held.
+    """
     n_assets = ctx.n_assets
     pre = request.pre_weights
+    returns = request.scenarios.returns
     raw_weights = np.array(x[:n_assets], dtype=float)
-    weights = np.maximum(raw_weights, 0.0)
-    # Forced exits are mathematically fixed at zero; snap solver dust so the
-    # executed book cannot hold a token position in an invalid asset.
-    weights[request.forced_exit] = 0.0
+    raw_cash = float(x[n_assets])
+    if clean:
+        weights = np.maximum(raw_weights, 0.0)
+        # Forced exits are mathematically fixed at zero; snap solver dust so the
+        # executed book cannot hold a token position in an invalid asset.
+        weights[request.forced_exit] = 0.0
+        clamp_adjustment = float(np.abs(weights - raw_weights).max())
+    else:
+        weights = raw_weights.copy()
+        clamp_adjustment = 0.0
     cash = 1.0 - float(weights.sum())
-    losses = -(request.scenarios.returns @ weights)
+    losses = -(returns @ weights)
     modeled = _ru_minimum(losses, ctx.alpha)
-    empirical = empirical_cvar(request.scenarios.returns @ weights, ctx.alpha)
+    empirical = empirical_cvar(returns @ weights, ctx.alpha)
 
     trades = np.abs(np.append(weights, cash) - pre)
     realized_turnover = 0.5 * float(trades.sum())
@@ -704,19 +801,19 @@ def _evaluate(
 
     incumbent = ~request.can_increase & ~request.forced_exit
     no_increase = (
-        float((weights[incumbent] - pre[:n_assets][incumbent]).max())
+        float((raw_weights[incumbent] - pre[:n_assets][incumbent]).max())
         if incumbent.any()
         else 0.0
     )
-    forced = float(np.abs(weights[request.forced_exit]).max()) if (
+    forced = float(np.abs(raw_weights[request.forced_exit]).max()) if (
         request.forced_exit.any()
     ) else 0.0
 
     residuals = ConstraintResiduals(
-        weight_sum=abs(float(weights.sum()) + cash - 1.0),
-        min_weight=max(0.0, -float(weights.min()), -cash),
+        weight_sum=abs(float(raw_weights.sum()) + raw_cash - 1.0),
+        min_weight=max(0.0, -float(raw_weights.min()), -raw_cash, -cash),
         cash_floor=max(0.0, required_cash - cash),
-        stock_cap=max(0.0, float((weights - ctx.caps).max())),
+        stock_cap=max(0.0, float((raw_weights - ctx.caps).max())),
         no_increase=max(0.0, no_increase),
         forced_exit=max(0.0, forced),
         cvar=max(0.0, modeled - ctx.budget),
@@ -744,6 +841,7 @@ def _evaluate(
         residuals=residuals,
         slack=slack,
         slack_gap=slack_gap,
+        clamp_adjustment=clamp_adjustment,
         violation=sum(max(0.0, value) for value in violations),
         converged=converged,
         status_code=status_code,
@@ -775,6 +873,7 @@ def _to_result(
         residuals=solution.residuals,
         events=events,
         slack=solution.slack,
+        clamp_adjustment=solution.clamp_adjustment,
         iterations=solution.iterations,
         message=solution.message,
     )
@@ -803,6 +902,13 @@ def _run(
     return solution, raw
 
 
+def _acceptable(solution: _Solution) -> bool:
+    """True when the audited point needs neither relaxing nor cleaning."""
+    if solution.violation > 0.0:
+        return False
+    return solution.clamp_adjustment <= CLAMP_TOLERANCE
+
+
 def _attempt(
     request: OptimizationRequest,
     *,
@@ -812,42 +918,18 @@ def _attempt(
     turnover_cap: float | None,
     enforce_turnover: bool,
 ) -> OptimizationResult:
-    scenarios, n_assets = request.scenarios.returns.shape
-    alpha = request.config.cvar.alpha
-    tail_scale = 1.0 / ((1.0 - alpha) * scenarios)
-    state_cap = _probability_weighted(
-        request.config.states.stock_caps, request.probabilities
-    )
-    cash_floor_eff = _probability_weighted(
-        request.config.states.cash_floors, request.probabilities
-    )
-    budget = state_weighted_budget(
-        request.probabilities, request.budget_scale.scale, request.multipliers
-    )
-    caps = (
-        np.full(n_assets, state_cap)
-        if cap_values is None
-        else np.asarray(cap_values, dtype=float)
-    )
-    limit = request.turnover_cap if turnover_cap is None else float(turnover_cap)
-    ctx = _Context(
-        n_assets=n_assets,
-        scenarios=scenarios,
-        alpha=alpha,
-        tail_scale=tail_scale,
-        cash_floor_eff=cash_floor_eff,
-        caps=caps,
-        budget=budget,
-        turnover_cap=limit,
-        enforce_turnover=enforce_turnover,
+    ctx = _context(
+        request,
         soft=soft,
         rho=rho,
+        cap_values=cap_values,
+        turnover_cap=turnover_cap,
+        enforce_turnover=enforce_turnover,
     )
-
     problem = _build_problem(request, ctx)
     primary_method, fallback_method = _solver_order(request.config)
-    feasible, gate_message = _linear_feasible(problem)
-    if not feasible:
+    gate, gate_message = _linear_feasible(problem)
+    if gate != "feasible":
         point = _evaluate(
             request,
             ctx,
@@ -858,7 +940,8 @@ def _attempt(
             iterations=0,
             message=gate_message,
         )
-        return _to_result(request, ctx, point, "infeasible")
+        status = "infeasible" if gate == "infeasible" else "failed"
+        return _to_result(request, ctx, point, status)
 
     solution, raw = _run(request, ctx, problem, primary_method)
     if solution is None:
@@ -874,7 +957,7 @@ def _attempt(
         )
         return _to_result(request, ctx, start, "failed")
     # The residuals decide feasibility; the solver success flag is advisory.
-    if solution.violation <= 0.0:
+    if _acceptable(solution):
         return _to_result(request, ctx, solution, "optimal")
 
     # Outside the configured tolerances: one fallback solve from the same start.
@@ -883,9 +966,12 @@ def _attempt(
         fallback, _ = _run(request, ctx, problem, fallback_method)
         if fallback is not None and fallback.violation < best.violation:
             best = fallback
-    if best.violation <= 0.0:
+    if _acceptable(best):
         return _to_result(request, ctx, best, "optimal")
-    if best.violation >= GROSS_VIOLATION_TOLERANCE:
+    if (
+        best.violation >= GROSS_VIOLATION_TOLERANCE
+        or best.clamp_adjustment >= GROSS_VIOLATION_TOLERANCE
+    ):
         return _to_result(request, ctx, best, "infeasible")
     return _to_result(request, ctx, best, "optimal_inaccurate")
 
@@ -980,87 +1066,38 @@ def pre_trade_result(
     """Report the untouched pre-trade book with status ``no_trade``.
 
     Used only when the relaxation ladder exhausts every step. The book is the
-    actual pre-trade portfolio, never a substitute selected with later data;
-    the residuals still measure how far that book is from the requested
-    constraints.
+    actual pre-trade portfolio, never a substitute selected with later data.
+    The book is audited by the same :func:`_evaluate` as a solved one, so the
+    residuals still measure how far it is from the requested constraints and the
+    soft arm charges ``rho`` for the CVaR excess it actually carries.
     """
-    returns = request.scenarios.returns
-    scenarios, n_assets = returns.shape
-    alpha = request.config.cvar.alpha
-    cash_floor_eff = _probability_weighted(
-        request.config.states.cash_floors, request.probabilities
-    )
-    state_cap = _probability_weighted(
-        request.config.states.stock_caps, request.probabilities
-    )
-    budget = state_weighted_budget(
-        request.probabilities, request.budget_scale.scale, request.multipliers
-    )
-    ctx = _Context(
-        n_assets=n_assets,
-        scenarios=scenarios,
-        alpha=alpha,
-        tail_scale=1.0 / ((1.0 - alpha) * scenarios),
-        cash_floor_eff=cash_floor_eff,
-        caps=np.full(n_assets, state_cap),
-        budget=budget,
-        turnover_cap=request.turnover_cap,
-        enforce_turnover=True,
-        soft=soft,
-        rho=rho,
-    )
-
+    ctx = _context(request, soft=soft, rho=rho)
     pre = request.pre_weights
-    weights = pre[:n_assets].copy()
-    cash = float(pre[n_assets])
-    losses = -(returns @ weights)
-    modeled = _ru_minimum(losses, alpha)
-    empirical = empirical_cvar(returns @ weights, alpha)
-    incumbent = ~request.can_increase & ~request.forced_exit
-    no_increase = (
-        float((weights[incumbent] - pre[:n_assets][incumbent]).max())
-        if incumbent.any()
-        else 0.0
+    weights = pre[: ctx.n_assets].copy()
+    cash = float(pre[ctx.n_assets])
+    losses = -(request.scenarios.returns @ weights)
+    slack = max(0.0, _ru_minimum(losses, ctx.alpha) - ctx.budget) if soft else 0.0
+    # An untouched book carries no auxiliary slack variable: the realized excess
+    # is exactly what the penalty charges, so the auxiliary gap is zero.
+    vector = np.concatenate(
+        [
+            weights,
+            [cash],
+            np.maximum(losses, 0.0),
+            [0.0],
+            np.zeros(ctx.n_assets + 1),
+            ([slack] if soft else []),
+        ]
     )
-    forced = (
-        float(np.abs(weights[request.forced_exit]).max())
-        if request.forced_exit.any()
-        else 0.0
-    )
-    stock_cost = float(np.abs(weights - pre[:n_assets]).sum())
-    residuals = ConstraintResiduals(
-        weight_sum=abs(float(weights.sum()) + cash - 1.0),
-        min_weight=max(0.0, -float(weights.min()), -cash),
-        cash_floor=max(
-            0.0, cash_floor_eff + request.cost_rate * stock_cost - cash
-        ),
-        stock_cap=max(0.0, float((weights - ctx.caps).max())),
-        no_increase=max(0.0, no_increase),
-        forced_exit=max(0.0, forced),
-        cvar=max(0.0, modeled - budget),
-        turnover=0.0,
-    )
-    score_term = -float(request.scores @ weights)
-    penalty_term = request.gamma * float(weights @ weights)
-    solution = _Solution(
-        weights=weights,
-        cash=cash,
-        turnover=0.0,
-        score_term=score_term,
-        penalty_term=penalty_term,
-        objective_value=score_term + penalty_term,
-        modeled_cvar=modeled,
-        empirical_cvar=empirical,
-        residuals=residuals,
-        slack=0.0,
-        slack_gap=max(0.0, modeled - budget),
-        violation=sum(
-            max(0.0, value) for value in _gated_violations(request, ctx, residuals, 0.0)
-        ),
+    solution = _evaluate(
+        request,
+        ctx,
+        vector,
+        backend=_solver_order(request.config)[0],
         converged=False,
         status_code=-1,
         iterations=iterations,
         message=reason,
-        backend=_solver_order(request.config)[0],
+        clean=False,
     )
     return _to_result(request, ctx, solution, "no_trade", events)

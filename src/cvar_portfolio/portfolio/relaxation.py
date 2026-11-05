@@ -35,6 +35,9 @@ __all__ = ["solve_with_relaxation"]
 #: Methods the ladder understands; they share every other input.
 _METHODS = ("hard", "soft")
 
+#: Statuses that end the ladder with the solved book.
+_ACCEPTABLE = ("optimal", "optimal_inaccurate")
+
 _CAP_EVENT = "relax_stock_cap_for_incumbents"
 _TURNOVER_EVENT = "raise_turnover_cap_to_required_minimum"
 
@@ -68,6 +71,50 @@ def _solve(
     )
 
 
+def _no_trade(
+    request: OptimizationRequest,
+    method: str,
+    events: list[RelaxationEvent],
+    iterations: int,
+    reason: str,
+) -> OptimizationResult:
+    """Keep the actual pre-trade book and flag the date ``no_trade``."""
+    return pre_trade_result(
+        request,
+        soft=method == "soft",
+        rho=request.rho,
+        events=tuple(events),
+        reason=reason,
+        iterations=iterations,
+    )
+
+
+def _rung_failed(
+    request: OptimizationRequest,
+    method: str,
+    events: list[RelaxationEvent],
+    iterations: int,
+    rung: str,
+    result: OptimizationResult,
+) -> OptimizationResult:
+    """End the ladder on a rung that returned neither a book nor infeasibility.
+
+    A ``failed`` rung holds a deterministic start, not a portfolio: keeping it
+    would trade a book nobody solved for, so the pre-trade book is kept instead.
+    """
+    return _no_trade(
+        request,
+        method,
+        events,
+        iterations,
+        (
+            f"the relaxation ladder stopped at {rung} with status "
+            f"{result.status}: {result.message or 'no message'}; the pre-trade "
+            "book is kept instead of the unsolved start"
+        ),
+    )
+
+
 def solve_with_relaxation(
     request: OptimizationRequest, method: str
 ) -> OptimizationResult:
@@ -93,8 +140,12 @@ def solve_with_relaxation(
     first = _solve(request, method, caps=caps)
     events: list[RelaxationEvent] = []
     iterations = first.iterations
-    if first.status != "infeasible":
+    if first.status in _ACCEPTABLE:
         return first
+    if first.status != "infeasible":
+        return _rung_failed(
+            request, method, events, iterations, "the full constraint set", first
+        )
 
     n_assets = len(request.assets)
     pre = request.pre_weights[:n_assets]
@@ -121,43 +172,57 @@ def solve_with_relaxation(
         caps = relaxed
         second = _solve(request, method, caps=caps)
         iterations += second.iterations
-        if second.status != "infeasible":
+        if second.status in _ACCEPTABLE:
             return replace(second, events=tuple(events))
+        if second.status != "infeasible":
+            return _rung_failed(
+                request,
+                method,
+                events,
+                iterations,
+                "the incumbent stock-cap step",
+                second,
+            )
 
     probe = _solve(request, method, caps=caps, enforce_turnover=False)
     iterations += probe.iterations
-    if probe.status in ("optimal", "optimal_inaccurate"):
+    if probe.status in _ACCEPTABLE:
         required = float(probe.turnover)
+        if required <= request.turnover_cap + _NUMERIC_SLACK:
+            # The turnover-free optimum already respects the cap, so it is a
+            # feasible book for the original problem: keep it, with no event.
+            return replace(probe, events=tuple(events))
         raised = max(request.turnover_cap, required)
-        if raised > request.turnover_cap + _NUMERIC_SLACK:
-            events.append(
-                RelaxationEvent(
-                    order=len(events) + 1,
-                    kind=_TURNOVER_EVENT,
-                    detail=(
-                        "the risk reduction needs turnover "
-                        f"{required:.6g}, above the {request.turnover_cap:.6g} cap; "
-                        f"the cap is raised to {raised:.6g} for this date"
-                    ),
-                    original=request.turnover_cap,
-                    relaxed=raised,
-                )
+        events.append(
+            RelaxationEvent(
+                order=len(events) + 1,
+                kind=_TURNOVER_EVENT,
+                detail=(
+                    "the risk reduction needs turnover "
+                    f"{required:.6g}, above the {request.turnover_cap:.6g} cap; "
+                    f"the cap is raised to {raised:.6g} for this date"
+                ),
+                original=request.turnover_cap,
+                relaxed=raised,
             )
-            third = _solve(request, method, caps=caps, turnover_cap=raised)
-            iterations += third.iterations
-            if third.status != "infeasible":
-                return replace(third, events=tuple(events))
+        )
+        third = _solve(request, method, caps=caps, turnover_cap=raised)
+        iterations += third.iterations
+        if third.status in _ACCEPTABLE:
+            return replace(third, events=tuple(events))
+        if third.status != "infeasible":
+            return _rung_failed(
+                request,
+                method,
+                events,
+                iterations,
+                "the raised-turnover step",
+                third,
+            )
 
     detail = first.message or "the constraint set stayed infeasible"
     reason = (
         "no feasible portfolio after the relaxation ladder "
         f"(stock cap and turnover steps failed): {detail}"
     )
-    return pre_trade_result(
-        request,
-        soft=method == "soft",
-        rho=request.rho,
-        events=tuple(events),
-        reason=reason,
-        iterations=iterations,
-    )
+    return _no_trade(request, method, events, iterations, reason)

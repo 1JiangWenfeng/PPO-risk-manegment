@@ -35,6 +35,7 @@ from cvar_portfolio.portfolio import (
     optimize_hard,
     optimize_soft,
 )
+from cvar_portfolio.portfolio import optimizer as optimizer_module
 
 
 @pytest.fixture(scope="module")
@@ -84,6 +85,7 @@ def test_optimal_solution_holds_weight_cash_and_cap_constraints(
     assert result.residuals.cash_floor <= 1e-6
     assert result.residuals.stock_cap <= 1e-6
     assert result.residuals.min_weight <= 1e-6
+    assert result.clamp_adjustment <= 1e-9
 
 
 def test_full_investment_from_all_cash_reports_turnover_one(
@@ -155,6 +157,48 @@ def test_incumbent_is_hold_or_reduce_only_while_candidate_can_increase(
     assert result.target_weights[1] == pytest.approx(cap, abs=1e-6)
     assert result.target_weights[1] > result.target_weights[0]
     assert result.residuals.no_increase <= 1e-6
+
+
+def test_incumbent_clip_binds_when_it_is_the_best_asset(
+    config: ExperimentConfig,
+) -> None:
+    # The incumbent is the most attractive asset: top score and a return series
+    # with no tail loss, so the unconstrained optimum pushes it to the state cap
+    # while its pre-trade weight sits below that cap. Only the hold-or-reduce
+    # clip can stop the increase.
+    n_assets = 2
+    pre = np.array([0.02, 0.0, 0.98])
+    returns = flat_returns(n_assets, 12, loss=0.0, gain=0.001)
+    scores = np.array([1.0, 0.0])
+    held = make_request(
+        config,
+        returns,
+        scores=scores,
+        pre_weights=pre,
+        can_increase=np.array([False, True]),
+        gamma=0.5,
+    )
+    released = make_request(
+        config,
+        returns,
+        scores=scores,
+        pre_weights=pre,
+        can_increase=np.array([True, True]),
+        gamma=0.5,
+    )
+
+    cap = stock_cap(config, LOW)
+    incumbent = optimize_hard(held)
+    unconstrained = optimize_hard(released)
+
+    assert pre[0] < cap - 1e-6
+    assert incumbent.status == "optimal"
+    assert incumbent.target_weights[0] == pytest.approx(pre[0], abs=1e-8)
+    assert incumbent.target_weights[0] < cap - 1e-6
+    assert incumbent.residuals.no_increase <= 1e-6
+    assert unconstrained.status == "optimal"
+    assert unconstrained.target_weights[0] == pytest.approx(cap, abs=1e-6)
+    assert unconstrained.target_weights[0] > incumbent.target_weights[0] + 1e-6
 
 
 def test_hard_cvar_constraint_binds_and_stays_inside_the_budget(
@@ -271,6 +315,75 @@ def test_cash_covers_the_state_floor_plus_the_estimated_cost(
     assert result.residuals.cash_floor <= 1e-6
 
 
+def test_cash_floor_binds_at_the_probability_weighted_value(
+    config: ExperimentConfig,
+) -> None:
+    # 23 assets at the 0.037 cap can hold 0.851 while the floor leaves only
+    # 0.82, and every score is identical, so the unconstrained optimum is fully
+    # invested and the floor is the only thing that stops it. The floor of the
+    # asymmetric state mix is 0.2*0.0 + 0.3*0.10 + 0.5*0.30 = 0.18.
+    probabilities = (0.2, 0.3, 0.5)
+    n_assets = 23
+    floor = cash_floor(config, probabilities)
+    cap = stock_cap(config, probabilities)
+    request = make_request(
+        config,
+        flat_returns(n_assets, 20, loss=0.0, gain=0.001),
+        scores=np.full(n_assets, 1.0),
+        pre_weights=all_cash_pre(n_assets),
+        probabilities=probabilities,
+        gamma=0.5,
+        cost_rate=0.0,
+        turnover_cap=1.0,
+        scale=0.5,
+    )
+
+    result = optimize_hard(request)
+
+    assert n_assets * cap > 1.0 - floor
+    assert result.status == "optimal"
+    assert result.cash_weight == pytest.approx(floor, abs=1e-6)
+    assert float(result.target_weights.sum()) == pytest.approx(1.0 - floor, abs=1e-6)
+    assert result.residuals.cash_floor <= 1e-6
+    for single_state_floor in config.states.cash_floors:
+        assert abs(result.cash_weight - float(single_state_floor)) > 1e-3
+
+
+def test_cost_reserve_binds_and_charges_only_the_stock_slice(
+    config: ExperimentConfig,
+) -> None:
+    # 20 assets at the 0.05 cap absorb the whole book, so the only way to pay a
+    # 5% reserve on the purchases is to hold cash back. With the pre-trade book
+    # in cash the stock cost is 1 - c, so the active reserve fixes
+    # c = cost_rate * (1 - c).
+    n_assets = 20
+    cost_rate = 0.05
+    request = make_request(
+        config,
+        flat_returns(n_assets, 20, loss=0.0, gain=0.001),
+        scores=np.full(n_assets, 1.0),
+        pre_weights=all_cash_pre(n_assets),
+        gamma=0.5,
+        cost_rate=cost_rate,
+        turnover_cap=1.0,
+        scale=0.5,
+    )
+
+    result = optimize_hard(request)
+
+    weights, cash = result.target_weights, result.cash_weight
+    trades = np.abs(np.append(weights, cash) - request.pre_weights)
+    stock_cost = float(trades[:n_assets].sum())
+    assert result.status == "optimal"
+    assert cash == pytest.approx(cost_rate * stock_cost, abs=1e-6)
+    assert cash > 0.0
+    assert result.residuals.cash_floor <= 1e-6
+    # Reserving against every trade slot (cash included) would demand far more
+    # cash, and dropping the reserve would leave none: only the stock slice of
+    # ``t`` reproduces the returned cash.
+    assert cash < cost_rate * float(trades.sum()) - 1e-3
+
+
 def test_forced_exit_asset_ends_at_weight_zero(config: ExperimentConfig) -> None:
     pre = np.array([0.10, 0.05, 0.85])
     request = make_request(
@@ -288,6 +401,30 @@ def test_forced_exit_asset_ends_at_weight_zero(config: ExperimentConfig) -> None
     assert result.target_weights[0] == 0.0
     assert result.target_weights[1] > 0.0
     assert result.residuals.forced_exit == 0.0
+
+
+def test_feasibility_gate_failure_is_reported_not_ignored(
+    config: ExperimentConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A gate that cannot run proves nothing; the date must be reported as a
+    # failure instead of silently falling through to the nonlinear solve.
+    request = make_request(
+        config,
+        flat_returns(2, 8),
+        scores=np.array([1.0, 0.5]),
+        pre_weights=all_cash_pre(2),
+        gamma=0.5,
+    )
+
+    def explode(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("highs backend unavailable")
+
+    monkeypatch.setattr(optimizer_module, "linprog", explode)
+
+    result = optimize_hard(request)
+
+    assert result.status == "failed"
+    assert "highs backend unavailable" in result.message
 
 
 def test_identical_inputs_produce_identical_weights(
