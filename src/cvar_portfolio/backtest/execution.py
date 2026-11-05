@@ -54,7 +54,13 @@ from ..contracts import (
     ACTUAL_WEIGHT_COLUMNS,
     LEDGER_TRADE_COLUMNS,
 )
-from .ledger import CASH, CASH_TOLERANCE, PortfolioLedger, Position
+from .ledger import (
+    CASH,
+    CASH_TOLERANCE,
+    PortfolioLedger,
+    Position,
+    clamp_cash,
+)
 
 __all__ = [
     "ExecutionResult",
@@ -80,11 +86,18 @@ _SELL: Final = "sell"
 _FILLED: Final = "filled"
 _SCALED: Final = "scaled"
 _UNTRADABLE: Final = "untradable"
+_UNPRICEABLE: Final = "unpriceable"
 _BLOCKED_EXIT: Final = "partial_exit_blocked"
-_FILL_STATUSES: Final = (_FILLED, _SCALED, _UNTRADABLE, _BLOCKED_EXIT)
+_FILL_STATUSES: Final = (
+    _FILLED,
+    _SCALED,
+    _UNTRADABLE,
+    _UNPRICEABLE,
+    _BLOCKED_EXIT,
+)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, eq=False)
 class TargetWeights:
     """Target weights for one signal date and their execution day.
 
@@ -94,6 +107,10 @@ class TargetWeights:
         assets: Asset codes, unique, aligned with ``weights``.
         weights: Target portfolio weights of ``assets``.
         cash_weight: Target cash weight; ``sum(weights) + cash_weight == 1``.
+
+    The record is compared and hashed by value. The array is normalised to a
+    float tuple key, so two independently built equal targets compare equal and
+    hash equal instead of tripping on the ndarray's ambiguous truth value.
     """
 
     signal_date: dt.date
@@ -143,6 +160,24 @@ class TargetWeights:
         object.__setattr__(self, "weights", weights)
         object.__setattr__(self, "cash_weight", cash)
 
+    def _key(self) -> tuple[object, ...]:
+        """Hashable value key: dates, assets tuple, weight tuple, cash."""
+        return (
+            self.signal_date,
+            self.exec_date,
+            tuple(self.assets),
+            tuple(float(weight) for weight in self.weights),
+            float(self.cash_weight),
+        )
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, TargetWeights):
+            return NotImplemented
+        return self._key() == other._key()
+
+    def __hash__(self) -> int:
+        return hash(self._key())
+
 
 @dataclass(frozen=True, slots=True)
 class ExecutionSnapshot:
@@ -189,7 +224,9 @@ class TradeFill:
     ``unfilled_notional`` measures the unmet target at ``vwap``. For an
     untradable order ``vwap`` holds the reference price used to size the audit
     record: the execution-day close, the last known close, or ``0.0`` when no
-    price exists at all.
+    price exists at all. An ``unpriceable`` buy is the case with no price at all:
+    the holding is retained and ``desired_shares`` equals the current shares
+    because nothing can be sized.
 
     ``target_weight``, ``volume`` and ``amt`` are carried so
     :func:`trade_table` can emit the audited trade contract from the result
@@ -242,6 +279,12 @@ class ExecutionResult:
     reports execution shortfall rather than the cost-driven change of NAV.
     ``stale_marks`` names the held assets marked at their last known close
     because the snapshot had no usable VWAP for them.
+
+    ``fill_rate`` is the achieved notional of the target assets over their
+    requested notional ``target_weight * nav_exec``, so a blocked target lowers
+    it and raises ``unfilled_notional`` instead of disappearing from the ratio.
+    ``cash_clamp_adjustment`` records the floating-point dust removed from a
+    negative post-trade cash balance (``0.0`` when nothing was clamped).
     """
 
     exec_date: dt.date
@@ -257,6 +300,7 @@ class ExecutionResult:
     target_actual_deviation: float
     ledger: PortfolioLedger
     stale_marks: tuple[str, ...] = ()
+    cash_clamp_adjustment: float = 0.0
 
     @property
     def unfilled(self) -> tuple[TradeFill, ...]:
@@ -374,13 +418,25 @@ def _blocked_order(
         side = _BUY
         status = _UNTRADABLE
     else:
-        desired = 0.0 if reference is None else weight * nav_exec / reference
-        if reference is not None and abs(desired - held) <= SHARE_TOLERANCE * max(
-            held, 1.0
-        ):
-            return None
-        side = _SELL if desired < held else _BUY
-        status = _BLOCKED_EXIT if side == _SELL else _UNTRADABLE
+        if reference is None and weight <= 0.0:
+            # Full exit that cannot be priced: the sell is blocked.
+            desired = 0.0
+            side = _SELL
+            status = _BLOCKED_EXIT
+        elif reference is None:
+            # The target raises the holding but no price exists, so the size
+            # cannot be computed: this is an unpriceable buy, not an exit. The
+            # holding is retained and ``desired_shares`` stays at the current
+            # level because no tradable target price exists to size it.
+            desired = held
+            side = _BUY
+            status = _UNPRICEABLE
+        else:
+            desired = weight * nav_exec / reference
+            if abs(desired - held) <= SHARE_TOLERANCE * max(held, 1.0):
+                return None
+            side = _SELL if desired < held else _BUY
+            status = _BLOCKED_EXIT if side == _SELL else _UNTRADABLE
     volume, amt = _snapshot_values(market, code)
     return _Order(
         ts_code=code,
@@ -576,10 +632,9 @@ def execute_targets(
         status = _FILLED if factor >= 1.0 else _SCALED
         fills.append(_fill(order, filled, notional, cost, status, achieved))
 
-    if cash < 0.0:
-        if cash < -CASH_TOLERANCE:
-            raise AssertionError(f"execution produced negative cash: {cash}")
-        cash = 0.0
+    if cash < -CASH_TOLERANCE:
+        raise AssertionError(f"execution produced negative cash: {cash}")
+    cash, cash_clamp_adjustment = clamp_cash(cash)
 
     post_positions: list[Position] = []
     for code in sorted(final_shares):
@@ -619,13 +674,25 @@ def execute_targets(
         for code in sorted(set(target_level) | set(actual_weights))
     )
 
-    requested = sum(
-        abs(order.desired_shares - order.current_shares) * order.price
-        for order in (*sells, *buys)
+    # Every target asset asks for ``weight * nav_exec`` whether or not it can be
+    # priced, so a blocked order lowers the fill rate instead of being dropped
+    # from the denominator. The achieved notional is the post-trade holding of
+    # that asset at its execution price: a trim that only sells the excess still
+    # reaches its target and counts as filled. Cash is not part of the ratio.
+    requested_notional = float(sum(target_of.values())) * nav_exec
+    achieved_notional = 0.0
+    for code in target_of:
+        price = _positive(market.vwap, code)
+        if price is None:
+            reference = _reference_price(code, positions.get(code), market)
+            price = 0.0 if reference is None else reference
+        achieved_notional += final_shares.get(code, 0.0) * price
+    fill_rate = (
+        achieved_notional / requested_notional
+        if requested_notional > 0.0
+        else 1.0
     )
-    filled_total = buy_notional + sell_notional
-    fill_rate = filled_total / requested if requested > 0.0 else 1.0
-    unfilled_total = sum(fill.unfilled_notional for fill in fills)
+    unfilled_total = max(requested_notional - achieved_notional, 0.0)
 
     return ExecutionResult(
         exec_date=targets.exec_date,
@@ -641,6 +708,7 @@ def execute_targets(
         target_actual_deviation=deviation,
         ledger=post,
         stale_marks=stale,
+        cash_clamp_adjustment=cash_clamp_adjustment,
     )
 
 

@@ -63,6 +63,24 @@ def test_untradable_buy_leaves_the_cash_in_the_book() -> None:
     assert [fill.ts_code for fill in result.unfilled] == ["A"]
 
 
+def test_half_blocked_target_is_reported_in_the_fill_rate() -> None:
+    # NAV 1000, target 50 / 50 with no cash: A cannot trade, B fills its 500.
+    # The requested notional is the whole 1000 of stock targets, so the block
+    # must show up as an unfilled amount instead of a perfect fill rate.
+    pre = ledger(1000.0, {})
+    market = snapshot({"A": 0.0, "B": 10.0})
+    target = targets({"A": 0.5, "B": 0.5}, cash_weight=0.0)
+
+    result = execute_targets(pre, target, market, cost_rate=0.0)
+
+    assert 0.0 < result.fill_rate < 1.0
+    assert result.fill_rate == pytest.approx(0.5)
+    assert result.unfilled_notional > 0.0
+    assert result.unfilled_notional == pytest.approx(500.0)
+    # Cash never goes negative here, so nothing is clamped.
+    assert result.cash_clamp_adjustment == 0.0
+
+
 def test_untradable_sell_retains_the_held_shares() -> None:
     # A holds 100 shares whose last close is 12; NAV 100 + 1200 = 1300. The
     # target is all cash, but A has no usable VWAP, so the exit cannot happen.
@@ -84,6 +102,23 @@ def test_untradable_sell_retains_the_held_shares() -> None:
     kept = result.ledger.position("A")
     assert kept is not None
     assert (kept.last_price, kept.stale_days) == (12.0, 1)
+
+
+def test_upgrade_of_an_unpriceable_holding_is_reported_as_a_buy() -> None:
+    # A is held at no price at all (VWAP 0, close 0, last close 0) while the
+    # target raises it to 100%. The order cannot be sized, but it is a buy, not
+    # an exit, and the shares stay on the book.
+    pre = ledger(100.0, {"A": (100.0, 0.0)})
+    market = snapshot({"A": 0.0}, close={"A": 0.0})
+    target = targets({"A": 1.0}, cash_weight=0.0)
+
+    result = execute_targets(pre, target, market, cost_rate=0.0)
+
+    fill = result.fills[0]
+    assert (fill.side, fill.fill_status) == ("buy", "unpriceable")
+    assert fill.filled_shares == 0.0
+    assert result.cash_after == pytest.approx(100.0)
+    assert result.ledger.shares("A") == 100.0
 
 
 def test_sell_proceeds_fund_the_buys() -> None:
@@ -131,6 +166,9 @@ def test_insufficient_cash_scales_every_buy_by_the_same_factor() -> None:
     assert result.cash_after == pytest.approx(0.0, abs=1e-9)
     assert result.cash_after >= 0.0
     assert result.ledger.cash >= 0.0
+    # Scaling to the last unit of cash leaves float dust, which is clamped and
+    # now reported instead of disappearing.
+    assert result.cash_clamp_adjustment == pytest.approx(0.0, abs=1e-9)
 
 
 def test_target_that_cannot_be_afforded_is_not_reoptimised() -> None:
@@ -176,9 +214,10 @@ def test_cost_is_exactly_notional_times_rate(cost_rate: float) -> None:
 
 
 def test_cash_and_shares_reconcile_across_the_execution() -> None:
-    # NAV 2500 + 300 * 9 + 100 * 38 = 9000; A trims 30 shares, B 52.63 and C
-    # buys 240 at 15. Every traded share changes hands at the same VWAP, so the
-    # only value lost is the cost.
+    # NAV 2500 + 300 * 9 + 100 * 38 = 9000. A's 30% target is exactly its 300
+    # held shares at 9, so A never trades; B trims 52.63 of its 100 shares at 38
+    # (2000) and C buys 240 at 15 (3600). Every traded share changes hands at
+    # the same VWAP, so the only value lost is the cost.
     pre = ledger(2500.0, {"A": (300.0, 8.0), "B": (100.0, 40.0)})
     market = snapshot({"A": 9.0, "B": 38.0, "C": 15.0})
     target = targets({"A": 0.3, "B": 0.2, "C": 0.4}, cash_weight=0.1)
@@ -232,6 +271,24 @@ def test_target_weights_must_sum_to_one_with_cash() -> None:
             weights=np.array([0.5]),
             cash_weight=0.0,
         )
+
+
+def test_target_weights_compare_and_hash_by_value() -> None:
+    first = targets({"A": 0.6, "B": 0.3}, cash_weight=0.1)
+    second = TargetWeights(
+        signal_date=SIGNAL,
+        exec_date=EXEC,
+        assets=("A", "B"),
+        weights=np.array([0.6, 0.3], dtype=float),
+        cash_weight=0.1,
+    )
+    third = targets({"A": 0.5, "B": 0.4}, cash_weight=0.1)
+
+    assert first == second
+    assert hash(first) == hash(second)
+    assert first != third
+    assert hash(first) != hash(third)
+    assert len({first, second, third}) == 2
 
 
 def test_stale_target_exec_date_against_the_snapshot_is_rejected() -> None:
@@ -366,3 +423,5 @@ def test_execution_result_is_frozen_and_carries_its_ledger() -> None:
     assert result.ledger.trade_date == result.exec_date == EXEC
     assert result.ledger.cash == pytest.approx(result.cash_after)
     assert result.ledger.cash >= 0.0
+    # An all-in buy can leave float dust; the clamp is reported, not hidden.
+    assert 0.0 <= result.cash_clamp_adjustment < 1e-9

@@ -25,13 +25,27 @@ if TYPE_CHECKING:  # pragma: no cover - import cycle kept out of runtime
 
     from .execution import ExecutionResult
 
-__all__ = ["CASH", "PortfolioLedger", "Position"]
+__all__ = ["CASH", "PortfolioLedger", "Position", "clamp_cash"]
 
 #: Reserved key of :meth:`PortfolioLedger.weights` for the cash balance.
 CASH: Final = "CASH"
 
 #: Tolerance of the cash non-negativity and ledger-consistency checks.
 CASH_TOLERANCE: Final = 1e-9
+
+
+def clamp_cash(cash: float) -> tuple[float, float]:
+    """Clamp floating-point dust on ``cash`` and report how much was removed.
+
+    Returns ``(cash, adjustment)``: a negative balance inside
+    ``CASH_TOLERANCE`` becomes ``0.0`` and ``adjustment`` carries the removed
+    amount, so the clamp is visible instead of silent. A larger shortfall is not
+    forgiven here; callers raise on it before clamping.
+    """
+    value = float(cash)
+    if value < 0.0:
+        return 0.0, -value
+    return value, 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,7 +126,7 @@ class PortfolioLedger:
         duplicates = sorted({code for code in codes if codes.count(code) > 1})
         if duplicates:
             raise ValueError(f"duplicate positions: {duplicates}")
-        object.__setattr__(self, "cash", max(cash, 0.0))
+        object.__setattr__(self, "cash", clamp_cash(cash)[0])
         object.__setattr__(
             self,
             "positions",
