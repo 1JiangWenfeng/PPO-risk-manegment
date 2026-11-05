@@ -105,6 +105,20 @@ def _noisy_pair(n: int) -> tuple[np.ndarray, np.ndarray]:
     return treatment, control
 
 
+def _front_loaded_pair(n: int) -> tuple[np.ndarray, np.ndarray]:
+    """A pair whose first observation is the worst return of the sample.
+
+    The anchor convention is only observable when day one is an outlier: a
+    large loss sits in the CVaR tail (so dropping column 0 changes CVaR) and
+    is a candidate maximum drawdown once an anchor is prepended to the path
+    (so folding it into the NAV path changes drawdown).
+    """
+    treatment, control = _noisy_pair(n)
+    treatment[0] = -0.20
+    control[0] = -0.15
+    return treatment, control
+
+
 # --------------------------------------------------------------------------- #
 # Pairing
 # --------------------------------------------------------------------------- #
@@ -174,7 +188,7 @@ def test_the_observed_block_is_the_reported_metric_of_the_same_path() -> None:
     to reproduce the original order, so this pins the bootstrap conventions to
     the reported ones instead of to a second set of formulas.
     """
-    treatment, control = _noisy_pair(60)
+    treatment, control = _front_loaded_pair(60)
     days = _dates(60)
     resampled = _path_metrics(treatment[None, :], ALL)[0]
     resampled_control = _path_metrics(control[None, :], ALL)[0]
