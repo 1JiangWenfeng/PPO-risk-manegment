@@ -1,0 +1,14 @@
+# 消融叠加层：主股票模型由 LambdaRank 换成连续收益回归（设计 §9.3）
+#
+# 接口（与后续 configs/ablations/*.yaml 一致）：
+#   * `extends` 是唯一保留键，指向基底配置（相对本文件解析）；
+#   * 其余顶层键与 main.yaml 同名同结构，由加载器深合并（deep merge）到基底之上，
+#     再走与 load_config 相同的校验，因此叠加层不能绕过冻结字段的类型检查；
+#   * 每个叠加层只改变一个研究维度，本文件只改 `alpha.main_model`。
+#
+# 不改动的部分（全部继承 main.yaml）：特征顺序、折与 purge、月度重训、
+# 最长六年训练窗口、最终测试起点、CVaR 风险层、成本与评价指标。
+extends: ../main.yaml
+
+alpha:
+  main_model: regression
