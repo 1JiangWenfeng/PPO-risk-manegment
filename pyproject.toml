@@ -35,4 +35,5 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-addopts = ["-ra", "--strict-markers"]
+# 本机默认临时目录被系统权限拒绝，tmp_path 必须落在仓库内。
+addopts = ["-ra", "--strict-markers", "--basetemp=.pytest_tmp"]

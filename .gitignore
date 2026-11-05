@@ -14,6 +14,9 @@ outputs/
 checkpoints/
 weights/
 runs/
+artifacts/
+results/
+models/
 *.pt
 *.pth
 *.ckpt
@@ -24,6 +27,11 @@ runs/
 *.pkl
 *.joblib
 
+# 构建与打包产物
+build/
+dist/
+*.egg-info/
+
 # 环境与缓存
 .venv/
 .venvs/
@@ -31,6 +39,7 @@ venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.pytest_tmp/
 .mypy_cache/
 .ruff_cache/
 .ipynb_checkpoints/
@@ -43,3 +52,6 @@ tmp/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# superpowers SDD scratch
+.superpowers/
