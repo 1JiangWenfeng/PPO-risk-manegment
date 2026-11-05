@@ -26,10 +26,20 @@ starts at ``month_first_signal``:
 
 Final-test guard
 ----------------
-No fit may see a signal date at or after ``config.folds.final_test_start``
-(2024-01-01). The guard runs on the training slice *and* on the validation
-dates handed in, so a mis-specified fold schedule cannot leak the locked test
-period into an alpha selection artifact (design §16, AGENTS.md §4.3).
+No fit of the validation walk-forward may see a signal date at or after
+``config.folds.final_test_start`` (2024-01-01). The guard runs on the training
+slice *and* on the validation dates handed in, so a mis-specified fold schedule
+cannot leak the locked test period into an alpha selection artifact (design §16,
+AGENTS.md §4.3).
+
+:func:`run_alpha_final_test` is the one exception, and only behind
+``allow_final_test=True``: it scores the locked window with the *same* monthly
+model construction, training each version on the labels that are fully realized
+before that month's first scoring date -- the monthly retraining design §10.2
+permits inside the test period. The caller cannot widen or shift the window:
+``start``/``end`` must equal ``config.folds.final_test_start``/``_end``. Both
+entry points run the same monthly loop (:func:`_run_monthly_versions`), so the
+retraining contract has exactly one implementation.
 
 Diagnostics
 -----------
@@ -46,7 +56,7 @@ from __future__ import annotations
 import hashlib
 import time
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Mapping, Sequence
 
 import numpy as np
@@ -78,10 +88,12 @@ __all__ = [
     "COL_FOLD",
     "COL_MODEL_VERSION",
     "COL_TRAIN_END_DATE",
+    "FINAL_TEST_FOLD",
     "GROUP_DIAGNOSTIC_COLUMNS",
     "SCORE_TABLE_COLUMNS",
     "ScoreArtifact",
     "VERSION_COLUMNS",
+    "run_alpha_final_test",
     "run_alpha_walkforward",
 ]
 
@@ -94,6 +106,10 @@ COL_MODEL_VERSION = "model_version"
 COL_CONFIG_HASH = "config_hash"
 COL_TRAIN_END_DATE = "training_end_date"
 COL_FOLD = "fold"
+
+#: ``fold`` label of every version fitted by :func:`run_alpha_final_test`; the
+#: locked window has no annual folds to attribute a version to.
+FINAL_TEST_FOLD = "final_test"
 
 #: Column order of :attr:`ScoreArtifact.scores` (one row per validation key).
 SCORE_TABLE_COLUMNS: tuple[str, ...] = (
@@ -350,8 +366,9 @@ class ScoreArtifact:
         versions: One row per fitted model version with :data:`VERSION_COLUMNS`.
         group_diagnostics: One row per scored query group with
             :data:`GROUP_DIAGNOSTIC_COLUMNS`.
-        training_end_date: Latest signal date any version trained on (always
-            strictly earlier than the final-test start).
+        training_end_date: Latest signal date any version trained on. For a
+            validation artifact it is strictly earlier than the final-test
+            start; a final-test artifact trains inside the window by design.
         max_label_exit_date: Latest label exit date any version trained on.
         dataset_version: Version tag of the scored dataset.
         runtime_seconds: Wall-clock retraining time of the whole walk-forward.
@@ -460,12 +477,19 @@ def _month_label(key: tuple[int, int]) -> str:
     return f"{key[0]:04d}-{key[1]:02d}"
 
 
-def _months(fold: TemporalFold) -> dict[tuple[int, int], tuple[date, ...]]:
-    """Validation signal dates of ``fold`` grouped by calendar month, in order."""
+def _month_groups(
+    dates: Sequence[date],
+) -> dict[tuple[int, int], tuple[date, ...]]:
+    """Signal dates grouped by calendar month, each group in date order."""
     grouped: dict[tuple[int, int], list[date]] = {}
-    for value in fold.validation_signal_dates:
+    for value in dates:
         grouped.setdefault(_month_key(value), []).append(value)
     return {key: tuple(sorted(values)) for key, values in grouped.items()}
+
+
+def _months(fold: TemporalFold) -> dict[tuple[int, int], tuple[date, ...]]:
+    """Validation signal dates of ``fold`` grouped by calendar month, in order."""
+    return _month_groups(fold.validation_signal_dates)
 
 
 def _subset(dataset: AlphaDataset, dates: Sequence[date]) -> AlphaDataset:
@@ -539,15 +563,27 @@ def _check_training_slice(
     cutoff: date,
     final_test_start: date,
     context: str,
+    allow_final_test: bool = False,
 ) -> tuple[date, date]:
     """Assert the two time invariants of a fit and return its date bounds.
+
+    Args:
+        training: Training panel of the version.
+        cutoff: First scoring signal date; every training label must exit
+            strictly before it.
+        final_test_start: Locked start of the final-test window.
+        context: Human-readable location (``fold/month``) for the message.
+        allow_final_test: ``True`` only for :func:`run_alpha_final_test`, where
+            design §10.2 permits retraining on realized data inside the test
+            period. It disables the final-test-start guard and nothing else.
 
     Returns:
         ``(last_training_signal_date, last_training_label_exit)``.
 
     Raises:
         DataContractError: If the slice is empty, holds a label that is not
-            fully realized before ``cutoff``, or reaches the final-test period.
+            fully realized before ``cutoff``, or reaches the final-test period
+            while the final test may not be scored.
     """
     if training.n_rows == 0:
         raise DataContractError(
@@ -566,12 +602,279 @@ def _check_training_slice(
             f"{context}: a training label exits on {last_exit}, at or after the "
             f"retraining cutoff {cutoff}; its exit VWAP is not yet known"
         )
-    if last_signal >= final_test_start:
+    if not allow_final_test and last_signal >= final_test_start:
         raise DataContractError(
             f"{context}: training panel reaches signal date {last_signal} inside the "
             f"locked final-test period starting {final_test_start}"
         )
     return last_signal, last_exit
+
+
+# --------------------------------------------------------------------------- #
+# Monthly versions
+# --------------------------------------------------------------------------- #
+@dataclass(frozen=True, slots=True)
+class _MonthUnit:
+    """One model version: the fold it is attributed to and its scoring dates."""
+
+    fold: str
+    month: tuple[int, int]
+    dates: tuple[date, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _MonthlyScores:
+    """Output of the shared monthly loop, before the artifact is assembled."""
+
+    scores: pl.DataFrame
+    versions: pl.DataFrame
+    group_diagnostics: pl.DataFrame
+    training_end_date: date
+    max_label_exit_date: date
+    runtime_seconds: float
+
+
+def _validation_units(folds: Sequence[TemporalFold]) -> list[_MonthUnit]:
+    """One unit per (fold, calendar month) of the validation schedule."""
+    return [
+        _MonthUnit(fold=fold.name, month=key, dates=dates)
+        for fold in folds
+        for key, dates in _months(fold).items()
+    ]
+
+
+def _final_test_units(dates: Sequence[date]) -> list[_MonthUnit]:
+    """One unit per calendar month of the locked final-test window."""
+    return [
+        _MonthUnit(fold=FINAL_TEST_FOLD, month=key, dates=values)
+        for key, values in _month_groups(dates).items()
+    ]
+
+
+def _require_monthly_retrain(model_spec: AlphaModelSpec) -> None:
+    """Both entry points must retrain on the first signal date of every month."""
+    if not model_spec.config.folds.monthly_retrain:
+        raise DataContractError(
+            "config.folds.monthly_retrain must be true; the validation protocol "
+            "retrains on the first signal date of every month (design §10.2)"
+        )
+
+
+def _expected_rows(
+    dataset: AlphaDataset, dates: Sequence[date], *, scope: str
+) -> int:
+    """Number of dataset rows on ``dates``; every one of them must be scored."""
+    present = set(dataset.frame[COL_SIGNAL_DATE].unique().to_list())
+    absent = [value for value in dates if value not in present]
+    if absent:
+        raise DataContractError(
+            f"{len(absent)} {scope} signal date(s) have no dataset row (first "
+            f"{absent[0]}); every {scope} date must be scored"
+        )
+    return dataset.frame.filter(
+        pl.col(COL_SIGNAL_DATE).is_in(list(dates))
+    ).height
+
+
+def _run_monthly_versions(
+    dataset: AlphaDataset,
+    model_spec: AlphaModelSpec,
+    units: Sequence[_MonthUnit],
+    *,
+    feature_names: tuple[str, ...],
+    config_hash: str,
+    model_id: str,
+    final_test_start: date,
+    allow_final_test: bool,
+) -> _MonthlyScores:
+    """Fit one model version per unit and score that unit's dates.
+
+    This is the single implementation of the monthly retraining contract:
+    :func:`run_alpha_walkforward` and :func:`run_alpha_final_test` only differ in
+    which units they hand in and whether final-test dates are permitted.
+
+    Args:
+        dataset: Full point-in-time panel.
+        model_spec: Candidate configuration.
+        units: Model versions to fit, in order.
+        feature_names: Resolved ordered model inputs.
+        config_hash: Hash stamped into every version row.
+        model_id: Base id of every version.
+        final_test_start: Locked final-test start.
+        allow_final_test: ``True`` only for the final-test entry point.
+
+    Raises:
+        DataContractError: On a score-count mismatch, a label-realization
+            violation or a final-test violation.
+    """
+    max_years = model_spec.max_training_years
+    scored = _with_features(dataset, feature_names)
+
+    score_frames: list[pl.DataFrame] = []
+    version_rows: list[dict[str, Any]] = []
+    group_rows: list[dict[str, Any]] = []
+    training_ends: list[date] = []
+    label_exits: list[date] = []
+    started = time.perf_counter()
+
+    for unit in units:
+        dates = unit.dates
+        month_first_signal = dates[0]
+        context = f"{unit.fold}/{_month_label(unit.month)}"
+        training = _with_features(
+            dataset.training_slice(month_first_signal, max_years), feature_names
+        )
+        last_train_signal, last_label_exit = _check_training_slice(
+            training,
+            cutoff=month_first_signal,
+            final_test_start=final_test_start,
+            context=context,
+            allow_final_test=allow_final_test,
+        )
+        month_dataset = _subset(scored, dates)
+        version_id = f"{model_id}:{_month_label(unit.month)}"
+
+        version_started = time.perf_counter()
+        averaged: np.ndarray | None = None
+        best_iterations: list[int] = []
+        for seed in model_spec.seeds:
+            model = model_spec.build_model(seed)
+            model.fit(training)
+            raw = (
+                model.score(month_dataset)
+                .sort(list(_KEYS))[COL_RAW_SCORE]
+                .to_numpy()
+                .astype(np.float64, copy=False)
+            )
+            if raw.size != month_dataset.n_rows:
+                raise DataContractError(
+                    f"{context}: seed {seed} produced {raw.size} score(s) for "
+                    f"{month_dataset.n_rows} row(s)"
+                )
+            best_iterations.append(int(model.best_iteration))
+            averaged = raw if averaged is None else averaged + raw
+        assert averaged is not None  # non-empty seeds are validated by the spec
+        averaged = averaged / len(model_spec.seeds)
+
+        month_scores = score_frame(
+            month_dataset, averaged, model_id
+        ).with_columns(
+            pl.lit(version_id, dtype=pl.String).alias(COL_MODEL_VERSION),
+            pl.lit(unit.fold, dtype=pl.String).alias(COL_FOLD),
+        )
+        runtime = time.perf_counter() - version_started
+
+        score_frames.append(month_scores.select(list(SCORE_TABLE_COLUMNS)))
+        version_rows.append(
+            {
+                COL_FOLD: unit.fold,
+                COL_MODEL_VERSION: version_id,
+                COL_MODEL_ID: model_id,
+                COL_CONFIG_HASH: config_hash,
+                "month_start": date(unit.month[0], unit.month[1], 1),
+                "first_signal_date": dates[0],
+                "last_signal_date": dates[-1],
+                "n_signal_dates": len(dates),
+                "n_scored_rows": month_scores.height,
+                COL_TRAIN_END_DATE: last_train_signal,
+                "train_first_signal_date": training.frame[COL_SIGNAL_DATE].min(),
+                "n_train_rows": training.n_rows,
+                "n_train_groups": training.n_groups,
+                "max_label_exit_date": last_label_exit,
+                "best_iteration": max(best_iterations),
+                "seeds": ",".join(str(seed) for seed in model_spec.seeds),
+                "runtime_seconds": float(runtime),
+            }
+        )
+        training_ends.append(last_train_signal)
+        label_exits.append(last_label_exit)
+
+        per_group = (
+            month_scores.group_by(COL_SIGNAL_DATE)
+            .agg(
+                pl.len().cast(pl.Int64).alias("n_rows"),
+                pl.col(COL_RAW_SCORE).mean().alias("raw_score_mean"),
+                pl.col(COL_RAW_SCORE).std(ddof=1).alias("raw_score_std"),
+                pl.col(COL_RAW_SCORE).n_unique().alias("n_distinct_raw_scores"),
+            )
+            .sort(COL_SIGNAL_DATE)
+            .with_columns(
+                pl.lit(unit.fold, dtype=pl.String).alias(COL_FOLD),
+                pl.lit(version_id, dtype=pl.String).alias(COL_MODEL_VERSION),
+                pl.lit(training.n_rows, dtype=pl.Int64).alias("n_train_rows"),
+                pl.lit(last_label_exit, dtype=pl.Date).alias("max_label_exit_date"),
+            )
+        )
+        group_rows.extend(per_group.iter_rows(named=True))
+
+    scores = pl.concat(score_frames, how="vertical").sort(list(_KEYS))
+    return _MonthlyScores(
+        scores=scores,
+        versions=pl.DataFrame(version_rows, schema=_version_schema()),
+        group_diagnostics=pl.DataFrame(
+            group_rows, schema=_group_schema(), orient="row"
+        ).sort([COL_SIGNAL_DATE, COL_MODEL_VERSION]),
+        training_end_date=max(training_ends),
+        max_label_exit_date=max(label_exits),
+        runtime_seconds=float(time.perf_counter() - started),
+    )
+
+
+def _assemble_artifact(
+    dataset: AlphaDataset,
+    model_spec: AlphaModelSpec,
+    monthly: _MonthlyScores,
+    *,
+    feature_names: tuple[str, ...],
+    config_hash: str,
+    model_id: str,
+    dates: Sequence[date],
+    expected_rows: int,
+    scope: str,
+) -> ScoreArtifact:
+    """Check score coverage and build the :class:`ScoreArtifact`.
+
+    Args:
+        dataset: Scored dataset (carries the version tag).
+        model_spec: Candidate configuration.
+        monthly: Output of :func:`_run_monthly_versions`.
+        feature_names: Resolved ordered model inputs.
+        config_hash: Hash stamped into every version row.
+        model_id: Base id of every version.
+        dates: Scored signal dates.
+        expected_rows: Dataset rows on ``dates``.
+        scope: ``"validation"`` or ``"final test"``, used in error messages.
+
+    Raises:
+        DataContractError: On a duplicate key or an incomplete score table.
+    """
+    scores = monthly.scores
+    duplicated = scores.select(list(_KEYS)).is_duplicated()
+    if bool(duplicated.any()):
+        examples = scores.filter(duplicated).head(3).select(list(_KEYS)).rows()
+        raise DataContractError(
+            f"{int(duplicated.sum())} duplicate (signal_date, ts_code) score row(s), "
+            f"first {examples}; every {scope} prediction must appear exactly once"
+        )
+    if scores.height != expected_rows:
+        raise DataContractError(
+            f"the walk-forward emitted {scores.height} score row(s) but the dataset "
+            f"holds {expected_rows} row(s) on the {len(dates)} {scope} signal date(s); "
+            f"every {scope} row must be scored exactly once"
+        )
+    return ScoreArtifact(
+        model=model_spec.model,
+        model_id=model_id,
+        config_hash=config_hash,
+        feature_names=feature_names,
+        scores=scores,
+        versions=monthly.versions,
+        group_diagnostics=monthly.group_diagnostics,
+        training_end_date=monthly.training_end_date,
+        max_label_exit_date=monthly.max_label_exit_date,
+        dataset_version=dataset.dataset_version,
+        runtime_seconds=monthly.runtime_seconds,
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -620,158 +923,144 @@ def run_alpha_walkforward(
             raise TypeError(
                 f"folds must hold TemporalFold records, got {type(fold).__name__}"
             )
-    if not model_spec.config.folds.monthly_retrain:
-        raise DataContractError(
-            "config.folds.monthly_retrain must be true; the validation protocol "
-            "retrains on the first signal date of every month (design §10.2)"
-        )
+    _require_monthly_retrain(model_spec)
 
     final_test_start = model_spec.final_test_start
-    max_years = model_spec.max_training_years
     feature_names = _resolved_features(dataset, model_spec)
     config_hash = model_spec.identity_hash(feature_names)
     model_id = model_spec.model_id
 
     validation_dates = _validation_dates(folds, final_test_start)
-    present = set(dataset.frame[COL_SIGNAL_DATE].unique().to_list())
-    absent = [value for value in validation_dates if value not in present]
-    if absent:
-        raise DataContractError(
-            f"{len(absent)} validation signal date(s) have no dataset row (first "
-            f"{absent[0]}); every validation date must be scored"
-        )
-    expected_rows = dataset.frame.filter(
-        pl.col(COL_SIGNAL_DATE).is_in(list(validation_dates))
-    ).height
-
-    scored = _with_features(dataset, feature_names)
-
-    score_frames: list[pl.DataFrame] = []
-    version_rows: list[dict[str, Any]] = []
-    group_rows: list[dict[str, Any]] = []
-    training_ends: list[date] = []
-    label_exits: list[date] = []
-    started = time.perf_counter()
-
-    for fold in folds:
-        for key, dates in _months(fold).items():
-            month_first_signal = dates[0]
-            context = f"{fold.name}/{_month_label(key)}"
-            training = _with_features(
-                dataset.training_slice(month_first_signal, max_years), feature_names
-            )
-            last_train_signal, last_label_exit = _check_training_slice(
-                training,
-                cutoff=month_first_signal,
-                final_test_start=final_test_start,
-                context=context,
-            )
-            month_dataset = _subset(scored, dates)
-            version_id = f"{model_id}:{_month_label(key)}"
-
-            version_started = time.perf_counter()
-            averaged: np.ndarray | None = None
-            best_iterations: list[int] = []
-            for seed in model_spec.seeds:
-                model = model_spec.build_model(seed)
-                model.fit(training)
-                raw = (
-                    model.score(month_dataset)
-                    .sort(list(_KEYS))[COL_RAW_SCORE]
-                    .to_numpy()
-                    .astype(np.float64, copy=False)
-                )
-                if raw.size != month_dataset.n_rows:
-                    raise DataContractError(
-                        f"{context}: seed {seed} produced {raw.size} score(s) for "
-                        f"{month_dataset.n_rows} row(s)"
-                    )
-                best_iterations.append(int(model.best_iteration))
-                averaged = raw if averaged is None else averaged + raw
-            assert averaged is not None  # non-empty seeds are validated by the spec
-            averaged = averaged / len(model_spec.seeds)
-
-            month_scores = score_frame(
-                month_dataset, averaged, model_id
-            ).with_columns(
-                pl.lit(version_id, dtype=pl.String).alias(COL_MODEL_VERSION),
-                pl.lit(fold.name, dtype=pl.String).alias(COL_FOLD),
-            )
-            runtime = time.perf_counter() - version_started
-
-            score_frames.append(month_scores.select(list(SCORE_TABLE_COLUMNS)))
-            version_rows.append(
-                {
-                    COL_FOLD: fold.name,
-                    COL_MODEL_VERSION: version_id,
-                    COL_MODEL_ID: model_id,
-                    COL_CONFIG_HASH: config_hash,
-                    "month_start": date(key[0], key[1], 1),
-                    "first_signal_date": dates[0],
-                    "last_signal_date": dates[-1],
-                    "n_signal_dates": len(dates),
-                    "n_scored_rows": month_scores.height,
-                    COL_TRAIN_END_DATE: last_train_signal,
-                    "train_first_signal_date": training.frame[COL_SIGNAL_DATE].min(),
-                    "n_train_rows": training.n_rows,
-                    "n_train_groups": training.n_groups,
-                    "max_label_exit_date": last_label_exit,
-                    "best_iteration": max(best_iterations),
-                    "seeds": ",".join(str(seed) for seed in model_spec.seeds),
-                    "runtime_seconds": float(runtime),
-                }
-            )
-            training_ends.append(last_train_signal)
-            label_exits.append(last_label_exit)
-
-            per_group = (
-                month_scores.group_by(COL_SIGNAL_DATE)
-                .agg(
-                    pl.len().cast(pl.Int64).alias("n_rows"),
-                    pl.col(COL_RAW_SCORE).mean().alias("raw_score_mean"),
-                    pl.col(COL_RAW_SCORE).std(ddof=1).alias("raw_score_std"),
-                    pl.col(COL_RAW_SCORE).n_unique().alias("n_distinct_raw_scores"),
-                )
-                .sort(COL_SIGNAL_DATE)
-                .with_columns(
-                    pl.lit(fold.name, dtype=pl.String).alias(COL_FOLD),
-                    pl.lit(version_id, dtype=pl.String).alias(COL_MODEL_VERSION),
-                    pl.lit(training.n_rows, dtype=pl.Int64).alias("n_train_rows"),
-                    pl.lit(last_label_exit, dtype=pl.Date).alias("max_label_exit_date"),
-                )
-            )
-            group_rows.extend(per_group.iter_rows(named=True))
-
-    scores = pl.concat(score_frames, how="vertical").sort(list(_KEYS))
-    duplicated = scores.select(list(_KEYS)).is_duplicated()
-    if bool(duplicated.any()):
-        examples = scores.filter(duplicated).head(3).select(list(_KEYS)).rows()
-        raise DataContractError(
-            f"{int(duplicated.sum())} duplicate (signal_date, ts_code) score row(s), "
-            f"first {examples}; every validation prediction must appear exactly once"
-        )
-    if scores.height != expected_rows:
-        raise DataContractError(
-            f"the walk-forward emitted {scores.height} score row(s) but the dataset "
-            f"holds {expected_rows} row(s) on the {len(validation_dates)} validation "
-            "signal date(s); every validation row must be scored exactly once"
-        )
-
-    runtime_seconds = time.perf_counter() - started
-    return ScoreArtifact(
-        model=model_spec.model,
-        model_id=model_id,
-        config_hash=config_hash,
+    expected_rows = _expected_rows(dataset, validation_dates, scope="validation")
+    monthly = _run_monthly_versions(
+        dataset,
+        model_spec,
+        _validation_units(folds),
         feature_names=feature_names,
-        scores=scores,
-        versions=pl.DataFrame(version_rows, schema=_version_schema()),
-        group_diagnostics=pl.DataFrame(
-            group_rows, schema=_group_schema(), orient="row"
-        ).sort([COL_SIGNAL_DATE, COL_MODEL_VERSION]),
-        training_end_date=max(training_ends),
-        max_label_exit_date=max(label_exits),
-        dataset_version=dataset.dataset_version,
-        runtime_seconds=float(runtime_seconds),
+        config_hash=config_hash,
+        model_id=model_id,
+        final_test_start=final_test_start,
+        allow_final_test=False,
+    )
+    return _assemble_artifact(
+        dataset,
+        model_spec,
+        monthly,
+        feature_names=feature_names,
+        config_hash=config_hash,
+        model_id=model_id,
+        dates=validation_dates,
+        expected_rows=expected_rows,
+        scope="validation",
+    )
+
+
+def run_alpha_final_test(
+    dataset: AlphaDataset,
+    model_spec: AlphaModelSpec,
+    *,
+    start: date,
+    end: date,
+    allow_final_test: bool = False,
+) -> ScoreArtifact:
+    """Retrain ``model_spec`` month by month across the locked final-test window.
+
+    Design §10.2 permits retraining inside the test period on data whose labels
+    are already realized, so this entry point runs the *same* monthly loop as
+    :func:`run_alpha_walkforward` with two differences: the scoring dates are
+    the dataset's signal dates inside the locked window, and the final-test
+    start guard of each training slice is disabled. Every other guard -- the
+    retraining cutoff, the label-exit cutoff, the score coverage -- is unchanged,
+    so no version can train on a label whose exit VWAP is not yet known.
+
+    Args:
+        dataset: Point-in-time alpha panel covering the whole locked window.
+        model_spec: Candidate configuration.
+        start: Must equal ``config.folds.final_test_start``.
+        end: Must equal ``config.folds.final_test_end``.
+        allow_final_test: Explicit acknowledgement that the frozen configuration
+            is being scored on the locked period. ``False`` raises before any
+            data is touched.
+
+    Returns:
+        :class:`ScoreArtifact` whose ``dates`` are exactly the dataset's signal
+        dates in ``[start, end]``, with one prediction per
+        ``(signal_date, ts_code)`` and the same ``model_id`` and per-version
+        schema as the validation walk-forward. Every version is attributed to
+        the :data:`FINAL_TEST_FOLD` label.
+
+    Raises:
+        DataContractError: If ``allow_final_test`` is false, the window is not
+            the locked one, the dataset has no signal date inside it, or a
+            label-realization/score-coverage invariant fails.
+        TypeError: If ``dataset``/``model_spec``/``start``/``end`` have the
+            wrong type.
+    """
+    if not allow_final_test:
+        raise DataContractError(
+            "run_alpha_final_test requires allow_final_test=True: the locked "
+            "final test may only be scored once the configuration "
+            "(hyperparameters, thresholds, state names and the primary comparison) "
+            "is frozen"
+        )
+    if not isinstance(dataset, AlphaDataset):
+        raise TypeError(
+            f"dataset must be an AlphaDataset, got {type(dataset).__name__}"
+        )
+    if not isinstance(model_spec, AlphaModelSpec):
+        raise TypeError(
+            f"model_spec must be an AlphaModelSpec, got {type(model_spec).__name__}"
+        )
+    for name, value in (("start", start), ("end", end)):
+        if isinstance(value, datetime) or not isinstance(value, date):
+            raise TypeError(f"{name} must be a date, got {type(value).__name__}")
+
+    folds = model_spec.config.folds
+    if start != folds.final_test_start or end != folds.final_test_end:
+        raise DataContractError(
+            "the final test window must be exactly the locked "
+            f"{folds.final_test_start}..{folds.final_test_end} of config.folds; "
+            f"got {start}..{end}"
+        )
+    _require_monthly_retrain(model_spec)
+
+    feature_names = _resolved_features(dataset, model_spec)
+    config_hash = model_spec.identity_hash(feature_names)
+    model_id = model_spec.model_id
+
+    dates = tuple(
+        sorted(
+            value
+            for value in dataset.frame[COL_SIGNAL_DATE].unique().to_list()
+            if start <= value <= end
+        )
+    )
+    if not dates:
+        raise DataContractError(
+            f"the dataset holds no signal date inside the locked final-test "
+            f"window {start}..{end}; the final test cannot be scored"
+        )
+    expected_rows = _expected_rows(dataset, dates, scope="final test")
+    monthly = _run_monthly_versions(
+        dataset,
+        model_spec,
+        _final_test_units(dates),
+        feature_names=feature_names,
+        config_hash=config_hash,
+        model_id=model_id,
+        final_test_start=folds.final_test_start,
+        allow_final_test=True,
+    )
+    return _assemble_artifact(
+        dataset,
+        model_spec,
+        monthly,
+        feature_names=feature_names,
+        config_hash=config_hash,
+        model_id=model_id,
+        dates=dates,
+        expected_rows=expected_rows,
+        scope="final test",
     )
 
 
