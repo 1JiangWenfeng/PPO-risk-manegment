@@ -1,4 +1,4 @@
-"""Stage 1 data-contract CLI: audit, calendar and normalized panel.
+"""Stage 1 data-contract CLI: audit, calendar, panel, universe and labels.
 
 Examples
 --------
@@ -7,7 +7,9 @@ Examples
 
 Every artifact goes through :mod:`cvar_portfolio.paths`, so nothing can be
 written outside the repository's gitignored artifact roots. The source parquet
-is opened read-only and verified unchanged (hash) by the panel build.
+is opened read-only and verified unchanged (hash) by the panel build. The
+universe/label stages read the panel and calendar artifacts written by the
+earlier stages.
 
 Exit codes: 0 on success, 2 on a contract/config/path error.
 """
@@ -28,6 +30,8 @@ if str(SRC_ROOT) not in sys.path:  # allow running without an editable install
 from cvar_portfolio.config import ConfigError, load_config  # noqa: E402
 from cvar_portfolio.contracts import (  # noqa: E402
     CALENDAR_COLUMNS,
+    COL_FORWARD_VWAP_RETURN,
+    COL_SIGNAL_DATE,
     COL_TRADE_DATE,
     ArtifactManifest,
     DataContractError,
@@ -35,7 +39,12 @@ from cvar_portfolio.contracts import (  # noqa: E402
 )
 from cvar_portfolio.data.audit import audit_source  # noqa: E402
 from cvar_portfolio.data.calendar import build_trading_calendar  # noqa: E402
+from cvar_portfolio.data.labels import (  # noqa: E402
+    LABEL_DROP_REASONS,
+    build_stage1_artifacts,
+)
 from cvar_portfolio.data.panel import build_daily_panel, ensure_artifact_root  # noqa: E402
+from cvar_portfolio.data.universe import EXCLUSION_REASONS  # noqa: E402
 from cvar_portfolio.paths import PathEscapeError, resolve_output  # noqa: E402
 
 DEFAULT_CONFIG = "configs/main.yaml"
@@ -46,7 +55,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--stage",
-        choices=("audit", "calendar", "panel", "all"),
+        choices=("audit", "calendar", "panel", "universe", "labels", "all"),
         default="audit",
         help="which stage to run (default: audit)",
     )
@@ -180,6 +189,70 @@ def _run_panel(source: Path, out_dir: Path, config) -> None:
     )
 
 
+def _run_stage1(out_dir: Path, config, *, write_labels: bool) -> None:
+    panel_path = out_dir / "panel" / "daily_panel.parquet"
+    calendar_path = out_dir / "calendar" / "trading_calendar.parquet"
+    for required in (panel_path, calendar_path):
+        if not required.is_file():
+            raise FileNotFoundError(
+                f"{required} is missing; run --stage panel (and calendar) first"
+            )
+
+    artifacts = build_stage1_artifacts(
+        panel_path, calendar_path, out_dir, config, write_labels=write_labels
+    )
+    universe_manifest = artifacts.manifests["universe"]
+    diagnostics = artifacts.universe_diagnostics
+    sizes = diagnostics["n_eligible"]
+    print(
+        "[universe] dates={dates} eligible mean={mean:.1f} median={median:.1f} "
+        "min={minimum} max={maximum} below_{top}={below} rows={rows:,} path={path}".format(
+            dates=diagnostics.height,
+            mean=sizes.mean() or 0.0,
+            median=sizes.median() or 0.0,
+            minimum=sizes.min() or 0,
+            maximum=sizes.max() or 0,
+            top=config.universe.size,
+            below=diagnostics.filter("below_top_n").height,
+            rows=universe_manifest.row_count or 0,
+            path=universe_manifest.path,
+        )
+    )
+    exclusions = {
+        reason: int(diagnostics[f"n_{reason}"].sum() or 0)
+        for reason in EXCLUSION_REASONS
+        if diagnostics[f"n_{reason}"].sum()
+    }
+    print(f"  exclusions={exclusions}")
+
+    if not write_labels:
+        return
+
+    label_manifest = artifacts.manifests["labels"]
+    labels = artifacts.labels
+    drops = artifacts.label_drops
+    per_date = labels.group_by(COL_SIGNAL_DATE).len()["len"]
+    drop_counts = {
+        reason: int(drops.filter(pl.col("reason") == reason)["count"].sum() or 0)
+        for reason in LABEL_DROP_REASONS
+        if drops.filter(pl.col("reason") == reason).height
+    }
+    big = labels.filter(pl.col(COL_FORWARD_VWAP_RETURN).abs() > 1.0).height
+    print(
+        "[labels] rows={rows:,} dates={dates} group min/median/max={minimum}/{median}/{maximum} "
+        "abs_return_gt_100pct={big} path={path}".format(
+            rows=label_manifest.row_count or 0,
+            dates=per_date.len(),
+            minimum=per_date.min() or 0,
+            median=per_date.median() or 0,
+            maximum=per_date.max() or 0,
+            big=big,
+            path=label_manifest.path,
+        )
+    )
+    print(f"  drops={drop_counts}")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     try:
@@ -194,6 +267,8 @@ def main(argv: list[str] | None = None) -> int:
             _run_calendar(source, out_dir, config)
         if args.stage in ("panel", "all"):
             _run_panel(source, out_dir, config)
+        if args.stage in ("universe", "labels", "all"):
+            _run_stage1(out_dir, config, write_labels=args.stage != "universe")
     except (ConfigError, DataContractError, PathEscapeError, FileNotFoundError) as exc:
         print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
