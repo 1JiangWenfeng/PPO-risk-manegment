@@ -21,22 +21,40 @@ Metrics are recomputed, never bootstrapped
 ------------------------------------------
 Bootstrapping precomputed scalars (the full-sample Sharpe repeated 1,000 times)
 has no spread and would report a zero-width interval. Each replicate therefore
-rebuilds the resampled return path of both strategies and recomputes:
+rebuilds the resampled return path of both strategies and recomputes it with the
+*same functions of a path* that :mod:`cvar_portfolio.evaluation.metrics` applies
+to the realised path, so a bootstrap table and the metric table of the same
+window can be printed side by side without a convention gap:
 
 * ``cvar_95`` -- :func:`cvar_portfolio.risk.empirical_cvar` of the resampled
-  daily returns: the mean loss of the worst 5% tail, reported as a positive
-  loss and floored at ``0.0``, the same convention as
-  :mod:`cvar_portfolio.evaluation.metrics`;
-* ``annualized_return`` -- ``prod(1 + r) ** (252 / n) - 1``;
-* ``sharpe`` -- ``mean(r) / std(r, ddof=1) * sqrt(252)``, reported as ``0.0``
-  when the sample deviation is zero because the ratio is undefined;
+  daily returns, i.e. of *every* observation: the mean loss of the worst 5%
+  tail, reported as a positive loss and floored at ``0.0``, the same convention
+  as ``MetricSet.realized_daily_cvar_95``;
+* ``annualized_return`` -- ``prod(1 + r[1:]) ** (252 / n) - 1``, mirroring
+  ``MetricSet.annualized_return_net``. ``r[0]`` is the *anchor*, not a realised
+  return: like ``nav[0]``, the first mark's return was earned against a mark
+  before the sample, so it forms the base the later returns compound from
+  instead of entering the growth factor. The growth spans the ``n - 1``
+  periods after the anchor while the exponent counts all ``n`` observations --
+  the one-period-long convention ``metrics.py`` documents (it annualises
+  ``nav[-1] / nav[0]`` by ``252 / n_days``) and the report tables use.
+  ``252 / (n - 1)`` would annualise the same path higher and no longer equal the
+  reported figure;
+* ``sharpe`` -- ``mean(r) / std(r, ddof=1) * sqrt(252)`` over every observation,
+  the anchor included, as ``MetricSet.sharpe``; reported as ``0.0`` when the
+  sample deviation is zero because the ratio is undefined;
 * ``max_drawdown`` -- positive magnitude on the NAV path
-  ``[1, cumprod(1 + r)]``; the pre-sample anchor ``1.0`` is part of the path,
-  so a loss on the first resampled day is a drawdown;
-* ``annualized_volatility`` -- ``std(r, ddof=1) * sqrt(252)``.
+  ``[1, cumprod(1 + r[1:])]``: the pre-sample anchor ``1.0`` followed by the
+  marks the post-anchor observations produce, the same path
+  ``metrics._daily_path`` reads. A loss in ``r[1]`` is a drawdown, the anchor
+  itself never is;
+* ``annualized_volatility`` -- ``std(r, ddof=1) * sqrt(252)`` over every
+  observation.
 
 ``observed`` is the same recomputation on the full aligned sample, so a
-replicate that draws the identity permutation reproduces it exactly.
+replicate that draws the identity permutation reproduces it exactly, and on a
+daily frame whose ``nav[0]`` is the pre-run anchor ``observed`` equals
+``compute_metrics`` on that frame to the last bits.
 
 Interval
 --------
@@ -105,8 +123,10 @@ class BootstrapResult:
     indices actually averaged, which shows the effect of a short sample on the
     geometric blocks: it drifts away from ``mean_block`` as ``n`` approaches it.
 
-    ``replicates`` is read-only, so a report cannot mutate a validated result
-    behind its own ``result_hash``.
+    ``replicates`` is handed out as a read-only view over a buffer that is
+    itself read-only, so a report cannot rewrite a validated result behind its
+    own ``result_hash``: writing fails and even ``setflags(write=True)`` fails,
+    because numpy refuses to make a view of a read-only base writable.
     """
 
     metrics: tuple[str, ...]
@@ -248,11 +268,22 @@ def _path_metrics(returns: np.ndarray, metrics: tuple[str, ...]) -> np.ndarray:
 
     ``returns`` is ``(paths, n)``; the result is ``(paths, len(metrics))`` in
     ``metrics`` order. A single row is the full sample, so ``observed`` and the
-    replicates share one definition.
+    replicates share one definition, and each metric mirrors what
+    :func:`cvar_portfolio.evaluation.metrics.compute_metrics` does with a
+    realised path: the first observation is the anchor against a pre-sample
+    mark, so it is left out of the growth factor and of the NAV path while it
+    still counts in the volatility, Sharpe and CVaR samples.
+
+    Raises:
+        ValueError: If ``metrics`` names a metric this function cannot compute.
     """
     n = returns.shape[1]
     compounded = 1.0 + returns
-    growth = compounded.prod(axis=1)
+    # Column 0 is the anchor, not a realised period, so the growth factor starts
+    # at column 1 while the exponent counts the n observations -- the same
+    # one-period-long convention as ``MetricSet.annualized_return_net``.
+    post_anchor = compounded[:, 1:]
+    growth = post_anchor.prod(axis=1)
     annualized = growth ** (ANNUALIZATION_DAYS / n) - 1.0
 
     mean = returns.mean(axis=1)
@@ -262,8 +293,9 @@ def _path_metrics(returns: np.ndarray, metrics: tuple[str, ...]) -> np.ndarray:
     sharpe *= np.sqrt(ANNUALIZATION_DAYS)
     volatility = deviation * np.sqrt(ANNUALIZATION_DAYS)
 
+    # The anchor 1.0 plus the post-anchor marks: the frame's ``nav`` column.
     nav = np.concatenate(
-        (np.ones((returns.shape[0], 1)), np.cumprod(compounded, axis=1)),
+        (np.ones((returns.shape[0], 1)), np.cumprod(post_anchor, axis=1)),
         axis=1,
     )
     peak = np.maximum.accumulate(nav, axis=1)
@@ -279,8 +311,13 @@ def _path_metrics(returns: np.ndarray, metrics: tuple[str, ...]) -> np.ndarray:
             values[:, column] = sharpe
         elif name == "max_drawdown":
             values[:, column] = drawdown
-        else:  # "annualized_volatility" -- validated against the known set
+        elif name == "annualized_volatility":
             values[:, column] = volatility
+        else:
+            raise ValueError(
+                f"cannot recompute the metric {name!r}; supported metric names "
+                f"are {list(BOOTSTRAP_METRICS)}"
+            )
     return values
 
 
@@ -406,7 +443,7 @@ def paired_stationary_bootstrap(
 
     rng = np.random.default_rng(random_seed)
     indices = _stationary_index_matrix(rng, n, block, draws)
-    replicates = _path_metrics(
+    difference = _path_metrics(
         treatment_values[indices], names
     ) - _path_metrics(control_values[indices], names)
     observed = (
@@ -415,10 +452,13 @@ def paired_stationary_bootstrap(
     )[0]
 
     tail = (1.0 - level) / 2.0
-    lower = np.percentile(replicates, 100.0 * tail, axis=0)
-    upper = np.percentile(replicates, 100.0 * (1.0 - tail), axis=0)
+    lower = np.percentile(difference, 100.0 * tail, axis=0)
+    upper = np.percentile(difference, 100.0 * (1.0 - tail), axis=0)
 
-    replicates.setflags(write=False)
+    # Freeze the buffer first, then hand out a view of it: a view of a read-only
+    # base stays read-only, so ``setflags(write=True)`` cannot undo the freeze.
+    difference.setflags(write=False)
+    replicates = difference.view()
     return BootstrapResult(
         metrics=names,
         observed={name: float(observed[i]) for i, name in enumerate(names)},

@@ -7,7 +7,11 @@ matrix to prove one index sequence serves both strategies.
 
 The reference metrics below are written out independently of the module, so a
 replicate is checked against an explicit definition rather than against the
-implementation it is meant to pin.
+implementation it is meant to pin. They follow the conventions of
+:mod:`cvar_portfolio.evaluation.metrics` -- the first observation is the anchor
+against a pre-sample mark, so it is dropped from the growth factor and from the
+NAV path but kept in the volatility, Sharpe and CVaR samples -- because the
+bootstrap block is printed next to the reported metric table.
 """
 
 from __future__ import annotations
@@ -15,19 +19,31 @@ from __future__ import annotations
 import datetime as dt
 
 import numpy as np
+import polars as pl
 import pytest
 
 from cvar_portfolio.evaluation.bootstrap import (
     BOOTSTRAP_METRICS,
     BootstrapResult,
+    _path_metrics,
     _stationary_index_matrix,
     block_length_sensitivity,
     paired_stationary_bootstrap,
 )
+from cvar_portfolio.evaluation.metrics import compute_metrics
 from cvar_portfolio.risk import empirical_cvar
 
 DAY = dt.timedelta(days=1)
 ALL = BOOTSTRAP_METRICS
+
+#: ``MetricSet`` field each bootstrap metric must coincide with.
+_METRICS_FIELD = {
+    "cvar_95": "realized_daily_cvar_95",
+    "annualized_return": "annualized_return_net",
+    "sharpe": "sharpe",
+    "max_drawdown": "max_drawdown",
+    "annualized_volatility": "annualized_volatility",
+}
 
 
 def _dates(n: int) -> tuple[dt.date, ...]:
@@ -40,7 +56,9 @@ def _reference(returns: np.ndarray, name: str) -> float:
     if name == "cvar_95":
         return empirical_cvar(returns, 0.95)
     if name == "annualized_return":
-        return float(np.prod(1.0 + returns) ** (252.0 / n) - 1.0)
+        # nav[0] is the anchor, so the growth factor starts at the second mark
+        # while the exponent counts every observation, as metrics.py does.
+        return float(np.prod(1.0 + returns[1:]) ** (252.0 / n) - 1.0)
     if name == "annualized_volatility":
         return float(np.std(returns, ddof=1) * np.sqrt(252.0))
     if name == "sharpe":
@@ -49,10 +67,35 @@ def _reference(returns: np.ndarray, name: str) -> float:
             return 0.0
         return float(np.mean(returns) / deviation * np.sqrt(252.0))
     if name == "max_drawdown":
-        nav = np.concatenate(([1.0], np.cumprod(1.0 + returns)))
+        nav = np.concatenate(([1.0], np.cumprod(1.0 + returns[1:])))
         peak = np.maximum.accumulate(nav)
         return float(((peak - nav) / peak).max())
     raise AssertionError(f"no reference for {name}")
+
+
+def _reported_frames(returns: np.ndarray) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """The frames ``compute_metrics`` reads for the path ``returns``.
+
+    ``nav[0]`` is the pre-run anchor -- day one's return was earned against a
+    mark before the sample -- and ``nav[k] = nav[k-1] * (1 + returns[k])`` for
+    ``k >= 1``, exactly the path ``metrics.py`` documents. The weekly frame is
+    one week spanning the whole slice, which is all the comparison needs.
+    """
+    days = list(_dates(returns.size))
+    nav = np.concatenate(([1.0], np.cumprod(1.0 + returns[1:])))
+    daily = pl.DataFrame(
+        {"trade_date": days, "nav": nav, "daily_return": returns},
+        schema_overrides={"trade_date": pl.Date},
+    )
+    weekly = pl.DataFrame(
+        {
+            "week_start": [days[0]],
+            "week_end": [days[-1]],
+            "week_return": [float(np.prod(1.0 + returns) - 1.0)],
+        },
+        schema_overrides={"week_start": pl.Date, "week_end": pl.Date},
+    )
+    return daily, weekly
 
 
 def _noisy_pair(n: int) -> tuple[np.ndarray, np.ndarray]:
@@ -110,7 +153,7 @@ def test_a_flat_pair_compounds_exactly_in_every_replicate() -> None:
         dates=_dates(n),
     )
 
-    expected = (1.0 + daily) ** n - 1.0
+    expected = (1.0 + daily) ** (n - 1) - 1.0
     assert result.observed["annualized_return"] == pytest.approx(
         expected, rel=1e-12
     )
@@ -122,6 +165,46 @@ def test_a_flat_pair_compounds_exactly_in_every_replicate() -> None:
     assert np.allclose(result.replicates[:, 1], 0.0, atol=1e-15)
     assert result.observed["max_drawdown"] == 0.0
     assert np.array_equal(result.replicates[:, 2], np.zeros(64))
+
+
+def test_the_observed_block_is_the_reported_metric_of_the_same_path() -> None:
+    """The identity resample must reproduce ``compute_metrics`` exactly.
+
+    ``_path_metrics`` on the unshuffled arrays *is* the replicate that happens
+    to reproduce the original order, so this pins the bootstrap conventions to
+    the reported ones instead of to a second set of formulas.
+    """
+    treatment, control = _noisy_pair(60)
+    days = _dates(60)
+    resampled = _path_metrics(treatment[None, :], ALL)[0]
+    resampled_control = _path_metrics(control[None, :], ALL)[0]
+    treatment_metrics = compute_metrics(*_reported_frames(treatment))
+    control_metrics = compute_metrics(*_reported_frames(control))
+
+    for column, name in enumerate(ALL):
+        field = _METRICS_FIELD[name]
+        assert resampled[column] == pytest.approx(
+            getattr(treatment_metrics, field), abs=1e-12
+        )
+        assert resampled_control[column] == pytest.approx(
+            getattr(control_metrics, field), abs=1e-12
+        )
+
+    result = paired_stationary_bootstrap(
+        treatment,
+        control,
+        mean_block=5,
+        repetitions=20,
+        seed=3,
+        metrics=ALL,
+        dates=days,
+    )
+    for name in ALL:
+        field = _METRICS_FIELD[name]
+        expected = getattr(treatment_metrics, field) - getattr(
+            control_metrics, field
+        )
+        assert result.observed[name] == pytest.approx(expected, abs=1e-12)
 
 
 # --------------------------------------------------------------------------- #
@@ -176,6 +259,39 @@ def test_realized_mean_block_tracks_the_configured_one() -> None:
         assert result.realized_mean_block == pytest.approx(
             mean_block, rel=0.15
         )
+
+
+def test_the_jump_probability_is_one_over_the_mean_block() -> None:
+    """Pin ``p = 1 / mean_block``: a 15% tolerance also admits ``1/21``."""
+    n, mean_block, repetitions = 400, 20, 4000
+    indices = _stationary_index_matrix(
+        np.random.default_rng(2024), n, mean_block, repetitions
+    )
+    continuation = _increment_is_one(indices, n).mean()
+    # A step looks continuous either because the block was not cut (1 - p) or
+    # because a fresh uniform draw happens to land on the successor (p / n);
+    # inverting that relation leaves the jump probability itself.
+    jump = (1.0 - continuation) / (1.0 - 1.0 / n)
+
+    assert jump == pytest.approx(1.0 / mean_block, abs=0.01)
+    # 1 / (mean_block + 1) = 0.0476 sits inside that band, so pin the estimate
+    # well inside the gap the off-by-one block would fall into.
+    assert jump == pytest.approx(1.0 / mean_block, abs=0.002)
+    # Hence an expected block of 20 draws, not 21.
+    assert 1.0 / jump == pytest.approx(float(mean_block), rel=0.02)
+
+
+def test_every_fresh_block_start_is_equally_likely() -> None:
+    n, repetitions = 40, 6000
+    indices = _stationary_index_matrix(
+        np.random.default_rng(77), n, 5, repetitions
+    )
+    counts = np.bincount(indices[:, 0], minlength=n)
+    expected = repetitions / n
+
+    assert counts.sum() == repetitions
+    assert counts.min() >= 0.6 * expected
+    assert counts.max() <= 1.4 * expected
 
 
 # --------------------------------------------------------------------------- #
@@ -234,6 +350,26 @@ def test_the_result_is_frozen_and_its_replicates_are_read_only() -> None:
     assert not result.replicates.flags.writeable
     with pytest.raises(AttributeError):
         result.seed = 2  # type: ignore[misc]
+
+
+def test_the_replicate_buffer_cannot_be_made_writeable_again() -> None:
+    treatment, control = _noisy_pair(40)
+    result = paired_stationary_bootstrap(
+        treatment,
+        control,
+        mean_block=4,
+        repetitions=20,
+        seed=1,
+        metrics=("sharpe",),
+        dates=_dates(40),
+    )
+
+    with pytest.raises(ValueError):
+        result.replicates[0, 0] = 0.0
+    # The buffer is handed out as a view of a read-only array, so even asking
+    # for write access back fails: the matrix cannot drift from its hash.
+    with pytest.raises(ValueError):
+        result.replicates.setflags(write=True)
 
 
 # --------------------------------------------------------------------------- #
@@ -371,6 +507,53 @@ def test_a_nonpositive_repetition_count_is_rejected() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("mean_block", 6.0),
+        ("mean_block", True),
+        ("repetitions", 10.0),
+        ("seed", 1.0),
+        ("seed", "1"),
+    ],
+)
+def test_non_integer_draw_parameters_are_rejected(
+    field: str, value: object
+) -> None:
+    arguments: dict[str, object] = {
+        "mean_block": 2,
+        "repetitions": 10,
+        "seed": 1,
+        "metrics": ("sharpe",),
+    }
+    arguments[field] = value
+    with pytest.raises(TypeError, match="must be an int"):
+        paired_stationary_bootstrap(
+            np.zeros(10),
+            np.zeros(10),
+            **arguments,  # type: ignore[arg-type]
+        )
+
+
+@pytest.mark.parametrize(
+    "bad",
+    ["2024-01-04", 20240104, dt.datetime(2024, 1, 4, 9, 0)],
+)
+def test_a_non_date_entry_in_the_paired_index_is_rejected(bad: object) -> None:
+    days: list[object] = list(_dates(10))
+    days[3] = bad
+    with pytest.raises(ValueError, match="dates must hold dates"):
+        paired_stationary_bootstrap(
+            np.zeros(10),
+            np.zeros(10),
+            mean_block=2,
+            repetitions=5,
+            seed=1,
+            metrics=("sharpe",),
+            dates=days,  # type: ignore[arg-type]
+        )
+
+
 def test_dates_must_be_strictly_increasing() -> None:
     days = list(_dates(10))
     days[4], days[5] = days[5], days[4]
@@ -409,6 +592,14 @@ def test_an_unknown_metric_is_rejected() -> None:
             seed=1,
             metrics=("alpha",),
         )
+
+
+def test_an_unsupported_metric_raises_instead_of_reporting_volatility() -> None:
+    with pytest.raises(ValueError, match="supported metric") as error:
+        _path_metrics(np.zeros((2, 6)), ("sortino",))
+
+    for name in BOOTSTRAP_METRICS:
+        assert name in str(error.value)
 
 
 def test_a_bare_metric_string_is_rejected() -> None:
