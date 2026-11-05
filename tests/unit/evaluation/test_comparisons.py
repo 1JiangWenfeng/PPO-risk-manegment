@@ -116,6 +116,7 @@ def _artifacts(
     trades = pl.DataFrame(
         {
             "exec_date": used,
+            "side": ["buy"] * len(used),
             "filled_notional": [0.1] * len(used),
             "unfilled_notional": [0.0] * len(used),
         },
@@ -316,6 +317,21 @@ def test_metric_table_lists_each_strategy_once_in_long_form() -> None:
     pairs = bundle.metric_table.select(["strategy", "metric"]).unique()
     assert pairs.height == bundle.metric_table.height
     assert "n_days" not in bundle.metric_table["metric"].to_list()
+
+
+def test_metric_table_carries_both_measured_flags() -> None:
+    # The audit fixtures supply target and actual violations, so the solver
+    # layers are measured (1.0); two days cannot fill the 252-day realised
+    # window, so that layer is unmeasured (0.0). Without these rows a report
+    # could not tell a "not measured" zero from a compliant one.
+    bundle = build_core_comparisons(_runs(), calendar=_calendar())
+    table = bundle.metric_table
+
+    for flag in ("audit_layers_measured", "realized_layer_measured"):
+        rows = table.filter(pl.col("metric") == flag)
+        assert rows["strategy"].to_list() == list(CORE_STRATEGIES)
+        expected = 1.0 if flag == "audit_layers_measured" else 0.0
+        assert rows["value"].to_list() == [expected] * len(CORE_STRATEGIES)
 
 
 def test_stress_metrics_stay_none_without_regime_states() -> None:

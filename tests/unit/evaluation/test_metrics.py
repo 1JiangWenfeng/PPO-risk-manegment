@@ -86,6 +86,18 @@ def _one_week(daily: pl.DataFrame) -> pl.DataFrame:
     return build_weekly_returns(daily, _calendar(daily, ["W"] * daily.height))
 
 
+def _trades(rows: list[tuple[dt.date, str, float]]) -> pl.DataFrame:
+    """Trade ledger with one non-negative ``filled_notional`` row per leg."""
+    return pl.DataFrame(
+        {
+            "exec_date": [row[0] for row in rows],
+            "side": [row[1] for row in rows],
+            "filled_notional": [row[2] for row in rows],
+        },
+        schema_overrides={"exec_date": pl.Date},
+    )
+
+
 def test_realized_cvar_is_a_positive_loss_on_a_losing_path() -> None:
     # Sorted: -0.10, -0.02, 0.01, 0.03. quantile(0.05) = -0.088, so the tail
     # is the single -10% day and the reported CVaR is +0.10, not -0.10.
@@ -528,6 +540,7 @@ def test_implementation_metrics_read_the_audit_tables() -> None:
     trades = pl.DataFrame(
         {
             "exec_date": dates,
+            "side": ["buy", "buy", "buy"],
             "filled_notional": [0.10, 0.10, 0.10],
             "unfilled_notional": [0.05, 0.0, 0.0],
         },
@@ -559,33 +572,105 @@ def test_implementation_metrics_read_the_audit_tables() -> None:
     assert metrics.tolerance_violation_rate == pytest.approx(1.0 / 3.0)
     assert metrics.target_actual_deviation == pytest.approx(0.10 / 3.0)
     assert metrics.mean_cash_ratio == pytest.approx(0.5)
-    # One-way: half of the 0.10 traded on each of the three valued days, scaled
-    # by 252 / 3. A two-sided sum would report exactly twice this figure.
+    # A cash-funded buy of 0.10 has sell = 0, so the executed one-way turnover
+    # is max(0.10, 0.0) / nav = 0.10 / nav, scaled by 252 / 3. Half the summed
+    # notional would halve it.
     navs = [1.01, 1.01, 1.01 * 0.98]
-    expected_turnover = 0.5 * sum(0.10 / nav for nav in navs) * 252.0 / 3.0
+    expected_turnover = sum(0.10 / nav for nav in navs) * 252.0 / 3.0
     assert metrics.turnover_annualized == pytest.approx(expected_turnover)
 
 
 def test_turnover_of_a_full_rotation_is_one_not_two() -> None:
     # 100% in A to 100% in B on a flat NAV of 1.0: one sell leg and one buy leg
     # of 1.0 each. The design's one-way definition (0.5 * sum |w_new - w_pre|
-    # over stocks *and* cash) gives 1.0; summing both legs reported 2.0.
+    # over stocks *and* cash) gives 0.5 * (1.0 + 1.0 + |1.0 - 1.0|) = 1.0;
+    # summing both legs reported 2.0.
     daily = _path([0.0] * 252)
     day = daily["trade_date"][0]
-    trades = pl.DataFrame(
-        {
-            "exec_date": [day, day],
-            "side": ["sell", "buy"],
-            "filled_notional": [1.0, 1.0],
-        },
-        schema_overrides={"exec_date": pl.Date},
+    trades = _trades([(day, "sell", 1.0), (day, "buy", 1.0)])
+
+    metrics = compute_metrics(daily, _one_week(daily), trades=trades)
+
+    assert metrics.turnover_annualized == pytest.approx(1.0)
+    assert metrics.turnover_annualized != pytest.approx(2.0)
+
+
+def test_turnover_of_a_stock_sleeve_rotation_keeps_cash_unchanged() -> None:
+    # 50% A + 50% cash -> 50% B + 50% cash: stocks move by |dw| = 0.5 + 0.5,
+    # cash does not move, so 0.5 * sum |dw| = 0.5 * 1.0 = 0.5. Both legs are
+    # equal, hence max(buy, sell) = 0.5 too. n_days = 252 leaves the
+    # annualisation at 1x.
+    daily = _path([0.0] * 252)
+    day = daily["trade_date"][0]
+    trades = _trades([(day, "sell", 0.5), (day, "buy", 0.5)])
+
+    metrics = compute_metrics(daily, _one_week(daily), trades=trades)
+
+    assert metrics.turnover_annualized == pytest.approx(0.5)
+
+
+def test_turnover_from_all_cash_to_fully_invested_is_one() -> None:
+    # 100% cash -> 100% stock: buy = 1.0, sell = 0.0, the cash leg is -1.0, so
+    # 0.5 * (1.0 + 0.0 + 1.0) = max(1.0, 0.0) = 1.0. The previous formula,
+    # 0.5 * (buy + sell) = 0.5, is exactly the bug this pins.
+    daily = _path([0.0] * 252)
+    day = daily["trade_date"][0]
+    trades = _trades([(day, "buy", 1.0)])
+
+    metrics = compute_metrics(daily, _one_week(daily), trades=trades)
+
+    assert metrics.turnover_annualized == pytest.approx(1.0)
+    previous_formula = 0.5 * (1.0 + 0.0) / 1.0 * 252.0 / 252.0
+    assert previous_formula == pytest.approx(0.5)
+    assert metrics.turnover_annualized != pytest.approx(previous_formula)
+
+
+def test_turnover_from_all_cash_to_ninety_percent_respects_the_cash_floor() -> None:
+    # 100% cash -> 90% stock with a 10% cash floor: buy = 0.9, sell = 0.0, so
+    # the one-way turnover is max(0.9, 0.0) = 0.9.
+    daily = _path([0.0] * 252)
+    day = daily["trade_date"][0]
+    trades = _trades([(day, "buy", 0.9)])
+
+    metrics = compute_metrics(daily, _one_week(daily), trades=trades)
+
+    assert metrics.turnover_annualized == pytest.approx(0.9)
+
+
+def test_turnover_annualisation_and_nav_denominator_are_hand_pinned() -> None:
+    # Four valued days with navs 1.0, 1.0, 1.10, 1.045. Day 0 builds 90% stock
+    # from cash: 0.9 / 1.0 = 0.90. Day 2 sells 0.55 and buys 0.15: the legs are
+    # unequal, so max(0.15, 0.55) / 1.10 = 0.50, not 0.5 * 0.70 / 1.10 = 0.35.
+    # Window total 1.40 annualises by 252 / 4 = 63 to 88.2.
+    daily = _path([0.0, 0.0, 0.10, -0.05])
+    days = daily["trade_date"].to_list()
+    assert daily["nav"].to_list() == pytest.approx([1.0, 1.0, 1.10, 1.045])
+    trades = _trades(
+        [
+            (days[0], "buy", 0.9),
+            (days[2], "sell", 0.55),
+            (days[2], "buy", 0.15),
+        ]
     )
 
     metrics = compute_metrics(daily, _one_week(daily), trades=trades)
 
-    # 0.5 * (1.0 + 1.0) / 1.0 = 1.0 one-way; 252 / 252 leaves it unchanged.
-    assert metrics.turnover_annualized == pytest.approx(1.0)
-    assert metrics.turnover_annualized != pytest.approx(2.0)
+    assert metrics.turnover_annualized == pytest.approx((0.9 + 0.5) * 252.0 / 4.0)
+    assert metrics.turnover_annualized == pytest.approx(88.2)
+
+
+def test_turnover_requires_the_trade_side() -> None:
+    daily = _path([0.0, 0.0])
+    trades = pl.DataFrame(
+        {
+            "exec_date": daily["trade_date"],
+            "filled_notional": [0.1, 0.1],
+        },
+        schema_overrides={"exec_date": pl.Date},
+    )
+
+    with pytest.raises(ValueError, match="side"):
+        compute_metrics(daily, _one_week(daily), trades=trades)
 
 
 def test_metric_set_is_frozen_and_requires_every_field() -> None:

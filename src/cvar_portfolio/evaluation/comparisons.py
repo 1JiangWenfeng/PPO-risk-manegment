@@ -235,12 +235,20 @@ def _differences(treatment: MetricSet, control: MetricSet) -> dict[str, float]:
 
 
 def _metric_rows(strategy: str, metrics: MetricSet) -> list[tuple[str, str, float]]:
-    """Long-form ``(strategy, metric, value)`` rows of one metric set."""
+    """Long-form ``(strategy, metric, value)`` rows of one metric set.
+
+    Float fields are reported as they are; the two ``*_measured`` flags are
+    reported as ``1.0``/``0.0`` because the table's only value column is
+    ``Float64``. Dropping them would make a ``0.0`` violation count in a report
+    ambiguous between "not measured" and "compliant".
+    """
     rows: list[tuple[str, str, float]] = []
     for field in dataclasses.fields(MetricSet):
         value = getattr(metrics, field.name)
         if isinstance(value, float):
             rows.append((strategy, field.name, value))
+        elif isinstance(value, bool):
+            rows.append((strategy, field.name, 1.0 if value else 0.0))
     return rows
 
 
@@ -263,7 +271,10 @@ def build_core_comparisons(
     Returns:
         A :class:`ComparisonBundle` with the three comparisons in design order,
         a long-form ``strategy, metric, value`` table and a per-comparison
-        alignment table. The alignment table reports the common and dropped
+        alignment table. The long-form table carries every float metric plus the
+        ``audit_layers_measured`` and ``realized_layer_measured`` flags as
+        ``1.0``/``0.0``, so a report can tell a "not measured" zero from a
+        compliant one. The alignment table reports the common and dropped
         daily dates plus ``n_target_audit_rows`` (rows dated by signal) and
         ``n_actual_audit_rows`` (rows dated by execution), so the two solver
         layers can be checked against the slice they claim to cover. A strategy

@@ -35,15 +35,24 @@ and is ``0.0`` when the path never draws down.
 
 Turnover
 --------
-One-way, as defined in design §12.2: ``0.5 * sum |w_new - w_pre|`` where the
-weight vector holds every stock *and* the cash position, so a full A -> B
-rotation is ``1.0`` and never ``2.0``. Per execution this is
-``0.5 * (buy_notional + sell_notional) / nav``; the ledger records each side as
-a separate non-negative ``filled_notional`` leg, so half of the summed absolute
-notional is the one-way traded amount. The measure is traded notional against
-NAV, so a build funded purely from cash counts only its stock leg; the
-self-funded rotation the design names is exact. The window total is annualised
-by ``252 / n_days``.
+One-way *executed* turnover, as defined in design §12.2:
+``0.5 * sum |w_new - w_pre|`` where the weight vector holds every stock *and*
+the cash position. Per execution day, with ``buy`` and ``sell`` the filled
+notional of each leg over NAV (both non-negative), the identity is::
+
+    sum_stocks |dw| = buy + sell               # every traded dollar moves one stock
+    |dw_cash|       = |buy - sell|             # cash pays for the net purchase
+    turnover        = 0.5 * (buy + sell + |buy - sell|)
+                    = max(buy, sell)
+
+A 100%-cash -> 100%-stock build therefore reports ``1.0`` (``buy = 1``,
+``sell = 0``), and a rotation whose legs are equal reports its traded amount
+because the cash leg is unchanged. ``0.5 * (buy + sell)`` -- summing the legs
+without the cash leg -- understates a cash-funded build, reporting ``0.5`` for
+that same build. Only ``filled_notional`` enters, so this is *executed*
+turnover: it is smaller than the target turnover implied by the solved weights
+when orders are blocked or scaled. The window total is annualised by
+``252 / n_days``.
 
 Drawdown
 --------
@@ -99,6 +108,7 @@ from ..contracts import (
     COL_EXEC_DATE,
     COL_FILLED_NOTIONAL,
     COL_NAV,
+    COL_SIDE,
     COL_SIGNAL_DATE,
     COL_SOLVER_STATUS,
     COL_TARGET_WEIGHT,
@@ -419,33 +429,54 @@ def _turnover_annualized(
     nav: np.ndarray,
     n_days: int,
 ) -> float:
-    """One-way turnover over the window, annualised by ``252 / n_days``.
+    """Executed one-way turnover over the window, annualised by ``252 / n_days``.
 
-    Design §12.2 defines turnover as ``0.5 * sum |w_new - w_pre|`` over stocks
-    and cash, so a full A -> B rotation is ``1.0``. The ledger stores each side
-    as its own non-negative ``filled_notional`` row, so the one-way amount per
-    execution is ``0.5 * (buy_notional + sell_notional) / nav_at_execution``;
-    summing both legs without the ``0.5`` would report a rotation as ``2.0``.
-    The formula measures traded notional against NAV, so a build funded purely
-    from cash counts only its stock leg; a self-funded rotation, the case the
-    design names, is exact.
+    Design §12.2 measures turnover as ``0.5 * sum |w_new - w_pre|`` over stocks
+    *and* cash. Per execution day, with ``buy`` and ``sell`` the filled notional
+    of each non-negative ledger leg over NAV::
+
+        sum_stocks |dw| = buy + sell
+        |dw_cash|       = |buy - sell|          # cash pays for net purchases
+        turnover        = 0.5 * (buy + sell + |buy - sell|)
+                        = max(buy, sell)
+
+    The cash weight is therefore explicit, not dropped: a 100%-cash ->
+    100%-stock build is ``max(1, 0) = 1.0``, while half the summed notional
+    would wrongly report ``0.5``. Summing both legs without the ``0.5`` would
+    report a self-funded A -> B rotation as ``2.0``.
+
+    Only ``filled_notional`` enters, so the result is *executed* turnover: it is
+    smaller than the target turnover of the solved weights whenever an order is
+    blocked or scaled.
     """
     if trades is None or trades.height == 0:
         return 0.0
-    _require_columns(trades, (COL_EXEC_DATE, COL_FILLED_NOTIONAL), "trades")
+    _require_columns(
+        trades, (COL_EXEC_DATE, COL_SIDE, COL_FILLED_NOTIONAL), "trades"
+    )
     nav_of = dict(zip(dates, nav, strict=True))
-    totals: dict[dt.date, float] = {}
-    for row in trades.select(COL_EXEC_DATE, COL_FILLED_NOTIONAL).iter_rows(
-        named=True
-    ):
+    buys: dict[dt.date, float] = {}
+    sells: dict[dt.date, float] = {}
+    for row in trades.select(
+        COL_EXEC_DATE, COL_SIDE, COL_FILLED_NOTIONAL
+    ).iter_rows(named=True):
         day = row[COL_EXEC_DATE]
         value = row[COL_FILLED_NOTIONAL]
         if day is None or value is None or not np.isfinite(float(value)):
             continue
-        totals[day] = totals.get(day, 0.0) + abs(float(value))
+        side = row[COL_SIDE]
+        if side == "buy":
+            legs = buys
+        elif side == "sell":
+            legs = sells
+        else:
+            raise ValueError(
+                f"trade {COL_SIDE} must be 'buy' or 'sell', got {side!r}"
+            )
+        legs[day] = legs.get(day, 0.0) + abs(float(value))
     traded = sum(
-        0.5 * amount / nav_of[day]
-        for day, amount in totals.items()
+        max(buys.get(day, 0.0), sells.get(day, 0.0)) / nav_of[day]
+        for day in set(buys) | set(sells)
         if day in nav_of
     )
     return float(traded * ANNUALIZATION_DAYS / n_days)
