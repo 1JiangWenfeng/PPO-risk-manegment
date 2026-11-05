@@ -106,6 +106,7 @@ from ..portfolio import (
     OptimizationResult,
     solve_with_relaxation,
 )
+from ..regime.walkforward import RULE_PROBABILITY_COLUMNS
 from ..risk import (
     BudgetGrid,
     ScenarioMatrix,
@@ -157,6 +158,8 @@ _COL_MODEL_ID = "model_id"
 
 #: Preferred regime source; a table carrying only one source is accepted as is.
 _HMM_SOURCE: Final = "hmm"
+#: Regime arms the engine can read: the HMM probabilities or the rule baseline.
+_REGIME_SOURCES: Final[tuple[str, ...]] = ("hmm", "rule")
 
 _SCORE_MODES: Final[tuple[str, ...]] = ("scores", "equal_weight")
 _METHODS: Final[tuple[str, ...]] = ("hard", "soft")
@@ -260,8 +263,8 @@ class StrategySpec:
             weight; ``"equal_weight"`` assigns ``1.0`` to every new candidate.
         method: ``"hard"`` or ``"soft"`` CVaR arm.
         rho: Soft-arm penalty per unit of budget excess; ignored when hard.
-        dynamic_budget: ``True`` takes the HMM probabilities of the regime
-            table; ``False`` uses a one-hot on ``static_state``.
+        dynamic_budget: ``True`` takes the probabilities of the regime table;
+            ``False`` uses a one-hot on ``static_state``.
         static_state: State name of the static arm; required when
             ``dynamic_budget`` is ``False``.
         multipliers: State budget multipliers in ``(low, normal, stress)``
@@ -274,6 +277,11 @@ class StrategySpec:
             signal date of each calendar month and freezes it for the rest of
             that month (design §11.3, ``folds.monthly_retrain``); ``"weekly"``
             re-fits it at every signal date.
+        regime_source: ``"hmm"`` reads ``p_low``/``p_normal``/``p_stress``,
+            ``"rule"`` reads the parallel volatility-drawdown rule arm
+            ``rule_p_low``/``rule_p_normal``/``rule_p_stress`` of the same
+            regime row (design §14.2). Ignored when ``dynamic_budget`` is
+            ``False``.
     """
 
     name: str
@@ -289,6 +297,7 @@ class StrategySpec:
     cost_rate: float
     turnover_cap: float
     scale_refit: str = "monthly"
+    regime_source: str = _HMM_SOURCE
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name:
@@ -307,6 +316,16 @@ class StrategySpec:
             raise ValueError(
                 f"scale_refit must be one of {_SCALE_REFITS}, got "
                 f"{self.scale_refit!r}"
+            )
+        if not isinstance(self.regime_source, str):
+            raise TypeError(
+                "regime_source must be a string, got "
+                f"{type(self.regime_source).__name__}"
+            )
+        if self.regime_source not in _REGIME_SOURCES:
+            raise ValueError(
+                f"regime_source must be one of {_REGIME_SOURCES}, got "
+                f"{self.regime_source!r}"
             )
         if isinstance(self.candidates, bool) or not isinstance(self.candidates, int):
             raise TypeError(
@@ -837,7 +856,18 @@ class SignalPlan:
 def _probabilities(
     view: AsOfView, strategy: StrategySpec, config: ExperimentConfig
 ) -> np.ndarray:
-    """State probabilities at ``view.as_of``: HMM rows or a static one-hot."""
+    """State probabilities at ``view.as_of``: the HMM, the rule arm or a one-hot.
+
+    With ``dynamic_budget`` the vector comes from the regime table of the
+    signal date. ``strategy.regime_source`` selects the arm: ``"hmm"`` reads
+    :data:`_STATE_PROBABILITY_COLUMNS` (preferring the ``model_source="hmm"``
+    rows when the table carries several sources) and ``"rule"`` reads
+    :data:`~cvar_portfolio.regime.walkforward.RULE_PROBABILITY_COLUMNS`, which
+    are a parallel arm of the same row, so no source filter applies.
+
+    The vector is always finite, non-negative and normalised to one, and the
+    table must hold exactly one row for the signal date.
+    """
     names = config.states.names
     if not strategy.dynamic_budget:
         index = config.states.state_index(str(strategy.static_state))
@@ -845,12 +875,24 @@ def _probabilities(
         vector[index] = 1.0
         return vector
 
+    columns = (
+        RULE_PROBABILITY_COLUMNS
+        if strategy.regime_source == "rule"
+        else _STATE_PROBABILITY_COLUMNS
+    )
     frame = view.regime().filter(pl.col(COL_SIGNAL_DATE) == view.as_of)
     if frame.height == 0:
         raise ValueError(
             f"no regime probabilities for signal date {view.as_of.isoformat()}"
         )
-    if _COL_MODEL_SOURCE in frame.columns:
+    missing = [column for column in columns if column not in frame.columns]
+    if missing:
+        raise ValueError(
+            f"regime table lacks the {strategy.regime_source} probability "
+            f"column(s) required by regime_source={strategy.regime_source!r}: "
+            + ", ".join(missing)
+        )
+    if strategy.regime_source == _HMM_SOURCE and _COL_MODEL_SOURCE in frame.columns:
         preferred = frame.filter(pl.col(_COL_MODEL_SOURCE) == _HMM_SOURCE)
         if preferred.height:
             frame = preferred
@@ -860,9 +902,7 @@ def _probabilities(
             "one source per signal date is required"
         )
     row = frame.row(0, named=True)
-    vector = np.array(
-        [float(row[column]) for column in _STATE_PROBABILITY_COLUMNS], dtype=float
-    )
+    vector = np.array([float(row[column]) for column in columns], dtype=float)
     if not np.isfinite(vector).all() or (vector < 0.0).any():
         raise ValueError(
             f"regime probabilities at {view.as_of} must be finite and "

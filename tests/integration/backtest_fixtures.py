@@ -219,7 +219,12 @@ def scores() -> pl.DataFrame:
 
 
 def regime() -> pl.DataFrame:
-    """Certain ``normal`` state on every signal date."""
+    """Certain ``normal`` HMM state on every signal date.
+
+    The rule baseline columns are the opposite one-hot (``low``), so
+    ``regime_source="rule"`` and the default HMM arm produce measurably
+    different budgets.
+    """
     rows = [
         {
             "signal_date": signal,
@@ -228,6 +233,9 @@ def regime() -> pl.DataFrame:
             "p_low": 0.0,
             "p_normal": 1.0,
             "p_stress": 0.0,
+            "rule_p_low": 1.0,
+            "rule_p_normal": 0.0,
+            "rule_p_stress": 0.0,
         }
         for signal in SIGNAL_DATES
     ]
@@ -240,6 +248,9 @@ def regime() -> pl.DataFrame:
             "p_low": pl.Float64,
             "p_normal": pl.Float64,
             "p_stress": pl.Float64,
+            "rule_p_low": pl.Float64,
+            "rule_p_normal": pl.Float64,
+            "rule_p_stress": pl.Float64,
         },
     )
 

@@ -794,6 +794,88 @@ def test_static_normal_budget_equals_scale_times_normal_multiplier(
 
 
 # --------------------------------------------------------------------------- #
+# Regime source (design §14.2): the rule baseline arm of the regime table
+# --------------------------------------------------------------------------- #
+def _first_solve_probabilities(
+    inputs: BacktestInputs, config: ExperimentConfig, strategy
+) -> tuple[float, ...]:
+    """Probabilities the engine records for the first in-window solve.
+
+    The book is all cash before the first execution, so replaying
+    ``plan_signal`` on an empty ledger at the first window signal reproduces
+    the engine's first decision exactly.
+    """
+    signal = fx.WINDOW_SIGNALS[0]
+    plan = plan_signal(
+        AsOfView.from_inputs(inputs, signal),
+        PortfolioLedger(trade_date=signal, cash=1.0, positions=()),
+        strategy,
+        config,
+        BudgetGrid.from_config(config, strategy.multipliers),
+        ReferenceSeries(
+            returns=inputs.reference_returns, dates=inputs.reference_dates
+        ),
+        scale_anchor=signal,
+    )
+    return tuple(float(value) for value in plan.probabilities)
+
+
+def test_rule_regime_source_replaces_the_hmm_probabilities(
+    config: ExperimentConfig, inputs: BacktestInputs
+) -> None:
+    hmm_strategy = fx.strategy()
+    rule_strategy = fx.strategy(regime_source="rule")
+    hmm = run_backtest(inputs, hmm_strategy, config)
+    rule = run_backtest(inputs, rule_strategy, config)
+
+    # The rule arm is the opposite one-hot of the HMM arm in the fixture, so the
+    # first solve of each run must report exactly that pair of vectors.
+    assert _first_solve_probabilities(inputs, config, hmm_strategy) == (
+        0.0,
+        1.0,
+        0.0,
+    )
+    assert _first_solve_probabilities(inputs, config, rule_strategy) == (
+        1.0,
+        0.0,
+        0.0,
+    )
+
+    # Different state probabilities produce a different budget and state-weighted
+    # cash floor / stock cap, hence at least one different target weight.
+    joined = hmm.targets.select(
+        "signal_date", "ts_code", "target_weight"
+    ).join(
+        rule.targets.select("signal_date", "ts_code", "target_weight"),
+        on=["signal_date", "ts_code"],
+        suffix="_rule",
+    )
+    assert joined.height == hmm.targets.height == rule.targets.height
+    differing = joined.filter(
+        (pl.col("target_weight") - pl.col("target_weight_rule")).abs() > 1e-9
+    )
+    assert differing.height > 0
+
+
+def test_rule_regime_source_requires_the_rule_columns(
+    config: ExperimentConfig,
+) -> None:
+    without_rule = fx.regime().drop(
+        "rule_p_low", "rule_p_normal", "rule_p_stress"
+    )
+    inputs = replace(fx.inputs(), regime=without_rule)
+    with pytest.raises(ValueError, match="rule_p_stress"):
+        run_backtest(inputs, fx.strategy(regime_source="rule"), config)
+
+
+def test_unknown_regime_source_is_rejected() -> None:
+    with pytest.raises(ValueError, match="regime_source"):
+        fx.strategy(regime_source="rolling")
+    with pytest.raises(TypeError, match="regime_source"):
+        fx.strategy(regime_source=1)
+
+
+# --------------------------------------------------------------------------- #
 # Reference basket valuation
 # --------------------------------------------------------------------------- #
 def test_reference_basket_writes_off_a_stale_price_after_five_days() -> None:
