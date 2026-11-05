@@ -91,7 +91,9 @@ states:
 optimizer:
   objective: "score_percentile - gamma * ||w||^2"
   gamma_candidates: [0.0, 0.5, 1.0, 2.0, 5.0]
-  solver_order: [CLARABEL, OSQP]
+  # 设计 §19 允许在环境不兼容时替换等价库：本机无法访问任何包索引，
+  # CLARABEL/OSQP 不可安装，改用 scipy 的 SLSQP（主）与 trust-constr（回退）。
+  solver_order: [slsqp, trust-constr]
   weights_sum_tolerance: 1.0e-8
   cvar_tolerance: 1.0e-8
   min_active_weight: 1.0e-10
