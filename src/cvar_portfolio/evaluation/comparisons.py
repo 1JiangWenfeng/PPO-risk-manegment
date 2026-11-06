@@ -56,7 +56,7 @@ CORE_STRATEGIES: Final[tuple[str, ...]] = (
 
 #: Primary (risk) metrics of every comparison, one entry per MetricSet field.
 PRIMARY_RISK_METRICS: Final[tuple[str, ...]] = (
-    "realized_daily_cvar_95",
+    "realized_daily_cvar",
     "max_drawdown",
     "max_drawdown_duration",
     "worst_daily_return",

@@ -353,6 +353,81 @@ def test_reuse_requires_the_persisted_stage_key(
     assert verify_manifest(spec.run_id, root=root).ok
 
 
+def test_reuse_and_verification_agree_on_the_stage_fingerprint(
+    spec: RunSpec, root: Path
+) -> None:
+    """A stage fingerprint that no longer matches its payload is not reused.
+
+    ``stage.json`` records the stage-local config fingerprint, but nothing read
+    it: a tampered fingerprint still verified ok. Both sides now compare it
+    with the config projection of the sibling ``key.json``, so resume and
+    verification cannot start disagreeing.
+    """
+    first = run_pipeline(spec, registry=fake_registry([]), root=root)
+    regime = next(record for record in first.stages if record.name == "regime")
+    stage_path = root / "_stages" / "regime" / regime.key / "stage.json"
+    payload = json.loads(stage_path.read_text(encoding="utf-8"))
+    assert payload["config_hash"] == regime.config_hash
+    payload["config_hash"] = "0" * 16
+    stage_path.write_text(
+        json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2),
+        encoding="utf-8",
+    )
+
+    report = verify_manifest(spec.run_id, root=root)
+    assert not report.ok
+    assert any(
+        "stage fingerprint mismatch" in failure and "regime" in failure
+        for failure in report.failures
+    )
+
+    calls: list[str] = []
+    second = run_pipeline(spec, registry=fake_registry(calls), root=root)
+    # The fingerprint is part of the reuse check, so regime reruns and the
+    # dirty rule reruns every dependent stage.
+    assert calls == ["regime", "alpha", "backtest", "evaluate"]
+    assert _statuses(second) == {
+        "data": "reused",
+        "features": "reused",
+        "regime": "ran",
+        "alpha": "ran",
+        "backtest": "ran",
+        "evaluate": "ran",
+    }
+    # The rerun rewrote the record, so resume and verification agree again.
+    assert verify_manifest(spec.run_id, root=root).ok
+
+
+def test_verify_manifest_detects_a_tampered_manifest_fingerprint(
+    spec: RunSpec, root: Path
+) -> None:
+    """The manifest carries the same stage fingerprint and is verified too.
+
+    ``stage.json`` is only one of the two places the fingerprint is written:
+    the run manifest repeats it for every stage, so a mismatch there must be
+    reported as well rather than trusted.
+    """
+    run_pipeline(spec, registry=fake_registry([]), root=root)
+    manifest_path = root / spec.run_id / "manifest.json"
+    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    record = next(
+        entry for entry in payload["stages"] if entry["name"] == "regime"
+    )
+    assert record["config_hash"] != "0" * 16
+    record["config_hash"] = "0" * 16
+    manifest_path.write_text(
+        json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2),
+        encoding="utf-8",
+    )
+
+    report = verify_manifest(spec.run_id, root=root)
+    assert not report.ok
+    assert any(
+        "stage fingerprint mismatch" in failure and "regime" in failure
+        for failure in report.failures
+    )
+
+
 def test_two_identical_runs_produce_byte_identical_manifests(
     spec: RunSpec, root: Path
 ) -> None:
@@ -1177,3 +1252,38 @@ def test_evaluate_adapter_runs_end_to_end(
     assert weekly.height > 0
     assert "week_return" in weekly.columns
     assert set(outputs) == set(stage_definition("evaluate").outputs)
+
+
+def test_evaluate_rejects_a_regime_artifact_without_the_state_column(
+    tmp_path: Path,
+    backtest_run: tuple[StageContext, dict[str, Path]],
+) -> None:
+    """A regime artifact missing ``state`` fails as a stage error, not polars'.
+
+    The shared fixture frame is the real stage-2 shape -- probabilities only, no
+    state column -- so it is the artifact defect under test rather than a
+    weakened fixture: the missing column must surface as a
+    :class:`PipelineError` naming the artifact.
+    """
+    backtest_context, backtest_outputs = backtest_run
+    regime_path = backtest_context.upstream["regime"][
+        "regime_probabilities.parquet"
+    ]
+    assert "state" not in pl.read_parquet(regime_path).columns
+    upstream = {
+        "backtest": backtest_outputs,
+        "data": {
+            "calendar.parquet": backtest_context.upstream["data"]["calendar.parquet"]
+        },
+        "regime": {"regime_probabilities.parquet": regime_path},
+    }
+    context = _context(
+        tmp_path / "evaluate-without-state", backtest_context.config, upstream
+    )
+
+    with pytest.raises(
+        PipelineError, match=r"regime_probabilities\.parquet"
+    ) as failure:
+        stages_module.run_evaluate_stage(context)
+
+    assert "lacks the state column" in str(failure.value)

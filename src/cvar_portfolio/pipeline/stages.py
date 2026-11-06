@@ -576,6 +576,11 @@ def _regime_states(daily: pl.DataFrame, regime: pl.DataFrame) -> pl.DataFrame:
     it, which keeps the stress metrics point-in-time. Days before the first
     signal date get a null state and therefore belong to no stress window.
     """
+    if "state" not in regime.columns:
+        raise PipelineError(
+            "regime/regime_probabilities.parquet lacks the state column "
+            "required by the stress metrics"
+        )
     observed = (
         regime.select(
             pl.col("signal_date").alias(COL_TRADE_DATE), pl.col("state")

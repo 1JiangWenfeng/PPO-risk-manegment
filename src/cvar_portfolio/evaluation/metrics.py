@@ -7,7 +7,7 @@ Two conventions run through this module and are never mixed:
 * **returns are return-signed** -- ``daily_return``, ``worst_daily_return`` and
   ``worst_weekly_return`` are negative on a losing day or week;
 * **risk magnitudes are loss-signed** -- every CVaR figure (including
-  ``realized_daily_cvar_95``), ``max_drawdown`` and every budget-violation
+  ``realized_daily_cvar``), ``max_drawdown`` and every budget-violation
   magnitude is a positive loss.
 
 ``empirical_cvar`` already reports tail loss as a positive number, and a
@@ -183,9 +183,20 @@ class MetricSet:
     exists. A ``0.0`` in a layer whose flag is ``False`` means "not measured",
     never "compliant". ``stress_*`` is ``None`` when no regime-state table was
     supplied.
+
+    ``realized_daily_cvar`` is named for the metric, not for one protocol
+    point: the robustness arms run it at another confidence level and over
+    another window, so the level and the window it was actually computed with
+    travel with the value as ``cvar_alpha`` and ``cvar_window``. They are
+    metadata, not comparison metrics: they are absent from
+    ``PRIMARY_RISK_METRICS`` and ``SECONDARY_RETURN_METRICS`` because no
+    strategy difference between two confidence levels or two windows is being
+    compared.
     """
 
-    realized_daily_cvar_95: float
+    realized_daily_cvar: float
+    cvar_alpha: float
+    cvar_window: int
     max_drawdown: float
     max_drawdown_duration: int
     worst_daily_return: float
@@ -790,7 +801,9 @@ def compute_metrics(
     solve_failure, fallback, tolerance = _solve_rates(solves)
 
     return MetricSet(
-        realized_daily_cvar_95=empirical_cvar(returns, alpha),
+        realized_daily_cvar=empirical_cvar(returns, alpha),
+        cvar_alpha=alpha,
+        cvar_window=cvar_window,
         max_drawdown=drawdown,
         max_drawdown_duration=duration,
         worst_daily_return=float(returns.min()),

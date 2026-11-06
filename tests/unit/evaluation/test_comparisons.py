@@ -283,8 +283,8 @@ def test_metrics_are_recomputed_on_the_intersection_not_the_full_sample() -> Non
     bundle = build_core_comparisons(runs, calendar=_calendar())
     aligned = bundle.comparisons[0].treatment_metrics
 
-    assert full.realized_daily_cvar_95 == pytest.approx(0.50)
-    assert aligned.realized_daily_cvar_95 == pytest.approx(0.02)
+    assert full.realized_daily_cvar == pytest.approx(0.50)
+    assert aligned.realized_daily_cvar == pytest.approx(0.02)
     assert aligned.n_days == 2
     assert aligned.start == DATES[0]
     assert aligned.end == DATES[1]
@@ -301,9 +301,9 @@ def test_differences_are_treatment_minus_control() -> None:
     bundle = build_core_comparisons(runs, calendar=_calendar())
     regime, alpha, hard_soft = bundle.comparisons
 
-    assert regime.differences["realized_daily_cvar_95"] == pytest.approx(-0.04)
-    assert alpha.differences["realized_daily_cvar_95"] == pytest.approx(-0.01)
-    assert hard_soft.differences["realized_daily_cvar_95"] == pytest.approx(-0.02)
+    assert regime.differences["realized_daily_cvar"] == pytest.approx(-0.04)
+    assert alpha.differences["realized_daily_cvar"] == pytest.approx(-0.01)
+    assert hard_soft.differences["realized_daily_cvar"] == pytest.approx(-0.02)
     assert regime.differences["max_drawdown"] == pytest.approx(
         regime.treatment_metrics.max_drawdown - regime.control_metrics.max_drawdown
     )

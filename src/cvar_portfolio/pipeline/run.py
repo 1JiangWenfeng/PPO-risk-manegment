@@ -630,6 +630,21 @@ def _payload_digest(payload: Mapping[str, Any]) -> str:
     return hashlib.sha256(canonical_json(payload).encode("utf-8")).hexdigest()[:16]
 
 
+def _payload_config_digest(payload: Mapping[str, Any]) -> str:
+    """Fingerprint of the config projection a stage key payload carries.
+
+    :attr:`StageRecord.config_hash` is exactly this value for the stage that
+    wrote the payload, so resume and :func:`verify_manifest` compare the same
+    two numbers by construction. A payload without a config object can vouch
+    for no fingerprint at all, so it digests to the empty string and matches no
+    record.
+    """
+    config = payload.get("config")
+    if not isinstance(config, Mapping):
+        return ""
+    return _payload_digest(config)
+
+
 def _stage_config_hash(stage: StageDefinition, config: ExperimentConfig) -> str:
     """Stage-local config fingerprint shared by every run with this stage key."""
     return _payload_digest(_stage_config(stage, config))
@@ -933,7 +948,10 @@ def _reusable_record(
     would report the run as broken while resume called the stage ``reused``.
     Reading both from the same directory keeps the two in agreement -- a
     missing, unparsable or mismatching payload reruns the stage, which rewrites
-    it.
+    it. For the same reason ``stage.json``'s stage fingerprint must equal the
+    config projection of that payload: a fingerprint describing another
+    projection would be reported as a mismatch by verification while resume
+    reused the stage.
     """
     record_path = stage_dir / "stage.json"
     if not record_path.is_file():
@@ -956,6 +974,8 @@ def _reusable_record(
     except (OSError, json.JSONDecodeError):
         return None
     if not isinstance(payload, Mapping) or _payload_digest(payload) != key:
+        return None
+    if record.config_hash != _payload_config_digest(payload):
         return None
     if {Path(artifact.path).name for artifact in record.artifacts} != set(
         stage.outputs
@@ -1110,8 +1130,11 @@ def verify_manifest(
 
     Detected problems: missing/unparsable manifest, missing artifact, byte-hash
     or size mismatch, a recorded ``code_hash`` that differs from the current
-    package code hash (reported, the rest is still verified) and a stage whose
-    key no longer matches its recomputed key.
+    package code hash (reported, the rest is still verified), a stage whose
+    key no longer matches its recomputed key, a stage fingerprint that no
+    longer matches the config projection of its key payload -- in the manifest
+    record or in the ``stage.json`` it was written to -- and a missing or
+    unparsable stage record.
     """
     root_path = _resolve_root(root)
     manifest_path = root_path / run_id / "manifest.json"
@@ -1191,6 +1214,34 @@ def verify_manifest(
             failures.append(
                 f"stage key mismatch: {record.name} recorded {record.key} "
                 f"recomputed {recomputed}"
+            )
+        config_digest = _payload_config_digest(payload)
+        if record.config_hash != config_digest:
+            failures.append(
+                f"stage fingerprint mismatch: {record.name} recorded "
+                f"{record.config_hash} recomputed {config_digest}"
+            )
+        record_path = payload_path.with_name("stage.json")
+        if not record_path.is_file():
+            failures.append(
+                f"missing stage record: "
+                f"{record_path.relative_to(root_path).as_posix()}"
+            )
+            continue
+        try:
+            persisted = StageRecord.from_dict(
+                json.loads(record_path.read_text(encoding="utf-8"))
+            )
+        except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+            failures.append(
+                f"unparsable stage record "
+                f"{record_path.relative_to(root_path).as_posix()}: {exc}"
+            )
+            continue
+        if persisted.config_hash != config_digest:
+            failures.append(
+                f"stage fingerprint mismatch: {record.name} stage.json recorded "
+                f"{persisted.config_hash} recomputed {config_digest}"
             )
 
     manifest_hash = hashlib.sha256(

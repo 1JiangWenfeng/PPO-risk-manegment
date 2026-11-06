@@ -20,6 +20,7 @@ from cvar_portfolio.evaluation.metrics import (
     build_weekly_returns,
     compute_metrics,
 )
+from cvar_portfolio.risk import empirical_cvar
 
 DAY = dt.timedelta(days=1)
 
@@ -105,12 +106,53 @@ def test_realized_cvar_is_a_positive_loss_on_a_losing_path() -> None:
 
     metrics = compute_metrics(daily, _one_week(daily))
 
-    assert metrics.realized_daily_cvar_95 == pytest.approx(0.10)
-    assert metrics.realized_daily_cvar_95 > 0.0
+    assert metrics.realized_daily_cvar == pytest.approx(0.10)
+    assert metrics.realized_daily_cvar > 0.0
     assert metrics.worst_daily_return == pytest.approx(-0.10)
     assert metrics.n_days == 4
     assert metrics.start == dt.date(2024, 1, 1)
     assert metrics.end == dt.date(2024, 1, 4)
+
+
+def test_metric_set_names_the_confidence_level_it_was_computed_at() -> None:
+    """The realised CVaR field carries the level and window it used.
+
+    The robustness arms of the matrix reuse this path at ``alpha=0.90`` and a
+    100-day window, so a field named for 95% and 252 days would mislabel the
+    report table built straight from ``metrics.json``. The two alphas must give
+    different numbers here, otherwise the equality below could hold for a value
+    computed at the wrong level.
+    """
+    returns = [
+        0.01,
+        -0.02,
+        0.03,
+        -0.10,
+        0.04,
+        -0.06,
+        0.02,
+        -0.03,
+        -0.05,
+        0.01,
+        0.02,
+        -0.01,
+    ]
+    daily = _path(returns)
+    expected = empirical_cvar(np.array(returns), 0.90)
+    # 90% averages the two worst days (-10%, -6%), 95% only the worst (-10%):
+    # computing at 0.95 while claiming 0.90 would report 0.10 instead of 0.08.
+    assert empirical_cvar(np.array(returns), 0.95) == pytest.approx(0.10)
+    assert expected == pytest.approx(0.08)
+
+    metrics = compute_metrics(
+        daily, _one_week(daily), cvar_alpha=0.90, cvar_window=100
+    )
+
+    assert metrics.cvar_alpha == pytest.approx(0.90)
+    assert metrics.cvar_window == 100
+    assert metrics.realized_daily_cvar == pytest.approx(expected)
+    names = [field.name for field in dataclasses.fields(MetricSet)]
+    assert [name for name in names if "cvar_95" in name] == []
 
 
 def test_max_drawdown_and_duration_stop_at_recovery() -> None:
@@ -491,7 +533,7 @@ def test_stress_metrics_use_only_the_stress_state_days() -> None:
 
     stress_nav = [0.90, 0.90 * 0.80 * 0.98, 0.90 * 0.80 * 0.98 * 1.01 * 1.03]
     stress_returns = np.array([-0.10, -0.02, 0.03])
-    assert metrics.realized_daily_cvar_95 == pytest.approx(0.20)
+    assert metrics.realized_daily_cvar == pytest.approx(0.20)
     assert metrics.stress_cvar == pytest.approx(0.10)
     assert metrics.stress_max_drawdown == pytest.approx(
         (stress_nav[0] - stress_nav[1]) / stress_nav[0]

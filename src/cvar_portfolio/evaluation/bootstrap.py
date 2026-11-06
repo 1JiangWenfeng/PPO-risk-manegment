@@ -29,7 +29,7 @@ window can be printed side by side without a convention gap:
 * ``cvar_95`` -- :func:`cvar_portfolio.risk.empirical_cvar` of the resampled
   daily returns, i.e. of *every* observation: the mean loss of the worst 5%
   tail, reported as a positive loss and floored at ``0.0``, the same convention
-  as ``MetricSet.realized_daily_cvar_95``;
+  as ``MetricSet.realized_daily_cvar``;
 * ``annualized_return`` -- ``prod(1 + r[1:]) ** (252 / n) - 1``, mirroring
   ``MetricSet.annualized_return_net``. ``r[0]`` is the *anchor*, not a realised
   return: like ``nav[0]``, the first mark's return was earned against a mark

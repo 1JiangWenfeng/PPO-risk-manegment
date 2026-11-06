@@ -38,7 +38,7 @@ ALL = BOOTSTRAP_METRICS
 
 #: ``MetricSet`` field each bootstrap metric must coincide with.
 _METRICS_FIELD = {
-    "cvar_95": "realized_daily_cvar_95",
+    "cvar_95": "realized_daily_cvar",
     "annualized_return": "annualized_return_net",
     "sharpe": "sharpe",
     "max_drawdown": "max_drawdown",
