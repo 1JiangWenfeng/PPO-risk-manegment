@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as dt
-from bisect import bisect_right
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final
@@ -36,7 +35,12 @@ from ..contracts import (
     COL_SIGNAL_DATE,
     COL_TRADE_DATE,
 )
-from .metrics import MetricSet, build_weekly_returns, compute_metrics
+from .metrics import (
+    MetricSet,
+    audit_by_execution_date,
+    build_weekly_returns,
+    compute_metrics,
+)
 
 __all__ = [
     "CORE_STRATEGIES",
@@ -45,7 +49,6 @@ __all__ = [
     "METADATA_FIELDS",
     "PRIMARY_RISK_METRICS",
     "SECONDARY_RETURN_METRICS",
-    "audit_by_execution_date",
     "build_core_comparisons",
 ]
 
@@ -164,37 +167,6 @@ def _between(
             raise ValueError(f"table has no {column!r} column to align on")
         return frame
     return frame.filter((pl.col(column) >= start) & (pl.col(column) <= end))
-
-
-def _execution_day(days: list[dt.date], signal: dt.date) -> dt.date | None:
-    """First trading day of the run's own grid strictly after ``signal``."""
-    position = bisect_right(days, signal)
-    return days[position] if position < len(days) else None
-
-
-def audit_by_execution_date(
-    audit: pl.DataFrame, daily: pl.DataFrame, start: dt.date, end: dt.date
-) -> pl.DataFrame:
-    """Audit rows whose execution day falls inside ``[start, end]``.
-
-    The audit table is keyed by ``signal_date`` and carries no execution-date
-    column: the engine writes ``actual_violation`` when the target is filled,
-    which is the next trading day of the run's own ``daily`` grid. Filtering
-    the actual layer on the signal date instead would pull ``common_end + 1``'s
-    execution into the slice and drop the one executed on ``common_start``.
-    """
-    if audit.height == 0:
-        return audit
-    if COL_SIGNAL_DATE not in audit.columns:
-        raise ValueError(
-            f"cvar_audit has no {COL_SIGNAL_DATE!r} column to execute from"
-        )
-    days = sorted(set(daily[COL_TRADE_DATE].to_list()))
-    keep: list[bool] = []
-    for signal in audit[COL_SIGNAL_DATE].to_list():
-        execution = None if signal is None else _execution_day(days, signal)
-        keep.append(execution is not None and start <= execution <= end)
-    return audit.filter(pl.Series(keep))
 
 
 def _aligned_metrics(

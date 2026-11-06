@@ -73,10 +73,14 @@ from .comparisons import (
     PRIMARY_RISK_METRICS,
     SECONDARY_RETURN_METRICS,
     ComparisonBundle,
-    audit_by_execution_date,
     build_core_comparisons,
 )
-from .metrics import MetricSet, build_weekly_returns, compute_metrics
+from .metrics import (
+    MetricSet,
+    audit_by_execution_date,
+    build_weekly_returns,
+    compute_metrics,
+)
 
 __all__ = [
     "BOOTSTRAP_METRICS",
@@ -438,8 +442,9 @@ def load_run(
 
     Raises:
         ReportError: On a missing/unparsable manifest, a run id outside the
-            frozen matrix, a manifest recorded under another run id, a missing
-            artifact, a path escaping the repository, or a size/hash mismatch.
+            frozen matrix, a run id that resolves outside the run root, a
+            manifest recorded under another run id, a missing artifact, a path
+            escaping the repository, or a size/hash mismatch.
     """
     if specs_by_id is not None and run_id not in specs_by_id:
         raise ReportError(
@@ -447,7 +452,13 @@ def load_run(
             "the report only describes matrix runs"
         )
     root_path = _run_root(root)
-    manifest_path = root_path / run_id / "manifest.json"
+    try:
+        run_dir = resolve_output(run_id, root=root_path)
+    except (PathEscapeError, OSError) as exc:
+        raise ReportError(
+            f"run {run_id}: not a repository path inside the run root: {exc}"
+        ) from exc
+    manifest_path = run_dir / "manifest.json"
     if not manifest_path.is_file():
         raise ReportError(f"run {run_id}: missing manifest at {manifest_path}")
     try:

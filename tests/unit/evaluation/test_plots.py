@@ -348,9 +348,11 @@ def test_interval_figure_labels_one_entry_per_comparison_metric(
 ) -> None:
     """Each (comparison, metric) gets its own row, label and value.
 
-    The drawer builds one entry per metric of each result, so the y labels
-    cannot drift out of step with the plotted values when a result carries more
-    than one metric. ``_save`` is captured instead of writing a PNG.
+    A result carries the metrics it was computed for, and the drawer emits only
+    the metric being looked up, so the y labels cannot drift out of step with
+    the plotted values and a result registered under two metric keys cannot
+    contribute its metrics twice. ``_save`` is captured instead of writing a
+    PNG.
     """
     captured: list[list[str]] = []
 
@@ -374,6 +376,39 @@ def test_interval_figure_labels_one_entry_per_comparison_metric(
         0.95,
         252,
     )
-    assert captured == [
+
+    # The same two-metric result is registered under both of its metric keys.
+    treatment = runs["main"].daily["daily_return"].to_numpy()
+    control = runs["soft_cvar"].daily["daily_return"].to_numpy()
+    shared_metrics = ("sharpe", "max_drawdown")
+    shared = paired_stationary_bootstrap(
+        treatment,
+        control,
+        mean_block=3,
+        repetitions=10,
+        seed=7,
+        metrics=list(shared_metrics),
+        dates=_days(40),
+        confidence=0.95,
+    )
+    doubled = {
+        "hard_vs_soft": {
+            **bootstrap["hard_vs_soft"],
+            **{metric: shared for metric in shared_metrics},
+        }
+    }
+    plots._draw_intervals(
+        tmp_path / "intervals-doubled.png",
+        plots.FIGURES["comparison_intervals"],
+        runs,
+        bundle,
+        doubled,
+        0.95,
+        252,
+    )
+
+    expected = [
         [f"hard_vs_soft:{metric}" for metric in BOOTSTRAP_METRICS]
     ]
+    assert shared.metrics == shared_metrics
+    assert captured == [*expected, *expected]

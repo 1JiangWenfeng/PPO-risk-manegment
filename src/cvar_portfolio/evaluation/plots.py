@@ -509,21 +509,20 @@ def _draw_turnover(path: Path, spec: FigureSpec, runs, comparisons, bootstrap, a
 
 def _draw_intervals(path: Path, spec: FigureSpec, runs, comparisons, bootstrap, alpha, window):
     fig, ax = plt.subplots()
-    # One row per (comparison, metric) pair: a result that carries several
-    # metrics contributes one entry per metric, so the y positions never drift
-    # out of step with the values.
+    # One row per (comparison, metric) pair: a result registered under several
+    # metric keys contributes only the metric being looked up, so the y
+    # positions never drift out of step with the values and no label repeats.
     rows: list[tuple[str, str, BootstrapResult]] = []
     if bootstrap:
         for comparison in comparisons.comparisons:
             results = bootstrap.get(comparison.comparison_id, {})
             for metric in BOOTSTRAP_METRICS:
                 result = results.get(metric)
-                if result is None:
+                if result is None or metric not in result.metrics:
                     continue
-                for name in result.metrics:
-                    rows.append(
-                        (f"{comparison.comparison_id}:{name}", name, result)
-                    )
+                rows.append(
+                    (f"{comparison.comparison_id}:{metric}", metric, result)
+                )
     if rows:
         positions = np.arange(len(rows), dtype=float)
         observed = np.asarray([r.observed[m] for _, m, r in rows])

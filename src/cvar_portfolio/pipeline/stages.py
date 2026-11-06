@@ -522,10 +522,22 @@ def run_evaluate_stage(context: StageContext) -> Mapping[str, Path]:
     regime``), so its key is already inside this stage's key and the stress
     metrics cannot silently describe a different regime model than the
     backtest's budgets did.
+
+    The two audit layers keep their own date key. The stage passes the audit
+    table as the *signal*-dated target layer and derives the *execution*-dated
+    actual layer with
+    :func:`cvar_portfolio.evaluation.metrics.audit_by_execution_date`, because
+    the engine measures ``actual_violation`` on the day the target is filled.
+    The attested ``metrics.json`` therefore reports the same actual layer the
+    report tables recompute, instead of a signal-dated one.
     """
     import dataclasses
 
-    from ..evaluation.metrics import build_weekly_returns, compute_metrics
+    from ..evaluation.metrics import (
+        audit_by_execution_date,
+        build_weekly_returns,
+        compute_metrics,
+    )
 
     daily = pl.read_parquet(_upstream(context, "backtest", "daily.parquet"))
     targets = pl.read_parquet(_upstream(context, "backtest", "targets.parquet"))
@@ -547,6 +559,9 @@ def run_evaluate_stage(context: StageContext) -> Mapping[str, Path]:
         cvar_alpha=context.config.cvar.alpha,
         cvar_window=context.config.cvar.scenarios,
         audit=audit,
+        actual_audit=audit_by_execution_date(
+            audit, daily, daily[COL_TRADE_DATE].min(), daily[COL_TRADE_DATE].max()
+        ),
         targets=targets,
         actuals=actuals,
         trades=trades,

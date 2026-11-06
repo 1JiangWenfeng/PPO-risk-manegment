@@ -860,6 +860,24 @@ def test_manifest_run_id_must_match(tmp_path: Path, tree: RunTree) -> None:
         report_module.load_run(run_id, root=copy)
 
 
+def test_load_run_confines_the_run_id(tmp_path: Path, tree: RunTree) -> None:
+    """A caller-supplied run id may not resolve outside the run root.
+
+    ``load_run`` joins ``manifest.json`` onto the resolved run directory, so an
+    id that climbs out with ``..`` or an absolute id in a sibling directory
+    must be rejected before any manifest is read.
+    """
+    escapes = (
+        "../outside",
+        (tmp_path / "outside").as_posix(),
+    )
+    for escape in escapes:
+        with pytest.raises(
+            ReportError, match="outside the run root|not a repository path"
+        ):
+            report_module.load_run(escape, root=tree.root)
+
+
 def test_duplicate_label_is_rejected(tmp_path: Path, tree: RunTree) -> None:
     first = tree.specs["static_cvar"].run_id
     second = tree.specs["soft_cvar"].run_id

@@ -1302,6 +1302,102 @@ def test_evaluate_adapter_runs_end_to_end(
     assert set(outputs) == set(stage_definition("evaluate").outputs)
 
 
+def test_evaluate_actual_layer_uses_execution_dates(
+    tmp_path: Path,
+    backtest_run: tuple[StageContext, dict[str, Path]],
+) -> None:
+    """The attested ``metrics.json`` dates the actual layer by execution.
+
+    The audit table is keyed by ``signal_date`` but ``actual_violation`` is
+    measured when the target is filled, on the next trading day. A row dated
+    after the last valued day can therefore never be executed inside the run:
+    measured on the signal date it counts as one more violation, measured on
+    the execution day it is dropped. The stage must report the second, so
+    ``metrics.json`` agrees with the report tables recomputed in fix round 1.
+    """
+    from cvar_portfolio.evaluation.metrics import (
+        audit_by_execution_date,
+        build_weekly_returns,
+        compute_metrics,
+    )
+
+    backtest_context, backtest_outputs = backtest_run
+    audit = pl.read_parquet(backtest_outputs["cvar_audit.parquet"])
+    daily = pl.read_parquet(backtest_outputs["daily.parquet"])
+    # One signal dated after the last valued day: its execution day cannot be
+    # resolved on the run's own grid, so it belongs to no execution window.
+    extra_signal = daily["trade_date"].max() + dt.timedelta(days=1)
+    assert extra_signal > audit["signal_date"].max()
+    extra = audit.tail(1).with_columns(
+        pl.lit(extra_signal).alias("signal_date"),
+        pl.lit(0.0).alias("target_violation"),
+        pl.lit(1.0).alias("actual_violation"),
+    )
+    patched = pl.concat([audit, extra])
+    patched_path = _write_frame(
+        tmp_path / "patched-audit" / "cvar_audit.parquet", patched
+    )
+
+    upstream = {
+        "backtest": {**backtest_outputs, "cvar_audit.parquet": patched_path},
+        "data": {
+            "calendar.parquet": backtest_context.upstream["data"]["calendar.parquet"]
+        },
+        "regime": {
+            "regime_probabilities.parquet": _stress_regime(
+                backtest_context.upstream["regime"]["regime_probabilities.parquet"]
+            )
+        },
+    }
+    context = _context(
+        tmp_path / "evaluate-execution", backtest_context.config, upstream
+    )
+    outputs = stages_module.run_evaluate_stage(context)
+    metrics = json.loads(outputs["metrics.json"].read_text(encoding="utf-8"))
+
+    # Both expectations go through the same ``compute_metrics`` call the stage
+    # makes; only the actual audit differs.
+    calendar = pl.read_parquet(
+        backtest_context.upstream["data"]["calendar.parquet"]
+    )
+    weekly = build_weekly_returns(daily, calendar)
+    start, end = daily["trade_date"].min(), daily["trade_date"].max()
+    shared = {
+        "risk_free": backtest_context.config.evaluation.risk_free_rate,
+        "cvar_alpha": backtest_context.config.cvar.alpha,
+        "cvar_window": backtest_context.config.cvar.scenarios,
+        "audit": patched,
+        "targets": pl.read_parquet(backtest_outputs["targets.parquet"]),
+        "actuals": pl.read_parquet(backtest_outputs["actuals.parquet"]),
+        "trades": pl.read_parquet(backtest_outputs["trades.parquet"]),
+        "solves": pl.read_parquet(backtest_outputs["solves.parquet"]),
+    }
+    signal_dated = compute_metrics(daily, weekly, actual_audit=None, **shared)
+    executed = audit_by_execution_date(patched, daily, start, end)
+    execution_dated = compute_metrics(daily, weekly, actual_audit=executed, **shared)
+
+    # The appended row is excluded from the actual layer, so the signal-dated
+    # layer carries one more violation than the execution-dated one.
+    assert extra_signal in patched["signal_date"].to_list()
+    assert extra_signal not in executed["signal_date"].to_list()
+    assert (
+        signal_dated.actual_violation_frequency
+        != execution_dated.actual_violation_frequency
+    )
+    assert signal_dated.actual_violation_max == pytest.approx(1.0)
+    # The stored metric set reports the execution-dated layer, not the one the
+    # signal-date join would produce.
+    for field in (
+        "actual_violation_frequency",
+        "actual_violation_mean",
+        "actual_violation_max",
+    ):
+        assert metrics[field] == getattr(execution_dated, field), field
+    assert metrics["actual_violation_frequency"] != pytest.approx(
+        signal_dated.actual_violation_frequency
+    )
+
+
 def test_evaluate_rejects_a_regime_artifact_without_the_state_column(
     tmp_path: Path,
     backtest_run: tuple[StageContext, dict[str, Path]],

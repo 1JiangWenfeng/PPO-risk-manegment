@@ -129,6 +129,7 @@ __all__ = [
     "WEEK_END_COLUMN",
     "WEEK_RETURN_COLUMN",
     "WEEK_START_COLUMN",
+    "audit_by_execution_date",
     "build_weekly_returns",
     "compute_metrics",
 ]
@@ -354,6 +355,37 @@ def _drawdown(nav: np.ndarray) -> tuple[float, int]:
 # --------------------------------------------------------------------------- #
 # Violation layers
 # --------------------------------------------------------------------------- #
+def _execution_day(days: list[dt.date], signal: dt.date) -> dt.date | None:
+    """First trading day of the run's own grid strictly after ``signal``."""
+    position = bisect_right(days, signal)
+    return days[position] if position < len(days) else None
+
+
+def audit_by_execution_date(
+    audit: pl.DataFrame, daily: pl.DataFrame, start: dt.date, end: dt.date
+) -> pl.DataFrame:
+    """Audit rows whose execution day falls inside ``[start, end]``.
+
+    The audit table is keyed by ``signal_date`` and carries no execution-date
+    column: the engine writes ``actual_violation`` when the target is filled,
+    which is the next trading day of the run's own ``daily`` grid. Filtering
+    the actual layer on the signal date instead would pull ``common_end + 1``'s
+    execution into the slice and drop the one executed on ``common_start``.
+    """
+    if audit.height == 0:
+        return audit
+    if COL_SIGNAL_DATE not in audit.columns:
+        raise ValueError(
+            f"cvar_audit has no {COL_SIGNAL_DATE!r} column to execute from"
+        )
+    days = sorted(set(daily[COL_TRADE_DATE].to_list()))
+    keep: list[bool] = []
+    for signal in audit[COL_SIGNAL_DATE].to_list():
+        execution = None if signal is None else _execution_day(days, signal)
+        keep.append(execution is not None and start <= execution <= end)
+    return audit.filter(pl.Series(keep))
+
+
 def _violation_stats(values: np.ndarray) -> tuple[float, float, float]:
     """``(frequency, mean, max)`` of non-negative violation magnitudes."""
     if values.size == 0:
