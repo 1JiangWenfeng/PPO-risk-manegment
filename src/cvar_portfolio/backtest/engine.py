@@ -866,7 +866,10 @@ def _probabilities(
     are a parallel arm of the same row, so no source filter applies.
 
     The vector is always finite, non-negative and normalised to one, and the
-    table must hold exactly one row for the signal date.
+    table must hold exactly one row for the signal date. A null probability cell
+    (warm-up rows of the real artifacts carry them) is an invalid value like any
+    other: it raises ``ValueError`` naming the signal date, never the
+    ``TypeError`` a bare ``float(None)`` would raise.
     """
     names = config.states.names
     if not strategy.dynamic_budget:
@@ -902,7 +905,13 @@ def _probabilities(
             "one source per signal date is required"
         )
     row = frame.row(0, named=True)
-    vector = np.array([float(row[column]) for column in columns], dtype=float)
+    values = [row[column] for column in columns]
+    if any(value is None for value in values):
+        raise ValueError(
+            f"regime probabilities at {view.as_of} must be finite and "
+            f"non-negative, got {values}"
+        )
+    vector = np.array([float(value) for value in values], dtype=float)
     if not np.isfinite(vector).all() or (vector < 0.0).any():
         raise ValueError(
             f"regime probabilities at {view.as_of} must be finite and "

@@ -6,7 +6,9 @@ truncation of design §10.2 is observable. Validation dates exist for 2021, 2022
 and 2023 (the three annual folds of the real schedule), each year in a few
 distinct months. Every first Friday of the locked final-test window
 (2024-01-01..2026-09-30) is present too, so the final-test scoring path of
-:func:`run_alpha_final_test` is exercised on a complete window.
+:func:`run_alpha_final_test` is exercised on a complete window; 2024-03 also
+carries its third Friday, so one final-test month scores two signal dates and a
+cutoff taken from the month's last date is distinguishable from its first.
 
 The tests pin the Stage 3 gate (plan Task 3):
 
@@ -20,7 +22,8 @@ The tests pin the Stage 3 gate (plan Task 3):
 * the 2024+ guard raises instead of scoring (or selecting on) the final test;
 * :func:`run_alpha_final_test` refuses to run without ``allow_final_test``,
   refuses any window other than the locked one, retrains monthly inside it
-  without looking at an unrealized label, and reproduces its own output.
+  without looking at an unrealized label, and reproduces its own output -- its
+  fixture params sub-sample rows and features, so the seed is load-bearing.
 """
 
 from __future__ import annotations
@@ -34,6 +37,7 @@ import pytest
 
 from cvar_portfolio.alpha.dataset import AlphaDataset, TemporalFold
 from cvar_portfolio.alpha import walkforward
+from cvar_portfolio.alpha.base import COL_RAW_SCORE
 from cvar_portfolio.alpha.walkforward import (
     COL_CONFIG_HASH,
     COL_FOLD,
@@ -62,7 +66,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 FEATURES = ("ret_20", "ret_5", "vol_20", "amihud_20", *REGIME_PROBABILITY_COLUMNS)
 
-#: Tiny candidate: fast to fit, still a real LightGBM model.
+#: Tiny candidate: fast to fit, still a real LightGBM model. Every stochastic
+#: sub-sampling switch is off, so a fit is fully determined by its data.
 PARAMS = {
     "num_leaves": 3,
     "learning_rate": 0.1,
@@ -70,6 +75,22 @@ PARAMS = {
     "feature_fraction": 1.0,
     "bagging_fraction": 1.0,
     "bagging_freq": 0,
+    "lambda_l2": 0.0,
+}
+
+#: Final-test candidate: tiny as well, but it *consumes* randomness (row and
+#: feature sub-sampling), so ``params["random_state"]`` -- the seed the
+#: coordinator stamps in -- is load-bearing. Without one of these switches a
+#: fit ignores its seed and the reproducibility test could not fail. The shapes
+#: follow the frozen grid of ``configs/main.yaml``
+#: (``feature_fraction``/``bagging_fraction`` < 1, ``bagging_freq`` >= 1).
+FINAL_TEST_PARAMS = {
+    "num_leaves": 3,
+    "learning_rate": 0.1,
+    "min_child_samples": 2,
+    "feature_fraction": 0.6,
+    "bagging_fraction": 0.6,
+    "bagging_freq": 1,
     "lambda_l2": 0.0,
 }
 
@@ -81,6 +102,14 @@ VALIDATION_MONTHS: dict[int, tuple[int, ...]] = {
     2022: (1, 2),
     2023: (1, 2, 3),
 }
+
+#: One final-test month carries a *second* signal date (its third Friday). The
+#: real panel scores several signal dates per month, so a month whose first and
+#: last scoring dates coincide would let a ``dates[-1]`` cutoff pass the
+#: label-realization test: the version would train on the first date's label,
+#: which is realized after that first prediction. Scoring this month twice makes
+#: the two cutoffs distinguishable, so the test can see the leak.
+FINAL_TEST_DOUBLE_MONTH = (2024, 3)
 
 
 def _first_weekday(year: int, month: int, weekday: int = 4) -> dt.date:
@@ -109,6 +138,11 @@ def _signal_dates(*, include_final_test: bool = False) -> list[dt.date]:
             and dt.date(2024, 1, 1) <= value <= dt.date(2026, 9, 30)
         )
     ]
+    if include_final_test:
+        year, month = FINAL_TEST_DOUBLE_MONTH
+        second = _first_weekday(year, month) + dt.timedelta(days=14)
+        assert dt.date(2024, 1, 1) <= second <= dt.date(2026, 9, 30)
+        dates.append(second)
     for year, months in VALIDATION_MONTHS.items():
         for month in months:
             value = _first_weekday(year, month)
@@ -221,8 +255,19 @@ def dataset(config: ExperimentConfig) -> AlphaDataset:
     return synthetic_dataset(config.alpha.label_bins)
 
 
-def spec(config: ExperimentConfig, model: str = "regression") -> AlphaModelSpec:
-    return AlphaModelSpec(config=config, model=model, params=dict(PARAMS), seeds=(7,))
+def spec(
+    config: ExperimentConfig,
+    model: str = "regression",
+    *,
+    params: dict[str, float | int] | None = None,
+    seeds: tuple[int, ...] = (7,),
+) -> AlphaModelSpec:
+    return AlphaModelSpec(
+        config=config,
+        model=model,
+        params=dict(PARAMS if params is None else params),
+        seeds=seeds,
+    )
 
 
 @pytest.fixture(scope="module")
@@ -234,14 +279,20 @@ def final_test_dataset(config: ExperimentConfig) -> AlphaDataset:
 
 
 @pytest.fixture(scope="module")
+def final_test_spec(config: ExperimentConfig) -> AlphaModelSpec:
+    """The final-test candidate: a seed-sensitive LightGBM parameter set."""
+    return spec(config, params=FINAL_TEST_PARAMS)
+
+
+@pytest.fixture(scope="module")
 def final_artifact(
-    final_test_dataset: AlphaDataset, config: ExperimentConfig
+    final_test_dataset: AlphaDataset, final_test_spec: AlphaModelSpec
 ) -> "walkforward.ScoreArtifact":
     return run_alpha_final_test(
         final_test_dataset,
-        spec(config),
-        start=config.folds.final_test_start,
-        end=config.folds.final_test_end,
+        final_test_spec,
+        start=final_test_spec.config.folds.final_test_start,
+        end=final_test_spec.config.folds.final_test_end,
         allow_final_test=True,
     )
 
@@ -431,7 +482,7 @@ def test_evaluation_frame_joins_labels_without_losing_rows(
 # --------------------------------------------------------------------------- #
 def test_final_test_without_the_flag_raises_before_fitting(
     final_test_dataset: AlphaDataset,
-    config: ExperimentConfig,
+    final_test_spec: AlphaModelSpec,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class _ExplodingModel:
@@ -444,7 +495,9 @@ def test_final_test_without_the_flag_raises_before_fitting(
 
     with pytest.raises(DataContractError, match="allow_final_test=True"):
         run_alpha_final_test(
-            final_test_dataset, spec(config), **_final_test_window(config)
+            final_test_dataset,
+            final_test_spec,
+            **_final_test_window(final_test_spec.config),
         )
 
 
@@ -454,11 +507,11 @@ def test_final_test_without_the_flag_raises_before_fitting(
 )
 def test_final_test_rejects_a_shifted_window(
     final_test_dataset: AlphaDataset,
-    config: ExperimentConfig,
+    final_test_spec: AlphaModelSpec,
     start_offset: int,
     end_offset: int,
 ) -> None:
-    window = _final_test_window(config)
+    window = _final_test_window(final_test_spec.config)
     shifted = {
         "start": window["start"] + dt.timedelta(days=start_offset),
         "end": window["end"] + dt.timedelta(days=end_offset),
@@ -466,15 +519,16 @@ def test_final_test_rejects_a_shifted_window(
     assert shifted != window
     with pytest.raises(DataContractError, match="locked"):
         run_alpha_final_test(
-            final_test_dataset, spec(config), **shifted, allow_final_test=True
+            final_test_dataset, final_test_spec, **shifted, allow_final_test=True
         )
 
 
 def test_final_test_scores_every_locked_date_exactly_once(
     final_artifact: "walkforward.ScoreArtifact",
     final_test_dataset: AlphaDataset,
-    config: ExperimentConfig,
+    final_test_spec: AlphaModelSpec,
 ) -> None:
+    config = final_test_spec.config
     window = _final_test_window(config)
     expected_dates = sorted(
         value
@@ -485,7 +539,7 @@ def test_final_test_scores_every_locked_date_exactly_once(
 
     assert final_artifact.validation_signal_dates == tuple(expected_dates)
     assert final_artifact.folds == (FINAL_TEST_FOLD,)
-    assert final_artifact.model_id == spec(config).model_id
+    assert final_artifact.model_id == final_test_spec.model_id
     assert set(final_artifact.versions.columns) == set(VERSION_COLUMNS)
     assert final_artifact.scores.columns == list(SCORE_TABLE_COLUMNS)
 
@@ -501,9 +555,11 @@ def test_final_test_scores_every_locked_date_exactly_once(
         assert rows.height == N_CODES
         assert rows[COL_TS_CODE].n_unique() == N_CODES
 
-    # One monthly version per calendar month of the locked window.
+    # One monthly version per calendar month of the locked window, even for the
+    # month that scores two signal dates.
     months = {(value.year, value.month) for value in expected_dates}
     assert final_artifact.versions.height == len(months)
+    assert len(expected_dates) > len(months)
     assert (
         final_artifact.versions[COL_MODEL_VERSION].n_unique() == len(months)
     )
@@ -551,16 +607,63 @@ def test_final_test_trains_only_on_labels_realized_before_each_month(
     assert final_artifact.versions[COL_TRAIN_END_DATE].max() >= start
     assert final_artifact.training_end_date < end
 
+    # -- the month with two signal dates ------------------------------------ #
+    year, month = FINAL_TEST_DOUBLE_MONTH
+    month_dates = sorted(
+        value
+        for value in final_test_dataset.group_dates
+        if (value.year, value.month) == (year, month) and start <= value <= end
+    )
+    assert len(month_dates) == 2, "the fixture must score two signal dates in one month"
+    first_date, second_date = month_dates
+
+    # The first date's own label exits after that date but before the second
+    # one, so a cutoff taken from the month's *last* scoring date would train on
+    # a label that was not yet known at the first prediction.
+    first_label_exit = final_test_dataset.frame.filter(
+        pl.col(COL_SIGNAL_DATE) == first_date
+    )[COL_EXIT_DATE].max()
+    assert first_date < first_label_exit < second_date
+
+    # One version for the whole month, cut off at the first of the two dates.
+    month_versions = final_artifact.versions.filter(
+        pl.col("month_start") == dt.date(year, month, 1)
+    )
+    assert month_versions.height == 1
+    version = month_versions.row(0, named=True)
+    assert version[COL_MODEL_VERSION].endswith(f"{year:04d}-{month:02d}")
+    assert version["first_signal_date"] == first_date
+    assert version["last_signal_date"] == second_date
+    assert version["n_signal_dates"] == 2
+    assert version["n_scored_rows"] == 2 * N_CODES
+    assert version[COL_TRAIN_END_DATE] < first_date
+    assert version["max_label_exit_date"] < first_date
+
+    # The second date is scored by that same version -- no mid-month refit.
+    scored = final_artifact.scores.filter(
+        pl.col(COL_MODEL_VERSION) == version[COL_MODEL_VERSION]
+    )
+    assert sorted(scored[COL_SIGNAL_DATE].unique().to_list()) == month_dates
+    assert scored.height == 2 * N_CODES
+
 
 def test_final_test_is_reproducible(
     final_artifact: "walkforward.ScoreArtifact",
     final_test_dataset: AlphaDataset,
-    config: ExperimentConfig,
+    final_test_spec: AlphaModelSpec,
 ) -> None:
+    """Same spec, same bytes; a different seed tuple, different scores.
+
+    ``FINAL_TEST_PARAMS`` consumes randomness (row and feature sub-sampling), so
+    both halves are load-bearing: if the coordinator stopped stamping
+    ``random_state`` into the params, every seed would collapse onto the
+    configured default and the second assertion would fail.
+    """
+    window = _final_test_window(final_test_spec.config)
     again = run_alpha_final_test(
         final_test_dataset,
-        spec(config),
-        **_final_test_window(config),
+        final_test_spec,
+        **window,
         allow_final_test=True,
     )
     assert again.model_id == final_artifact.model_id
@@ -568,6 +671,21 @@ def test_final_test_is_reproducible(
     assert again.group_diagnostics.equals(final_artifact.group_diagnostics)
     assert again.versions.drop("runtime_seconds").equals(
         final_artifact.versions.drop("runtime_seconds")
+    )
+
+    other_seed = spec(
+        final_test_spec.config, params=FINAL_TEST_PARAMS, seeds=(17,)
+    )
+    reseeded = run_alpha_final_test(
+        final_test_dataset,
+        other_seed,
+        **window,
+        allow_final_test=True,
+    )
+    # A different ``seeds`` tuple is a different model: the raw scores must move,
+    # not just the ``model_id`` the hash derives from the spec.
+    assert not reseeded.scores.select(COL_RAW_SCORE).equals(
+        final_artifact.scores.select(COL_RAW_SCORE)
     )
 
 

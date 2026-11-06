@@ -280,12 +280,33 @@ def test_strategy_section_is_parsed_as_a_prior(config: ExperimentConfig) -> None
     assert names.index("strategy") == names.index("optimizer") + 1
 
 
-def test_strategy_gamma_must_come_from_the_frozen_grid() -> None:
+@pytest.mark.parametrize(
+    ("field", "value", "gamma_candidates", "match"),
+    [
+        pytest.param("gamma", 1.01, None, r"gamma_candidates", id="gamma-off-the-grid"),
+        # ``-1.0`` is *inside* the grid, so only the sign check can reject it.
+        pytest.param(
+            "gamma",
+            -1.0,
+            [-1.0, 1.0],
+            r"gamma must be non-negative",
+            id="gamma-negative-but-listed",
+        ),
+        pytest.param("rho", 0.0, None, r"rho must be positive", id="rho-zero"),
+    ],
+)
+def test_strategy_rejects_invalid_prior_values(
+    field: str,
+    value: float,
+    gamma_candidates: list[float] | None,
+    match: str,
+) -> None:
     document = _raw_main_config()
-    assert 1.01 not in document["optimizer"]["gamma_candidates"]
-    document["strategy"]["gamma"] = 1.01
+    if gamma_candidates is not None:
+        document["optimizer"]["gamma_candidates"] = gamma_candidates
+    document["strategy"][field] = value
     with scratch_directory() as directory:
-        with pytest.raises(ConfigError, match="gamma_candidates"):
+        with pytest.raises(ConfigError, match=match):
             load_config(_write_variant(directory, document))
 
 

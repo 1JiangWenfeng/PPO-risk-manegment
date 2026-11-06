@@ -69,6 +69,37 @@ DIMENSION_LEAVES: dict[str, frozenset[tuple[Any, ...]]] = {
     "candidates": frozenset({("candidates", "count")}),
 }
 
+#: Exact value every robustness run must set, per run label. The design grid is
+#: the research contract, so the magnitudes are pinned, not just the leaf set: a
+#: run that quietly moved ``per_side_rate`` to ``0.05`` or ``universe.size`` to
+#: ``450`` must fail here. A run may repeat main's own value (``cvar_90_252``
+#: keeps ``scenarios: 252``, ``cvar_95_504`` keeps ``alpha: 0.95``); the value is
+#: pinned all the same.
+RUN_LEAF_VALUES: dict[str, dict[tuple[Any, ...], float]] = {
+    "cvar_90_252": {("cvar", "alpha"): 0.90, ("cvar", "scenarios"): 252},
+    "cvar_95_504": {("cvar", "alpha"): 0.95, ("cvar", "scenarios"): 504},
+    "cost_5bp": {("cost", "per_side_rate"): 0.005},
+    "cost_20bp": {("cost", "per_side_rate"): 0.020},
+    "cost_30bp": {("cost", "per_side_rate"): 0.030},
+    "turnover_30": {("turnover", "cap"): 0.30},
+    "turnover_70": {("turnover", "cap"): 0.70},
+    "pool_500": {("universe", "size"): 500},
+    "candidates_30": {("candidates", "count"): 30},
+    "candidates_80": {("candidates", "count"): 80},
+}
+
+#: Base values of ``configs/main.yaml`` that :data:`RUN_LEAF_VALUES` perturbs.
+#: The grid is a perturbation of these, so a silently changed base value must
+#: fail loudly instead of quietly shifting every robustness run.
+MAIN_LEAF_VALUES: dict[tuple[Any, ...], float] = {
+    ("cost", "per_side_rate"): 0.001,
+    ("turnover", "cap"): 0.50,
+    ("universe", "size"): 1000,
+    ("candidates", "count"): 50,
+    ("cvar", "alpha"): 0.95,
+    ("cvar", "scenarios"): 252,
+}
+
 
 def _load(path: Path) -> dict[str, Any]:
     document = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -255,6 +286,7 @@ def test_robustness_runs_change_only_their_dimension(
     labels = [run["label"] for run in overlay["runs"]]
     assert len(labels) == len(set(labels))
 
+    base_values = _leaf_values(main_document)
     changed_by_dimension: dict[str, set[tuple[Any, ...]]] = {}
     for run in overlay["runs"]:
         dimension = run["dimension"]
@@ -267,11 +299,38 @@ def test_robustness_runs_change_only_their_dimension(
         merged = _deep_merge(main_document, body)
         resolved = load_config_mapping(merged, origin=f"{path.name}:{run['label']}")
 
+        # Magnitudes first: every leaf the run may set must hold the design-grid
+        # value exactly, including leaves that happen to repeat main's value.
+        assert run["label"] in RUN_LEAF_VALUES, (
+            f"{path.name}:{run['label']} is not part of the pinned design grid"
+        )
+        expected = RUN_LEAF_VALUES[run["label"]]
+        merged_values = _leaf_values(merged)
+        for leaf, value in expected.items():
+            assert leaf in merged_values, (
+                f"{path.name}:{run['label']} does not set "
+                f"{'.'.join(str(part) for part in leaf)}"
+            )
+            assert merged_values[leaf] == value, (
+                f"{path.name}:{run['label']} sets "
+                f"{'.'.join(str(part) for part in leaf)} to {merged_values[leaf]}, "
+                f"expected {value}"
+            )
+        expected_changed = {
+            leaf for leaf, value in expected.items() if base_values[leaf] != value
+        }
+        assert set(expected) <= set(DIMENSION_LEAVES[dimension]), (
+            f"{path.name}:{run['label']} pins a leaf outside dimension {dimension!r}"
+        )
+
         changed = _changed_leaves(main_document, merged)
         # A run only ever touches leaves of its own dimension. Within a file the
         # runs of one dimension together cover every declared leaf (a value can
         # coincide with main's, e.g. ``cvar_90_252`` keeps ``scenarios: 252``).
-        assert changed, f"{path.name}:{run['label']} changes nothing"
+        assert changed == expected_changed, (
+            f"{path.name}:{run['label']} changed "
+            f"{sorted('.'.join(str(part) for part in path_) for path_ in changed)}"
+        )
         assert changed <= set(DIMENSION_LEAVES[dimension]), (
             f"{path.name}:{run['label']} changed "
             f"{sorted('.'.join(str(part) for part in path_) for path_ in changed)}"
@@ -284,3 +343,31 @@ def test_robustness_runs_change_only_their_dimension(
             f"{path.name}: dimension {dimension!r} changed "
             f"{sorted('.'.join(str(part) for part in path_) for path_ in changed)}"
         )
+
+
+def test_robustness_grid_perturbs_the_main_base_values(
+    config: ExperimentConfig, main_document: dict[str, Any]
+) -> None:
+    """The grid's base is ``configs/main.yaml``: pin those leaves too."""
+    main_values = _leaf_values(main_document)
+    for leaf, value in MAIN_LEAF_VALUES.items():
+        dotted = ".".join(str(part) for part in leaf)
+        assert main_values[leaf] == value, (
+            f"configs/main.yaml sets {dotted} to {main_values[leaf]}, expected {value}"
+        )
+
+    # The same leaves, as the validated configuration exposes them.
+    assert config.cost.per_side_rate == MAIN_LEAF_VALUES[("cost", "per_side_rate")]
+    assert config.turnover.cap == MAIN_LEAF_VALUES[("turnover", "cap")]
+    assert config.universe.size == MAIN_LEAF_VALUES[("universe", "size")]
+    assert config.candidates.count == MAIN_LEAF_VALUES[("candidates", "count")]
+    assert config.cvar.alpha == MAIN_LEAF_VALUES[("cvar", "alpha")]
+    assert config.cvar.scenarios == MAIN_LEAF_VALUES[("cvar", "scenarios")]
+
+    # Every run label of the grid is pinned; a new run must be added to the table.
+    declared = {
+        run["label"]
+        for path in (ROBUSTNESS / f"{name}.yaml" for name in ROBUSTNESS_OVERLAYS)
+        for run in _load(path)["runs"]
+    }
+    assert declared == set(RUN_LEAF_VALUES)

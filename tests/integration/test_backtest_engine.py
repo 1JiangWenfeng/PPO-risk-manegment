@@ -868,6 +868,32 @@ def test_rule_regime_source_requires_the_rule_columns(
         run_backtest(inputs, fx.strategy(regime_source="rule"), config)
 
 
+def test_rule_regime_source_rejects_a_null_rule_probability(
+    config: ExperimentConfig,
+) -> None:
+    """A null ``rule_p_*`` cell is an invalid value, not a ``TypeError`` crash.
+
+    The real ``regime_probabilities.parquet`` carries 54 warm-up rows with null
+    rule probabilities, so the message a user sees matters: the engine must
+    report the signal date and the offending values.
+    """
+    null_date = fx.WINDOW_SIGNALS[0]
+    regime = fx.regime().with_columns(
+        pl.when(pl.col("signal_date") == null_date)
+        .then(pl.lit(None, dtype=pl.Float64))
+        .otherwise(pl.col("rule_p_normal"))
+        .alias("rule_p_normal")
+    )
+    inputs = replace(fx.inputs(), regime=regime)
+
+    with pytest.raises(ValueError, match=f"regime probabilities at {null_date}"):
+        run_backtest(inputs, fx.strategy(regime_source="rule"), config)
+
+    # The HMM arm never reads the rule columns, so the same frame runs normally.
+    hmm = run_backtest(inputs, fx.strategy(), config)
+    assert hmm.solves.height == len(fx.WINDOW_SIGNALS)
+
+
 def test_unknown_regime_source_is_rejected() -> None:
     with pytest.raises(ValueError, match="regime_source"):
         fx.strategy(regime_source="rolling")
