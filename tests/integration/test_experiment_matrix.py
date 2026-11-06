@@ -617,3 +617,98 @@ def test_stage_config_projections_cover_the_leaves_the_adapters_read() -> None:
     # ``run_backtest_stage`` reads ``folds.definitions[0].validate_start`` and
     # ``folds.final_test_end`` as the window it backtests.
     assert {"folds"} <= set(stage_definition("backtest").config_paths)
+
+
+# --------------------------------------------------------------------------- #
+# Reference window behind the CVaR budget scale
+# --------------------------------------------------------------------------- #
+def _reference_frames(first_signal: str, validate_start: str, n_days: int):
+    """A calendar of ``n_days`` trading days and one score row per signal."""
+    import datetime as _dt
+
+    import polars as pl
+
+    start = _dt.date.fromisoformat(first_signal)
+    days = [start + _dt.timedelta(days=index) for index in range(n_days)]
+    calendar = pl.DataFrame({"trade_date": days})
+    scores = pl.DataFrame(
+        {
+            "signal_date": days[::5],
+            "model_id": [FACTOR_MODEL_ID] * len(days[::5]),
+        }
+    )
+    return scores, calendar, _dt.date.fromisoformat(validate_start)
+
+
+def test_reference_window_starts_before_the_first_validation_signal() -> None:
+    """The budget scale needs training history, not the backtest window.
+
+    The adapter used to build the reference series over
+    ``[validate_start, final_test_end]``, so the first validation signal saw
+    only the handful of trading days between the window start and itself and
+    the 252-day calibration raised. The window must begin at the first date the
+    fixed-factor arm can be priced.
+    """
+    import datetime as _dt
+
+    from cvar_portfolio.pipeline.stages import _reference_window
+
+    scores, calendar, validate_start = _reference_frames("2017-01-02", "2021-01-04", 1500)
+    final_test_end = _dt.date(2026, 9, 30)
+
+    first, end = _reference_window(
+        scores,
+        calendar,
+        model=FACTOR_MODEL_ID,
+        validate_start=validate_start,
+        final_test_end=final_test_end,
+        scenarios=252,
+    )
+
+    assert first == _dt.date(2017, 1, 2)
+    assert first < validate_start
+    assert end == final_test_end
+
+
+def test_reference_window_rejects_too_little_training_history() -> None:
+    """A series that cannot fill one scenario window before validation stops."""
+    import datetime as _dt
+
+    from cvar_portfolio.pipeline.stages import PipelineError, _reference_window
+
+    scores, calendar, validate_start = _reference_frames("2020-12-27", "2021-01-04", 20)
+    with pytest.raises(PipelineError, match="calibration window"):
+        _reference_window(
+            scores,
+            calendar,
+            model=FACTOR_MODEL_ID,
+            validate_start=validate_start,
+            final_test_end=_dt.date(2026, 9, 30),
+            scenarios=252,
+        )
+
+
+def test_reference_window_requires_the_fixed_factor_arm() -> None:
+    """Without the reference scores the budget scale cannot be calibrated."""
+    import datetime as _dt
+
+    import polars as pl
+
+    from cvar_portfolio.pipeline.stages import PipelineError, _reference_window
+
+    _, calendar, validate_start = _reference_frames("2017-01-02", "2021-01-04", 1500)
+    scores = pl.DataFrame(
+        {
+            "signal_date": [validate_start],
+            "model_id": ["lambdarank"],
+        }
+    )
+    with pytest.raises(PipelineError, match="fixed-factor arm"):
+        _reference_window(
+            scores,
+            calendar,
+            model=FACTOR_MODEL_ID,
+            validate_start=validate_start,
+            final_test_end=_dt.date(2026, 9, 30),
+            scenarios=252,
+        )

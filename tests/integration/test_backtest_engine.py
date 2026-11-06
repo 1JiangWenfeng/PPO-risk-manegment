@@ -935,3 +935,51 @@ def test_reference_basket_writes_off_a_stale_price_after_five_days() -> None:
     written = days.index(fx.ZERO_WRITE_DATE)
     assert returns[carried] > -0.05
     assert returns[written] < -0.2
+
+
+def test_validation_signals_read_the_scale_from_their_fold_training_window(
+    config: ExperimentConfig,
+) -> None:
+    """A validation fold's budget must not be fitted on its own evaluation year.
+
+    Design §11.3 calibrates each fold's ``m`` on that fold's training period.
+    Before the fix the adapter passed no cap at all, so every signal of a
+    validation year re-read the scale up to its own month and the budget became
+    partly adaptive to the period under evaluation.
+    """
+    returns, dates = _probe_reference(shock_from=dt.date(2024, 1, 11))
+    fold_start = dt.date(2024, 1, 11)
+    folds = replace(
+        config.folds,
+        definitions=(
+            *(
+                replace(fold, validate_start=fold_start, validate_end=dt.date(2024, 1, 31))
+                for fold in config.folds.definitions[:1]
+            ),
+        ),
+    )
+    folded = replace(config, folds=folds)
+
+    capped = run_backtest(
+        replace(fx.inputs(), reference_returns=returns, reference_dates=dates),
+        fx.strategy(),
+        folded,
+    )
+    audit = _audit_by_signal(capped)
+    expected = _scale_oracle(folded, stop=7, shock_from=dt.date(2024, 1, 11))
+    for day in fx.WINDOW_SIGNALS:
+        assert audit[day]["scale"] == pytest.approx(expected, rel=1e-12)
+        assert audit[day]["scale_as_of"] == dt.date(2024, 1, 10)
+        assert audit[day]["scale_rows"] == 7
+
+    # The same window without a covering fold is the locked final test: the
+    # month anchor alone bounds it, so the 2024-01-11 observation enters.
+    final_test = run_backtest(
+        replace(fx.inputs(), reference_returns=returns, reference_dates=dates),
+        fx.strategy(),
+        config,
+    )
+    assert _audit_by_signal(final_test)[FIRST_SIGNAL]["scale_rows"] == 8
+    assert _audit_by_signal(final_test)[FIRST_SIGNAL]["scale_as_of"] == dt.date(
+        2024, 1, 11
+    )

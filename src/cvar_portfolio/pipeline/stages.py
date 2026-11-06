@@ -26,13 +26,20 @@ import hashlib
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import date as dt_date
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 import polars as pl
 
+from ..alpha.base import COL_MODEL_ID
 from ..config import ExperimentConfig, canonical_json
-from ..contracts import COL_TRADE_DATE, ArtifactManifest, sha256_file
+from ..contracts import (
+    COL_SIGNAL_DATE,
+    COL_TRADE_DATE,
+    ArtifactManifest,
+    sha256_file,
+)
 from ..paths import relative_to_repo
 
 if TYPE_CHECKING:  # pragma: no cover - typing only (run imports this module)
@@ -436,6 +443,69 @@ def run_alpha_stage(context: StageContext) -> Mapping[str, Path]:
     }
 
 
+def _reference_window(
+    scores: pl.DataFrame,
+    calendar: pl.DataFrame,
+    *,
+    model: str,
+    validate_start: dt_date,
+    final_test_end: dt_date,
+    scenarios: int,
+) -> tuple[dt_date, dt_date]:
+    """Window of the fixed-factor reference series behind the CVaR budget scale.
+
+    Design §11.3 calibrates the scale on the **training** reference returns, and
+    the engine reads them through ``ReferenceSeries.before(cutoff)``. The first
+    in-window signal's cutoff is that signal itself (it anchors its month), so
+    the series has to start early enough to leave ``scenarios`` daily returns
+    before it. Starting the series at ``validate_start`` instead would leave the
+    first signal with only the few observations between the window start and
+    itself, and the engine would reject the calibration.
+    """
+    signal_dates = (
+        scores.filter(pl.col(COL_MODEL_ID) == model)
+        .get_column(COL_SIGNAL_DATE)
+        .unique()
+        .sort()
+    )
+    if signal_dates.len() == 0:
+        raise PipelineError(
+            f"the score table has no {model!r} rows, so the CVaR budget "
+            "reference cannot be calibrated; the alpha stage must emit the "
+            "fixed-factor arm"
+        )
+    first = signal_dates.min()
+    in_window = [
+        day
+        for day in signal_dates.to_list()
+        if validate_start <= day <= final_test_end
+    ]
+    if not in_window:
+        raise PipelineError(
+            f"the {model!r} reference has no signal between {validate_start} "
+            f"and {final_test_end}, so the CVaR budget cannot be calibrated"
+        )
+    first_cutoff = in_window[0]
+    if first >= first_cutoff:
+        raise PipelineError(
+            f"the {model!r} reference starts at {first}, not before the first "
+            f"validation signal {first_cutoff}; the CVaR budget scale needs "
+            "training-window returns"
+        )
+    training_days = sum(
+        1
+        for day in calendar.get_column(COL_TRADE_DATE).to_list()
+        if first <= day < first_cutoff
+    )
+    if training_days < scenarios:
+        raise PipelineError(
+            f"only {training_days} trading day(s) of reference history precede "
+            f"the first validation signal {first_cutoff}, fewer than the "
+            f"{scenarios}-day calibration window"
+        )
+    return first, final_test_end
+
+
 def run_backtest_stage(context: StageContext) -> Mapping[str, Path]:
     """Run the weekly walk-forward backtest for the template's strategy."""
     from ..alpha.factors import FACTOR_MODEL_ID
@@ -478,17 +548,27 @@ def run_backtest_stage(context: StageContext) -> Mapping[str, Path]:
     )
     start = context.config.folds.definitions[0].validate_start
     end = context.config.folds.final_test_end
+    reference_start, reference_end = _reference_window(
+        scores,
+        calendar,
+        model=FACTOR_MODEL_ID,
+        validate_start=start,
+        final_test_end=end,
+        scenarios=context.config.cvar.scenarios,
+    )
     reference = reference_daily_returns(
         panel,
         calendar,
         scores,
-        start=start,
-        end=end,
+        start=reference_start,
+        end=reference_end,
         candidates=context.config.candidates.count,
         model=FACTOR_MODEL_ID,
     )
     reference_dates = tuple(
-        day for day in calendar["trade_date"].to_list() if start <= day <= end
+        day
+        for day in calendar[COL_TRADE_DATE].to_list()
+        if reference_start <= day <= reference_end
     )
 
     artifacts = run_backtest(

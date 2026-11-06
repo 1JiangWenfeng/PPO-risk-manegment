@@ -377,9 +377,11 @@ class BacktestInputs:
             series is the trailing block of calendar trading days ending on the
             last trading day strictly before ``start``.
         scale_history_end: Latest date the budget scale may read, exclusive.
-            ``None`` lets the scale expand up to each retrain date; Stage 5
-            passes a validation fold's ``train_end`` so the fold's budget is
-            fitted on its training window only (design §11.3).
+            ``None`` lets the scale expand up to each retrain date. On top of
+            this cap the engine always bounds a validation signal at its fold's
+            ``validate_start``, so a fold's budget is fitted on its training
+            window only (design §11.3); the input remains for callers that price
+            a single boundary (Stage 5 passes a fold's ``train_end``).
     """
 
     panel: pl.DataFrame
@@ -1063,6 +1065,23 @@ def _month_anchors(days: Sequence[dt.date]) -> dict[dt.date, dt.date]:
         first.setdefault(key, day)
         anchors[day] = first[key]
     return anchors
+
+
+def _fold_scale_cap(
+    config: ExperimentConfig, day: dt.date
+) -> dt.date | None:
+    """Exclusive scale cutoff of the validation fold that contains ``day``.
+
+    Design §11.3 fits each validation fold's scale on that fold's *training*
+    period: every 2021 signal must read ``m`` from 2017-2020, not from the 2021
+    returns it is being evaluated on. A signal outside every validation window
+    (the locked final test) returns ``None`` and lets the monthly retrain date
+    bound the window instead.
+    """
+    for definition in config.folds.definitions:
+        if definition.validate_start <= day <= definition.validate_end:
+            return definition.validate_start
+    return None
 
 
 def _scale_window_end(
@@ -1797,6 +1816,14 @@ def run_backtest(
             continue
 
         view = AsOfView.from_inputs(inputs, day)
+        caps = [
+            cap
+            for cap in (
+                _fold_scale_cap(config, day),
+                inputs.scale_history_end,
+            )
+            if cap is not None
+        ]
         plan = plan_signal(
             view,
             ledger,
@@ -1805,7 +1832,7 @@ def run_backtest(
             grid,
             reference,
             scale_anchor=anchors[day],
-            scale_history_end=inputs.scale_history_end,
+            scale_history_end=min(caps) if caps else None,
         )
         if plan.no_signal:
             # Design §18: an unusable score is a recorded fallback, not a reason
