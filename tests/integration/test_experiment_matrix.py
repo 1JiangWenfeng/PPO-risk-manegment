@@ -15,16 +15,28 @@ Task 3a adds only these config-loading cases; Task 3b appends the matrix runs.
 
 from __future__ import annotations
 
-import copy
-from collections.abc import Mapping
+import json
 from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 
 from cvar_portfolio.alpha.factors import FACTOR_MODEL_ID
 from cvar_portfolio.config import ExperimentConfig, load_config, load_config_mapping
+from cvar_portfolio.pipeline.run import (
+    APPROVED_DIMENSIONS,
+    METADATA_KEYS,
+    STRATEGY_TEMPLATE_KEYS,
+    SUITES,
+    FrozenOverlayError,
+    RunSpec,
+    build_experiment_matrix,
+    changed_leaf_paths as _changed_leaves,
+    deep_merge as _deep_merge,
+    flatten_leaves as _leaf_values,
+    load_yaml_mapping as _load,
+    without_metadata as _without_metadata,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONFIGS = REPO_ROOT / "configs"
@@ -32,25 +44,9 @@ MAIN = CONFIGS / "main.yaml"
 ABLATIONS = CONFIGS / "ablations"
 ROBUSTNESS = CONFIGS / "robustness"
 
-#: Top-level overlay keys that are pipeline metadata, never config sections.
-METADATA_KEYS = frozenset({"extends", "suite", "label", "strategy", "runs"})
-
-#: Keys the pipeline strategy template accepts (``configs/main.yaml`` strategy
-#: keeps gamma/rho/selection_source, which are never template keys).
-STRATEGY_TEMPLATE_KEYS = frozenset(
-    {
-        "alpha_source",
-        "score_mode",
-        "method",
-        "dynamic_budget",
-        "static_state",
-        "multipliers",
-        "regime_source",
-        "scale_refit",
-    }
-)
-
-SUITES = frozenset({"core", "comparison", "robustness"})
+#: ``METADATA_KEYS``, ``STRATEGY_TEMPLATE_KEYS``, ``SUITES`` and the YAML merge
+#: helpers are imported from :mod:`cvar_portfolio.pipeline.run`, which owns the
+#: overlay convention; these tests pin the behaviour of those same helpers.
 
 ABLATION_OVERLAYS = ("static_cvar", "factor_alpha", "soft_cvar", "rule_regime", "regression")
 ROBUSTNESS_OVERLAYS = ("risk", "cost", "turnover", "universe")
@@ -101,68 +97,12 @@ MAIN_LEAF_VALUES: dict[tuple[Any, ...], float] = {
 }
 
 
-def _load(path: Path) -> dict[str, Any]:
-    document = yaml.safe_load(path.read_text(encoding="utf-8"))
-    assert isinstance(document, Mapping), f"{path} is not a YAML mapping"
-    return dict(document)
-
-
-def _deep_merge(base: Any, overlay: Any) -> Any:
-    """Recursively merge ``overlay`` onto ``base`` without mutating either."""
-    if isinstance(base, Mapping) and isinstance(overlay, Mapping):
-        merged = copy.deepcopy(dict(base))
-        for key, value in overlay.items():
-            if key in merged:
-                merged[key] = _deep_merge(merged[key], value)
-            else:
-                merged[key] = copy.deepcopy(value)
-        return merged
-    return copy.deepcopy(overlay)
-
-
-def _without_metadata(document: Mapping[str, Any]) -> dict[str, Any]:
-    return {key: value for key, value in document.items() if key not in METADATA_KEYS}
-
-
 def _resolve(path: Path) -> dict[str, Any]:
     """Resolve ``extends`` and deep-merge the overlay's config sections."""
     overlay = _load(path)
     base_path = (path.parent / str(overlay["extends"])).resolve()
     assert base_path == MAIN.resolve(), f"{path} extends {base_path}, not main.yaml"
     return _deep_merge(_load(base_path), _without_metadata(overlay))
-
-
-def _leaf_values(
-    node: Any, prefix: tuple[Any, ...] = ()
-) -> dict[tuple[Any, ...], Any]:
-    if isinstance(node, Mapping):
-        if not node:
-            return {prefix: {}}
-        values: dict[tuple[Any, ...], Any] = {}
-        for key, value in node.items():
-            values.update(_leaf_values(value, (*prefix, key)))
-        return values
-    if isinstance(node, list):
-        if not node:
-            return {prefix: []}
-        values = {}
-        for index, value in enumerate(node):
-            values.update(_leaf_values(value, (*prefix, index)))
-        return values
-    return {prefix: node}
-
-
-def _changed_leaves(
-    base: Mapping[str, Any], candidate: Mapping[str, Any]
-) -> set[tuple[Any, ...]]:
-    base_values = _leaf_values(base)
-    candidate_values = _leaf_values(candidate)
-    changed = {
-        path
-        for path, value in candidate_values.items()
-        if path not in base_values or base_values[path] != value
-    }
-    return changed | (set(base_values) - set(candidate_values))
 
 
 @pytest.fixture(scope="module")
@@ -371,3 +311,290 @@ def test_robustness_grid_perturbs_the_main_base_values(
         for run in _load(path)["runs"]
     }
     assert declared == set(RUN_LEAF_VALUES)
+
+
+# --------------------------------------------------------------------------- #
+# Frozen run matrix (Task 3b)
+# --------------------------------------------------------------------------- #
+@pytest.fixture(scope="module")
+def matrix(config: ExperimentConfig) -> list[RunSpec]:
+    return build_experiment_matrix(config, ALL_OVERLAYS)
+
+
+def _config_value(config: ExperimentConfig, dotted: str) -> Any:
+    node: Any = config
+    for part in dotted.split("."):
+        node = getattr(node, part)
+    return node
+
+
+def _write_overlay(
+    directory: Path, name: str, document: dict[str, Any]
+) -> Path:
+    """Write a temporary overlay whose base is the frozen ``configs/main.yaml``.
+
+    JSON is valid YAML, so the orchestrator reads it through the same
+    :func:`load_yaml_mapping` path as the committed overlays.
+    """
+    path = directory / f"{name}.json"
+    path.write_text(
+        json.dumps({"extends": MAIN.as_posix(), **document}),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_matrix_has_exactly_four_core_runs(matrix: list[RunSpec]) -> None:
+    core = [spec for spec in matrix if spec.kind == "core"]
+    assert [spec.label for spec in core] == [
+        "main",
+        "static_cvar",
+        "factor_alpha",
+        "soft_cvar",
+    ]
+    assert matrix[0] is core[0]
+    assert core[0].overlay is None
+    assert core[0].changed_paths == ()
+    assert core[0].dimension is None
+    for spec in core[1:]:
+        assert spec.dimension is None
+        assert spec.overlay is not None
+        assert spec.changed_paths == ()
+
+
+def test_core_ablations_change_the_strategy_not_the_config(
+    matrix: list[RunSpec],
+) -> None:
+    main = matrix[0]
+    for spec in matrix[1:]:
+        if spec.kind != "core":
+            continue
+        assert spec.config.fingerprint() == main.config_hash
+        assert spec.config_hash == main.config_hash
+        # strategy_hash covers the template, so every arm is a distinct run.
+        assert spec.strategy_hash != main.strategy_hash
+        assert spec.run_id != main.run_id
+
+
+def test_matrix_has_exactly_two_comparison_runs(matrix: list[RunSpec]) -> None:
+    comparisons = [spec for spec in matrix if spec.kind == "comparison"]
+    assert [spec.label for spec in comparisons] == ["rule_regime", "regression_alpha"]
+    for spec in comparisons:
+        assert spec.dimension is None
+        assert spec.changed_paths == ()
+        assert spec.config_hash == matrix[0].config_hash
+        assert spec.strategy_hash != matrix[0].strategy_hash
+
+
+def test_matrix_has_exactly_ten_robustness_runs(matrix: list[RunSpec]) -> None:
+    robustness = [spec for spec in matrix if spec.kind == "robustness"]
+    assert len(robustness) == 10
+    assert {spec.label for spec in robustness} == set(RUN_LEAF_VALUES)
+
+    for spec in robustness:
+        assert spec.dimension in APPROVED_DIMENSIONS
+        approved = set(APPROVED_DIMENSIONS[spec.dimension])
+        assert {
+            ".".join(str(part) for part in leaf)
+            for leaf in RUN_LEAF_VALUES[spec.label]
+        } <= approved
+
+        # The pinned magnitudes, read back from the validated run config.
+        for leaf, value in RUN_LEAF_VALUES[spec.label].items():
+            dotted = ".".join(str(part) for part in leaf)
+            assert _config_value(spec.config, dotted) == value, (
+                f"{spec.label} sets {dotted} to "
+                f"{_config_value(spec.config, dotted)}, expected {value}"
+            )
+
+        # A run changes exactly the leaves whose value moved away from main; a
+        # risk run may repeat main's own value in the other leaf, so the
+        # *dimension* (not the run) is what must cover the approved leaf set.
+        expected = {
+            ".".join(str(part) for part in leaf)
+            for leaf, value in RUN_LEAF_VALUES[spec.label].items()
+            if MAIN_LEAF_VALUES[leaf] != value
+        }
+        assert set(spec.changed_paths) == expected
+        assert spec.changed_paths == tuple(sorted(expected))
+        assert expected <= approved
+        assert spec.config.fingerprint() == spec.config_hash
+        assert spec.config_hash != matrix[0].config_hash
+        assert spec.run_id != matrix[0].run_id
+
+
+def test_matrix_is_sixteen_unique_runs(matrix: list[RunSpec]) -> None:
+    assert len(matrix) == 16
+    assert len({spec.run_id for spec in matrix}) == len(matrix)
+    hexdigits = set("0123456789abcdef")
+    for spec in matrix:
+        assert len(spec.run_id) == 16
+        assert set(spec.run_id) <= hexdigits
+        assert len(spec.config_hash) == 16
+        assert len(spec.strategy_hash) == 16
+
+
+#: A frozen field smuggled into an overlay, and the text the rejection must name.
+SMUGGLED_FIELDS: dict[str, tuple[dict[str, Any], str]] = {
+    "final_test_start": (
+        {"folds": {"final_test_start": "2025-01-01"}},
+        "folds.final_test_start",
+    ),
+    "final_test_end": (
+        {"folds": {"final_test_end": "2025-06-30"}},
+        "folds.final_test_end",
+    ),
+    "lambdarank": (
+        {"alpha": {"lambdarank": {"n_estimators": 500}}},
+        "alpha.lambdarank",
+    ),
+    "fixed_factors": (
+        {"alpha": {"fixed_factors": [{"name": "momentum_20", "sign": -1}]}},
+        "alpha.fixed_factors",
+    ),
+}
+
+
+@pytest.mark.parametrize("key", sorted(SMUGGLED_FIELDS))
+def test_core_overlay_cannot_smuggle_a_frozen_field(
+    config: ExperimentConfig, tmp_path: Path, key: str
+) -> None:
+    body, expected = SMUGGLED_FIELDS[key]
+    path = _write_overlay(
+        tmp_path,
+        f"core-{key}",
+        {"suite": "core", "label": f"evil_{key}", **body},
+    )
+    with pytest.raises(FrozenOverlayError) as excinfo:
+        build_experiment_matrix(config, [path])
+    message = str(excinfo.value)
+    assert expected in message
+    assert path.name in message
+
+
+@pytest.mark.parametrize("key", sorted(SMUGGLED_FIELDS))
+def test_robustness_run_cannot_smuggle_a_frozen_field(
+    config: ExperimentConfig, tmp_path: Path, key: str
+) -> None:
+    body, expected = SMUGGLED_FIELDS[key]
+    path = _write_overlay(
+        tmp_path,
+        f"robustness-{key}",
+        {
+            "suite": "robustness",
+            "runs": [
+                {
+                    "label": f"evil_{key}",
+                    "dimension": "cost",
+                    "cost": {"per_side_rate": 0.002},
+                    **body,
+                }
+            ],
+        },
+    )
+    with pytest.raises(FrozenOverlayError) as excinfo:
+        build_experiment_matrix(config, [path])
+    assert expected in str(excinfo.value)
+
+
+def test_robustness_dimension_must_be_approved(
+    config: ExperimentConfig, tmp_path: Path
+) -> None:
+    path = _write_overlay(
+        tmp_path,
+        "bad-dimension",
+        {
+            "suite": "robustness",
+            "runs": [
+                {
+                    "label": "leverage_2",
+                    "dimension": "leverage",
+                    "turnover": {"cap": 0.60},
+                }
+            ],
+        },
+    )
+    with pytest.raises(FrozenOverlayError, match="leverage"):
+        build_experiment_matrix(config, [path])
+
+
+def test_strategy_template_rejects_config_derived_fields(
+    config: ExperimentConfig, tmp_path: Path
+) -> None:
+    """``gamma`` stays the run config's own value, never a template override."""
+    path = _write_overlay(
+        tmp_path,
+        "explicit-gamma",
+        {
+            "suite": "core",
+            "label": "explicit_gamma",
+            "strategy": {"gamma": 2.0},
+        },
+    )
+    with pytest.raises(FrozenOverlayError) as excinfo:
+        build_experiment_matrix(config, [path])
+    assert "gamma" in str(excinfo.value)
+
+
+def test_duplicate_experiments_collapse_keeping_the_first_label(
+    config: ExperimentConfig, tmp_path: Path
+) -> None:
+    first = _write_overlay(
+        tmp_path,
+        "first-soft",
+        {"suite": "core", "label": "first_soft", "strategy": {"method": "soft"}},
+    )
+    second = _write_overlay(
+        tmp_path,
+        "second-soft",
+        {"suite": "core", "label": "second_soft", "strategy": {"method": "soft"}},
+    )
+    specs = build_experiment_matrix(config, [first, second])
+    assert [spec.label for spec in specs] == ["main", "first_soft"]
+
+    # The surviving run is the same experiment as the committed soft_cvar arm.
+    frozen = build_experiment_matrix(config, ALL_OVERLAYS)
+    soft_cvar = next(spec for spec in frozen if spec.label == "soft_cvar")
+    assert specs[1].run_id == soft_cvar.run_id
+    assert specs[1].strategy_hash == soft_cvar.strategy_hash
+
+    # An overlay that changes nothing collapses into the main run itself.
+    plain = _write_overlay(tmp_path, "plain", {"suite": "core", "label": "plain"})
+    collapsed = build_experiment_matrix(config, [plain])
+    assert [spec.label for spec in collapsed] == ["main"]
+    assert collapsed[0].run_id == specs[0].run_id
+
+
+def test_run_ids_are_stable_and_sensitive_to_the_cost_rate(
+    config: ExperimentConfig, tmp_path: Path
+) -> None:
+    first = build_experiment_matrix(config, ALL_OVERLAYS)
+    second = build_experiment_matrix(config, ALL_OVERLAYS)
+    assert [spec.run_id for spec in first] == [spec.run_id for spec in second]
+
+    path = _write_overlay(
+        tmp_path,
+        "cost-copy",
+        {
+            "suite": "robustness",
+            "runs": [
+                {
+                    "label": "cost_20bp_copy",
+                    "dimension": "cost",
+                    "cost": {"per_side_rate": 0.020},
+                }
+            ],
+        },
+    )
+    specs = build_experiment_matrix(config, [path])
+    main, changed = specs
+    assert changed.label == "cost_20bp_copy"
+    assert changed.changed_paths == ("cost.per_side_rate",)
+    # Cost enters both the config fingerprint and the resolved strategy.
+    assert changed.config_hash != main.config_hash
+    assert changed.strategy_hash != main.strategy_hash
+    assert changed.run_id != main.run_id
+
+    # The identical experiment already in the matrix gets the identical id.
+    frozen = next(spec for spec in first if spec.label == "cost_20bp")
+    assert changed.run_id == frozen.run_id

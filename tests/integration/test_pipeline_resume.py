@@ -1,0 +1,923 @@
+"""Pipeline orchestration: resume, manifests, locking and adapter wiring.
+
+The resume tests inject fake runners (deterministic text artifacts) so stage
+statuses and call counts are the only thing under test. The adapter tests at
+the bottom call the production adapters: the ``data``/``features``/``regime``/
+``alpha`` adapters at call-sequence level (their real inputs need the full
+history of Stage 1-3 and the locked final-test window), and the ``backtest`` /
+``evaluate`` adapters end to end on the synthetic frames of
+``tests/integration/backtest_fixtures.py``.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import polars as pl
+import pytest
+
+import cvar_portfolio.pipeline.stages as stages_module
+from cvar_portfolio.alpha.factors import FACTOR_MODEL_ID
+from cvar_portfolio.config import ExperimentConfig, load_config
+from cvar_portfolio.contracts import sha256_file
+from cvar_portfolio.paths import REPO_ROOT
+from cvar_portfolio.pipeline import run as pipeline_run
+from cvar_portfolio.pipeline.run import (
+    PipelineLockError,
+    RunSpec,
+    build_experiment_matrix,
+    freeze_lock,
+    run_pipeline,
+    verify_lock,
+    verify_manifest,
+)
+from cvar_portfolio.pipeline.stages import (
+    STAGES,
+    STAGE_NAMES,
+    StageContext,
+    StageRunner,
+    stage_definition,
+)
+
+MAIN_CONFIG = REPO_ROOT / "configs" / "main.yaml"
+
+#: Bytes a fake ``data`` runner records as the source-parquet hash.
+SOURCE_HASH = "5c" * 32
+
+
+# --------------------------------------------------------------------------- #
+# Fake runners
+# --------------------------------------------------------------------------- #
+class FakeRunner:
+    """Write deterministic text files for a stage and record its call."""
+
+    def __init__(
+        self, stage: str, calls: list[str], source_hash: str = SOURCE_HASH
+    ) -> None:
+        self.stage = stage
+        self.calls = calls
+        self.source_hash = source_hash
+
+    def __call__(self, context: StageContext) -> dict[str, Path]:
+        self.calls.append(self.stage)
+        outputs: dict[str, Path] = {}
+        for index, name in enumerate(stage_definition(self.stage).outputs):
+            path = context.directory / name
+            path.write_text(
+                f"{context.run_id}:{self.stage}:{name}:{index}\n",
+                encoding="utf-8",
+            )
+            outputs[name] = path
+        if self.stage == "data":
+            sidecar = context.directory / "panel.parquet.manifest.json"
+            sidecar.write_text(
+                json.dumps({"source_hash": self.source_hash}), encoding="utf-8"
+            )
+        return outputs
+
+
+def fake_registry(calls: list[str]) -> dict[str, StageRunner]:
+    return {stage.name: FakeRunner(stage.name, calls) for stage in STAGES}
+
+
+def _respec(spec: RunSpec, config: ExperimentConfig) -> RunSpec:
+    """Rebuild ``spec`` around ``config`` through the orchestrator's factory.
+
+    Going through :func:`pipeline.run._make_spec` keeps ``config_hash``,
+    ``strategy_hash`` and ``run_id`` consistent with the new configuration, so
+    the only thing that moves is what the test changes.
+    """
+    return pipeline_run._make_spec(
+        label=spec.label,
+        kind=spec.kind,
+        dimension=spec.dimension,
+        config=config,
+        template=spec.template,
+        overlay=spec.overlay,
+        changed_paths=spec.changed_paths,
+    )
+
+
+def _change(config: ExperimentConfig, section: str, **updates: Any) -> ExperimentConfig:
+    return replace(config, **{section: replace(getattr(config, section), **updates)})
+
+
+@pytest.fixture(scope="module")
+def config() -> ExperimentConfig:
+    return load_config(MAIN_CONFIG)
+
+
+@pytest.fixture()
+def spec(config: ExperimentConfig) -> RunSpec:
+    """The main run: the default template on the frozen configuration."""
+    return build_experiment_matrix(config, [])[0]
+
+
+@pytest.fixture()
+def root(tmp_path: Path) -> Path:
+    return tmp_path / "runs"
+
+
+def _statuses(manifest: pipeline_run.RunManifest) -> dict[str, str]:
+    return {record.name: record.status for record in manifest.stages}
+
+
+# --------------------------------------------------------------------------- #
+# Resume
+# --------------------------------------------------------------------------- #
+def test_resume_reuses_every_verified_stage(
+    spec: RunSpec, root: Path
+) -> None:
+    first_calls: list[str] = []
+    first = run_pipeline(spec, registry=fake_registry(first_calls), root=root)
+    assert first_calls == list(STAGE_NAMES)
+    assert [record.name for record in first.stages] == list(STAGE_NAMES)
+    assert set(_statuses(first).values()) == {"ran"}
+    manifest_path = root / spec.run_id / "manifest.json"
+    assert manifest_path.is_file()
+
+    second_calls: list[str] = []
+    second = run_pipeline(spec, registry=fake_registry(second_calls), root=root)
+    assert second_calls == []
+    assert set(_statuses(second).values()) == {"reused"}
+    assert [record.key for record in second.stages] == [
+        record.key for record in first.stages
+    ]
+
+
+@pytest.mark.parametrize("breakage", ["append-byte", "delete"])
+def test_broken_artifact_reruns_it_and_every_downstream_stage(
+    spec: RunSpec, root: Path, breakage: str
+) -> None:
+    first = run_pipeline(spec, registry=fake_registry([]), root=root)
+    regime = next(record for record in first.stages if record.name == "regime")
+    corrupt = next(
+        artifact
+        for artifact in regime.artifacts
+        if Path(artifact.path).name == "regime_probabilities.parquet"
+    )
+    target = REPO_ROOT / corrupt.path
+    assert target.is_file()
+    if breakage == "append-byte":
+        target.write_bytes(target.read_bytes() + b"x")
+    else:
+        target.unlink()
+
+    calls: list[str] = []
+    second = run_pipeline(spec, registry=fake_registry(calls), root=root)
+    # The upstream stages are untouched; regime reruns because its artifact no
+    # longer matches, and the dirty rule reruns every dependent even though
+    # their own keys did not move.
+    assert calls == ["regime", "alpha", "backtest", "evaluate"]
+    assert _statuses(second) == {
+        "data": "reused",
+        "features": "reused",
+        "regime": "ran",
+        "alpha": "ran",
+        "backtest": "ran",
+        "evaluate": "ran",
+    }
+    # The keys themselves are unchanged: only the artifacts had to be rebuilt.
+    assert [record.key for record in second.stages] == [
+        record.key for record in first.stages
+    ]
+
+
+def test_alpha_config_change_reruns_alpha_and_downstream(
+    spec: RunSpec, root: Path
+) -> None:
+    run_pipeline(spec, registry=fake_registry([]), root=root)
+
+    changed = _change(spec.config, "folds", purge_trading_days=10)
+    calls: list[str] = []
+    manifest = run_pipeline(
+        _respec(spec, changed), registry=fake_registry(calls), root=root
+    )
+    assert changed.folds.purge_trading_days != spec.config.folds.purge_trading_days
+    assert calls == ["alpha", "backtest", "evaluate"]
+    assert _statuses(manifest) == {
+        "data": "reused",
+        "features": "reused",
+        "regime": "reused",
+        "alpha": "ran",
+        "backtest": "ran",
+        "evaluate": "ran",
+    }
+
+
+def test_evaluation_change_reruns_only_evaluate(
+    spec: RunSpec, root: Path
+) -> None:
+    run_pipeline(spec, registry=fake_registry([]), root=root)
+
+    bootstrap = replace(
+        spec.config.evaluation.bootstrap,
+        repetitions=spec.config.evaluation.bootstrap.repetitions + 1,
+    )
+    changed = replace(
+        spec.config,
+        evaluation=replace(spec.config.evaluation, bootstrap=bootstrap),
+    )
+    calls: list[str] = []
+    manifest = run_pipeline(
+        _respec(spec, changed), registry=fake_registry(calls), root=root
+    )
+    assert calls == ["evaluate"]
+    assert _statuses(manifest) == {
+        "data": "reused",
+        "features": "reused",
+        "regime": "reused",
+        "alpha": "reused",
+        "backtest": "reused",
+        "evaluate": "ran",
+    }
+
+
+def test_no_resume_reruns_every_stage(spec: RunSpec, root: Path) -> None:
+    first = run_pipeline(spec, registry=fake_registry([]), root=root)
+    calls: list[str] = []
+    second = run_pipeline(
+        spec, resume=False, registry=fake_registry(calls), root=root
+    )
+    assert calls == list(STAGE_NAMES)
+    assert set(_statuses(second).values()) == {"ran"}
+    assert [record.key for record in second.stages] == [
+        record.key for record in first.stages
+    ]
+
+
+def test_two_identical_runs_produce_equal_manifests(
+    spec: RunSpec, root: Path
+) -> None:
+    first = run_pipeline(spec, resume=False, registry=fake_registry([]), root=root)
+    second = run_pipeline(spec, resume=False, registry=fake_registry([]), root=root)
+    # created_utc and elapsed_seconds are excluded from equality.
+    assert first == second
+    assert first.created_utc != ""
+    assert first.stages == second.stages
+
+
+# --------------------------------------------------------------------------- #
+# Manifest and verification
+# --------------------------------------------------------------------------- #
+def test_manifest_records_every_identity_and_verifies(
+    spec: RunSpec, root: Path
+) -> None:
+    manifest = run_pipeline(spec, registry=fake_registry([]), root=root)
+    assert manifest.run_id == spec.run_id
+    assert manifest.label == "main"
+    assert manifest.kind == "core"
+    assert manifest.config_hash == spec.config_hash
+    assert manifest.strategy_hash == spec.strategy_hash
+    assert manifest.code_hash == stages_module.code_hash()
+    assert manifest.source_hash == SOURCE_HASH
+    assert len(manifest.artifacts) == sum(
+        len(stage.outputs) for stage in STAGES
+    )
+    for artifact in manifest.artifacts:
+        path = REPO_ROOT / artifact.path
+        assert path.is_file()
+        assert sha256_file(path) == artifact.content_hash
+        assert path.stat().st_size == artifact.byte_size
+
+    # The manifest round-trips through its deterministic JSON form.
+    restored = pipeline_run.RunManifest.from_dict(
+        json.loads((root / spec.run_id / "manifest.json").read_text("utf-8"))
+    )
+    assert restored == manifest
+
+    report = verify_manifest(spec.run_id, root=root)
+    assert report.ok
+    assert report.checked == len(manifest.artifacts)
+    assert report.failures == ()
+    assert len(report.manifest_hash) == 64
+
+
+def test_verify_manifest_names_a_truncated_artifact(
+    spec: RunSpec, root: Path
+) -> None:
+    manifest = run_pipeline(spec, registry=fake_registry([]), root=root)
+    backtest = next(record for record in manifest.stages if record.name == "backtest")
+    artifact = next(
+        item for item in backtest.artifacts if Path(item.path).name == "daily.parquet"
+    )
+    target = REPO_ROOT / artifact.path
+    target.write_bytes(b"trunc")
+
+    report = verify_manifest(spec.run_id, root=root)
+    assert not report.ok
+    assert any("daily.parquet" in failure for failure in report.failures)
+
+
+def test_verify_manifest_reports_a_missing_run(spec: RunSpec, root: Path) -> None:
+    report = verify_manifest(spec.run_id, root=root)
+    assert not report.ok
+    assert report.checked == 0
+    assert any("missing manifest" in failure for failure in report.failures)
+
+
+def test_verify_manifest_detects_a_tampered_stage_key(
+    spec: RunSpec, root: Path
+) -> None:
+    manifest = run_pipeline(spec, registry=fake_registry([]), root=root)
+    record = manifest.stages[0]
+    payload_path = root / "_stages" / record.name / record.key / "key.json"
+    payload = json.loads(payload_path.read_text(encoding="utf-8"))
+    payload["stage"] = "tampered"
+    payload_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    report = verify_manifest(spec.run_id, root=root)
+    assert not report.ok
+    assert any(
+        "stage key mismatch" in failure and record.name in failure
+        for failure in report.failures
+    )
+
+
+# --------------------------------------------------------------------------- #
+# Locking
+# --------------------------------------------------------------------------- #
+def test_freeze_lock_and_verify_lock_detect_a_cost_mutation(
+    spec: RunSpec, root: Path
+) -> None:
+    lock_path = freeze_lock([spec], root=root)
+    payload = json.loads(lock_path.read_text(encoding="utf-8"))
+    assert payload["runs"][0]["run_id"] == spec.run_id
+    assert payload["runs"][0]["strategy_hash"] == spec.strategy_hash
+    assert payload["selections"] == {
+        "gamma": spec.config.strategy.gamma,
+        "rho": spec.config.strategy.rho,
+        "selection_source": spec.config.strategy.selection_source,
+    }
+
+    verify_lock([spec], root=root)
+
+    mutated = _respec(spec, _change(spec.config, "cost", per_side_rate=0.002))
+    assert mutated.run_id != spec.run_id
+    with pytest.raises(PipelineLockError, match="does not match"):
+        verify_lock([mutated], root=root)
+
+
+def test_verify_lock_refuses_to_start_without_a_lock(
+    spec: RunSpec, tmp_path: Path
+) -> None:
+    with pytest.raises(PipelineLockError, match="no frozen matrix lock"):
+        verify_lock([spec], root=tmp_path / "empty")
+
+
+def test_verify_lock_detects_tampered_selections(
+    spec: RunSpec, root: Path
+) -> None:
+    lock_path = freeze_lock([spec], root=root)
+    payload = json.loads(lock_path.read_text(encoding="utf-8"))
+    payload["selections"]["gamma"] = float(payload["selections"]["gamma"]) + 1.0
+    lock_path.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(PipelineLockError, match="records selections"):
+        verify_lock([spec], root=root)
+
+
+# --------------------------------------------------------------------------- #
+# Adapter wiring: data / features / regime / alpha (call sequence only)
+# --------------------------------------------------------------------------- #
+def _write_frame(path: Path, frame: pl.DataFrame) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    frame.write_parquet(path)
+    return path
+
+
+def _context(
+    directory: Path,
+    config: ExperimentConfig,
+    upstream: dict[str, dict[str, Path]],
+) -> StageContext:
+    directory.mkdir(parents=True, exist_ok=True)
+    spec = pipeline_run._make_spec(
+        label="adapter",
+        kind="core",
+        dimension=None,
+        config=config,
+        template=pipeline_run.StrategyTemplate(),
+        overlay=None,
+        changed_paths=(),
+    )
+    return StageContext(
+        run_id=spec.run_id,
+        config=config,
+        template=spec.template,
+        directory=directory,
+        upstream=upstream,
+    )
+
+
+def test_data_adapter_calls_panel_calendar_and_stage1(
+    spec: RunSpec, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cvar_portfolio.data import calendar as calendar_module
+    from cvar_portfolio.data import labels as labels_module
+    from cvar_portfolio.data import panel as panel_module
+
+    source = tmp_path / "source.parquet"
+    source.write_bytes(b"not read: build_daily_panel is patched")
+    config = replace(spec.config, data=replace(spec.config.data, source_path=str(source)))
+    calls: list[tuple[Any, ...]] = []
+
+    def fake_panel(source_path: Path, output: Path, cfg: ExperimentConfig) -> Any:
+        calls.append(("build_daily_panel", Path(source_path), Path(output), cfg))
+        pl.DataFrame({"trade_date": [dt.date(2024, 1, 2)]}).write_parquet(output)
+        return SimpleNamespace(source_hash=SOURCE_HASH)
+
+    def fake_calendar(dates: pl.Series) -> pl.DataFrame:
+        calls.append(("build_trading_calendar", dates))
+        return pl.DataFrame({"trade_date": dates.to_list(), "week_id": [1]})
+
+    def fake_stage1(
+        panel_path: Path,
+        calendar_path: Path,
+        directory: Path,
+        cfg: ExperimentConfig,
+        *,
+        source_hash: str,
+        write_labels: bool,
+    ) -> None:
+        calls.append(
+            (
+                "build_stage1_artifacts",
+                Path(panel_path),
+                Path(calendar_path),
+                Path(directory),
+                cfg,
+                source_hash,
+                write_labels,
+            )
+        )
+        _write_frame(
+            directory / "universe" / "weekly_universe.parquet",
+            pl.DataFrame({"signal_date": [dt.date(2024, 1, 2)]}),
+        )
+        _write_frame(
+            directory / "labels" / "weekly_labels.parquet",
+            pl.DataFrame({"signal_date": [dt.date(2024, 1, 2)]}),
+        )
+
+    monkeypatch.setattr(panel_module, "build_daily_panel", fake_panel)
+    monkeypatch.setattr(calendar_module, "build_trading_calendar", fake_calendar)
+    monkeypatch.setattr(labels_module, "build_stage1_artifacts", fake_stage1)
+
+    context = _context(tmp_path / "data", config, {})
+    outputs = stages_module.run_data_stage(context)
+
+    assert [call[0] for call in calls] == [
+        "build_daily_panel",
+        "build_trading_calendar",
+        "build_stage1_artifacts",
+    ]
+    _, panel_source, panel_output, panel_config = calls[0]
+    assert panel_source == source
+    assert panel_output == context.directory / "panel.parquet"
+    assert panel_config is config
+    assert calls[1][1].to_list() == [dt.date(2024, 1, 2)]
+    _, panel_input, calendar_input, directory, stage1_config, source_hash, labels = calls[2]
+    assert panel_input == context.directory / "panel.parquet"
+    assert calendar_input == context.directory / "calendar.parquet"
+    assert directory == context.directory
+    assert stage1_config is config
+    assert source_hash == SOURCE_HASH
+    assert labels is True
+
+    assert set(outputs) == set(stage_definition("data").outputs)
+    for name in stage_definition("data").outputs:
+        assert outputs[name] == context.directory / name
+        assert outputs[name].is_file()
+
+
+def test_features_adapter_calls_market_then_stock(
+    spec: RunSpec, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cvar_portfolio.features import market as market_module
+    from cvar_portfolio.features import stock as stock_module
+
+    upstream_dir = tmp_path / "upstream" / "data"
+    panel = _write_frame(
+        upstream_dir / "panel.parquet",
+        pl.DataFrame({"ts_code": ["AAA"], "trade_date": [dt.date(2024, 1, 2)]}),
+    )
+    universe = _write_frame(
+        upstream_dir / "universe.parquet",
+        pl.DataFrame({"signal_date": [dt.date(2024, 1, 2)], "ts_code": ["AAA"]}),
+    )
+    calls: list[tuple[Any, ...]] = []
+
+    def fake_market(
+        panel_frame: pl.LazyFrame, universes: pl.DataFrame
+    ) -> pl.DataFrame:
+        calls.append(("build_weekly_market_features", panel_frame, universes))
+        return pl.DataFrame({"signal_date": [dt.date(2024, 1, 2)], "adv": [1.0]})
+
+    def fake_stock(
+        panel_frame: pl.LazyFrame,
+        universes: pl.DataFrame,
+        cfg: ExperimentConfig,
+        regime_probs: pl.DataFrame | None = None,
+    ) -> pl.DataFrame:
+        calls.append(
+            (
+                "build_weekly_stock_features",
+                panel_frame,
+                universes,
+                cfg,
+                regime_probs,
+            )
+        )
+        return pl.DataFrame({"signal_date": [dt.date(2024, 1, 2)], "ret_20": [0.1]})
+
+    monkeypatch.setattr(market_module, "build_weekly_market_features", fake_market)
+    monkeypatch.setattr(stock_module, "build_weekly_stock_features", fake_stock)
+
+    context = _context(
+        tmp_path / "features",
+        spec.config,
+        {"data": {"panel.parquet": panel, "universe.parquet": universe}},
+    )
+    outputs = stages_module.run_features_stage(context)
+
+    assert [call[0] for call in calls] == [
+        "build_weekly_market_features",
+        "build_weekly_stock_features",
+    ]
+    for call in calls:
+        assert isinstance(call[1], pl.LazyFrame)
+        assert isinstance(call[2], pl.DataFrame)
+    assert calls[1][3] is spec.config
+    assert calls[1][4] is None
+    assert set(outputs) == set(stage_definition("features").outputs)
+    for name in stage_definition("features").outputs:
+        assert outputs[name].is_file()
+
+
+def test_regime_adapter_calls_the_walkforward_on_signal_dates(
+    spec: RunSpec, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cvar_portfolio.regime import walkforward as regime_module
+
+    market = _write_frame(
+        tmp_path / "upstream" / "features" / "market_features.parquet",
+        pl.DataFrame({"signal_date": [dt.date(2024, 1, 5), dt.date(2024, 1, 12)]}),
+    )
+    calls: list[tuple[Any, ...]] = []
+
+    def fake_walkforward(
+        features: pl.DataFrame, schedule: pl.DataFrame, cfg: ExperimentConfig
+    ) -> tuple[pl.DataFrame, pl.DataFrame]:
+        calls.append(("run_regime_walkforward", features, schedule, cfg))
+        return (
+            pl.DataFrame({"signal_date": schedule["signal_date"].to_list()}),
+            pl.DataFrame({"model_id": ["hmm_v1"]}),
+        )
+
+    monkeypatch.setattr(regime_module, "run_regime_walkforward", fake_walkforward)
+
+    context = _context(
+        tmp_path / "regime",
+        spec.config,
+        {"features": {"market_features.parquet": market}},
+    )
+    outputs = stages_module.run_regime_stage(context)
+
+    assert [call[0] for call in calls] == ["run_regime_walkforward"]
+    _, features, schedule, cfg = calls[0]
+    assert features.equals(pl.read_parquet(market))
+    assert schedule.equals(features.select("signal_date"))
+    assert cfg is spec.config
+    assert set(outputs) == set(stage_definition("regime").outputs)
+    for name in stage_definition("regime").outputs:
+        assert outputs[name].is_file()
+
+
+def test_alpha_adapter_orders_roles_and_writes_the_model_map(
+    spec: RunSpec, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cvar_portfolio.alpha import dataset as dataset_module
+    from cvar_portfolio.alpha import factors as factors_module
+    from cvar_portfolio.alpha import walkforward as walkforward_module
+    from cvar_portfolio.alpha.walkforward import (
+        GROUP_DIAGNOSTIC_COLUMNS,
+        VERSION_COLUMNS,
+        AlphaModelSpec,
+    )
+
+    upstream = tmp_path / "upstream"
+    features = _write_frame(
+        upstream / "features" / "stock_features.parquet",
+        pl.DataFrame({"signal_date": [dt.date(2024, 1, 5)]}),
+    )
+    labels = _write_frame(
+        upstream / "data" / "labels.parquet",
+        pl.DataFrame({"signal_date": [dt.date(2024, 1, 5)]}),
+    )
+    universe = _write_frame(
+        upstream / "data" / "universe.parquet",
+        pl.DataFrame({"signal_date": [dt.date(2024, 1, 5)]}),
+    )
+    regime = _write_frame(
+        upstream / "regime" / "regime_probabilities.parquet",
+        pl.DataFrame({"signal_date": [dt.date(2024, 1, 5)]}),
+    )
+    calendar = _write_frame(
+        upstream / "data" / "calendar.parquet",
+        pl.DataFrame({"trade_date": [dt.date(2024, 1, 5)]}),
+    )
+
+    dataset = SimpleNamespace(name="dataset")
+    folds = ["fold-sentinel"]
+    calls: list[tuple[Any, ...]] = []
+    main_spec = AlphaModelSpec.from_config(spec.config, role="main")
+    ablation_spec = AlphaModelSpec.from_config(spec.config, role="ablation")
+
+    def fake_dataset(
+        stock: pl.DataFrame,
+        label_frame: pl.DataFrame,
+        regime_frame: pl.DataFrame,
+        universe_frame: pl.DataFrame,
+        cfg: ExperimentConfig,
+    ) -> Any:
+        calls.append(
+            (
+                "build_alpha_dataset",
+                stock,
+                label_frame,
+                regime_frame,
+                universe_frame,
+                cfg,
+            )
+        )
+        return dataset
+
+    def fake_folds(calendar_frame: pl.DataFrame, cfg: ExperimentConfig) -> Any:
+        calls.append(("make_annual_folds", calendar_frame, cfg))
+        return folds
+
+    def score_rows(model_id: str, fold: str) -> pl.DataFrame:
+        return pl.DataFrame(
+            {
+                "signal_date": ["2024-01-05"],
+                "ts_code": ["AAA"],
+                "raw_score": [1.0],
+                "score_percentile": [1.0],
+                "model_id": [model_id],
+                "model_version": [f"{model_id}-{fold}"],
+                "fold": [fold],
+            }
+        )
+
+    def fake_walkforward(
+        data: Any, fold_list: Any, model_spec: Any
+    ) -> Any:
+        calls.append(("run_alpha_walkforward", data, fold_list, model_spec))
+        return SimpleNamespace(
+            scores=score_rows(model_spec.model_id, "validation"),
+            versions=pl.DataFrame(
+                {name: [f"{name}-walkforward"] for name in VERSION_COLUMNS}
+            ),
+            group_diagnostics=pl.DataFrame(
+                {name: [f"{name}-walkforward"] for name in GROUP_DIAGNOSTIC_COLUMNS}
+            ),
+        )
+
+    def fake_final_test(
+        data: Any,
+        model_spec: Any,
+        *,
+        start: dt.date,
+        end: dt.date,
+        allow_final_test: bool = False,
+    ) -> Any:
+        calls.append(
+            ("run_alpha_final_test", data, model_spec, start, end, allow_final_test)
+        )
+        return SimpleNamespace(
+            scores=score_rows(model_spec.model_id, "final_test"),
+            versions=pl.DataFrame(
+                {name: [f"{name}-final"] for name in VERSION_COLUMNS}
+            ),
+            group_diagnostics=pl.DataFrame(
+                {name: [f"{name}-final"] for name in GROUP_DIAGNOSTIC_COLUMNS}
+            ),
+        )
+
+    class FakeFactorModel:
+        def __init__(self, cfg: ExperimentConfig) -> None:
+            self.config = cfg
+            self.fitted = False
+
+        def fit(self, data: Any) -> "FakeFactorModel":
+            self.fitted = data is dataset
+            return self
+
+        def score(self, data: Any) -> pl.DataFrame:
+            return pl.DataFrame(
+                {
+                    "signal_date": ["2024-01-05"],
+                    "ts_code": ["AAA"],
+                    "raw_score": [1.0],
+                    "score_percentile": [1.0],
+                    "model_id": [FACTOR_MODEL_ID],
+                }
+            )
+
+    monkeypatch.setattr(dataset_module, "build_alpha_dataset", fake_dataset)
+    monkeypatch.setattr(dataset_module, "make_annual_folds", fake_folds)
+    monkeypatch.setattr(
+        walkforward_module, "run_alpha_walkforward", fake_walkforward
+    )
+    monkeypatch.setattr(
+        walkforward_module, "run_alpha_final_test", fake_final_test
+    )
+    monkeypatch.setattr(factors_module, "FixedFactorModel", FakeFactorModel)
+
+    context = _context(
+        tmp_path / "alpha",
+        spec.config,
+        {
+            "features": {"stock_features.parquet": features},
+            "data": {
+                "labels.parquet": labels,
+                "universe.parquet": universe,
+                "calendar.parquet": calendar,
+            },
+            "regime": {"regime_probabilities.parquet": regime},
+        },
+    )
+    outputs = stages_module.run_alpha_stage(context)
+
+    # One dataset build, one fold schedule, then walk-forward + final test per
+    # role, in ("main", "ablation") order and always with the locked window.
+    assert [call[0] for call in calls] == [
+        "build_alpha_dataset",
+        "make_annual_folds",
+        "run_alpha_walkforward",
+        "run_alpha_final_test",
+        "run_alpha_walkforward",
+        "run_alpha_final_test",
+    ]
+    dataset_call = calls[0]
+    assert dataset_call[1].equals(pl.read_parquet(features))
+    assert dataset_call[2].equals(pl.read_parquet(labels))
+    assert dataset_call[3].equals(pl.read_parquet(regime))
+    assert dataset_call[4].equals(pl.read_parquet(universe))
+    assert dataset_call[5] is spec.config
+    assert calls[1][2] is spec.config
+    assert calls[2][1] is dataset and calls[2][2] is folds
+    assert calls[2][3].model == main_spec.model
+    assert calls[3][2].model == main_spec.model
+    assert calls[3][3:] == (
+        spec.config.folds.final_test_start,
+        spec.config.folds.final_test_end,
+        True,
+    )
+    assert calls[4][3].model == ablation_spec.model
+    assert calls[5][2].model == ablation_spec.model
+
+    models = json.loads(
+        (context.directory / "alpha_models.json").read_text(encoding="utf-8")
+    )
+    assert models == {
+        main_spec.model: main_spec.model_id,
+        ablation_spec.model: ablation_spec.model_id,
+    }
+    scores = pl.read_parquet(outputs["scores.parquet"])
+    assert set(scores["model_id"].to_list()) == {
+        main_spec.model_id,
+        ablation_spec.model_id,
+        FACTOR_MODEL_ID,
+    }
+    assert "fixed_factor" in set(scores["fold"].to_list())
+    assert pl.read_parquet(outputs["score_versions.parquet"]).height == 4
+    assert pl.read_parquet(outputs["score_groups.parquet"]).height == 4
+
+
+# --------------------------------------------------------------------------- #
+# Adapter end to end: backtest and evaluate on the fixture frames
+# --------------------------------------------------------------------------- #
+@pytest.fixture()
+def fixture_config() -> ExperimentConfig:
+    """Fixture-sized configuration: two candidates, full turnover headroom.
+
+    The adapter window starts at the fixture's first *valued* day, so the first
+    in-window signal is 2024-01-12 and the CVaR calibration window can only read
+    the four reference observations of 2024-01-08..11 before the month anchor;
+    the scenario count is therefore four. This is a test-local variant;
+    ``configs/`` is untouched.
+    """
+    import backtest_fixtures as fx
+
+    base = fx.backtest_config(base=load_config(MAIN_CONFIG))
+    first_fold = replace(
+        base.folds.definitions[0], validate_start=fx.WINDOW_START
+    )
+    folds = replace(
+        base.folds, definitions=(first_fold, *base.folds.definitions[1:])
+    )
+    return replace(
+        base,
+        folds=folds,
+        cvar=replace(base.cvar, scenarios=4),
+        candidates=replace(base.candidates, count=2),
+        turnover=replace(base.turnover, cap=1.0),
+    )
+
+
+def _backtest_upstream(root: Path) -> dict[str, dict[str, Path]]:
+    import backtest_fixtures as fx
+
+    fixed = fx.scores().with_columns(
+        pl.lit(FACTOR_MODEL_ID).alias("model_id")
+    )
+    scores = pl.concat([fx.scores(), fixed])
+    models = {"lambdarank": fx.MODEL, "regression": "regression_top"}
+    models_path = root / "alpha" / "alpha_models.json"
+    models_path.parent.mkdir(parents=True, exist_ok=True)
+    models_path.write_text(json.dumps(models), encoding="utf-8")
+    return {
+        "data": {
+            "panel.parquet": _write_frame(root / "data" / "panel.parquet", fx.panel()),
+            "calendar.parquet": _write_frame(
+                root / "data" / "calendar.parquet", fx.calendar()
+            ),
+            "universe.parquet": _write_frame(
+                root / "data" / "universe.parquet", fx.universes()
+            ),
+        },
+        "alpha": {
+            "scores.parquet": _write_frame(root / "alpha" / "scores.parquet", scores),
+            "alpha_models.json": models_path,
+        },
+        "regime": {
+            "regime_probabilities.parquet": _write_frame(
+                root / "regime" / "regime_probabilities.parquet", fx.regime()
+            )
+        },
+    }
+
+
+@pytest.fixture()
+def backtest_run(
+    tmp_path: Path, fixture_config: ExperimentConfig
+) -> tuple[StageContext, dict[str, Path]]:
+    upstream = _backtest_upstream(tmp_path / "upstream")
+    context = _context(tmp_path / "backtest", fixture_config, upstream)
+    outputs = stages_module.run_backtest_stage(context)
+    return context, dict(outputs)
+
+
+def test_backtest_adapter_runs_end_to_end(
+    backtest_run: tuple[StageContext, dict[str, Path]],
+) -> None:
+    import backtest_fixtures as fx
+
+    context, outputs = backtest_run
+    assert set(outputs) == set(stage_definition("backtest").outputs)
+    daily = pl.read_parquet(outputs["daily.parquet"])
+    targets = pl.read_parquet(outputs["targets.parquet"])
+    actuals = pl.read_parquet(outputs["actuals.parquet"])
+    assert daily.height > 0
+    assert {"trade_date", "nav", "daily_return"} <= set(daily.columns)
+    assert daily["trade_date"].min() >= fx.WINDOW_START
+    # The last signal executes on the following Monday, which closes the run.
+    assert daily["trade_date"].max() <= fx.FINAL_EXEC
+    assert daily["nav"].min() > 0.0
+    assert targets.height > 0
+    assert {"signal_date", "ts_code", "target_weight", "solver_status"} <= set(
+        targets.columns
+    )
+    assert actuals.height > 0
+    # The adapters stamp their run id on the strategy name.
+    assert context.template.alpha_source == "lambdarank"
+
+
+def test_evaluate_adapter_runs_end_to_end(
+    tmp_path: Path,
+    backtest_run: tuple[StageContext, dict[str, Path]],
+) -> None:
+    backtest_context, backtest_outputs = backtest_run
+    upstream = {
+        "backtest": backtest_outputs,
+        "data": {
+            "calendar.parquet": backtest_context.upstream["data"]["calendar.parquet"]
+        },
+    }
+    context = _context(tmp_path / "evaluate", backtest_context.config, upstream)
+    outputs = stages_module.run_evaluate_stage(context)
+
+    metrics = json.loads(outputs["metrics.json"].read_text(encoding="utf-8"))
+    assert metrics
+    assert metrics["n_days"] > 0
+    assert metrics["n_weeks"] > 0
+    weekly = pl.read_parquet(outputs["weekly.parquet"])
+    assert weekly.height > 0
+    assert "week_return" in weekly.columns
+    assert set(outputs) == set(stage_definition("evaluate").outputs)
