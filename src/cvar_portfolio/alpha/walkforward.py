@@ -45,10 +45,15 @@ Diagnostics
 -----------
 :attr:`ScoreArtifact.versions` records one row per model version (training end
 date, row/group counts, realized label exit, config hash, model id, best
-iteration, seeds, runtime). :attr:`ScoreArtifact.group_diagnostics` records one
+iteration, seeds). :attr:`ScoreArtifact.group_diagnostics` records one
 row per scored signal date (query group size, score spread, training size).
 Neither frame is used for model selection; they exist so every score row can be
 traced back to the fit that produced it.
+
+Both tables are *content-only*: they are serialised into hashed stage artifacts
+that runs with the same stage key share, so no wall-clock field may enter them.
+Retraining time stays in memory on :attr:`ScoreArtifact.runtime_seconds` and is
+persisted by the pipeline in its own non-hashed ``timings.json`` sidecar.
 """
 
 from __future__ import annotations
@@ -123,6 +128,10 @@ SCORE_TABLE_COLUMNS: tuple[str, ...] = (
 )
 
 #: Column order of :attr:`ScoreArtifact.versions` (one row per model version).
+#: Content-only by contract: the table is written to a hashed, run-shared
+#: ``score_versions.parquet``, so a wall-clock column here would make two
+#: identical runs differ and a ``--no-resume`` rerun would change the bytes
+#: every sibling run hashed. Timing lives in the pipeline's ``timings.json``.
 VERSION_COLUMNS: tuple[str, ...] = (
     COL_FOLD,
     COL_MODEL_VERSION,
@@ -140,7 +149,6 @@ VERSION_COLUMNS: tuple[str, ...] = (
     "max_label_exit_date",
     "best_iteration",
     "seeds",
-    "runtime_seconds",
 )
 
 #: Column order of :attr:`ScoreArtifact.group_diagnostics` (one row per group).
@@ -363,7 +371,8 @@ class ScoreArtifact:
         scores: One row per ``(signal_date, ts_code)`` validation key with
             :data:`SCORE_TABLE_COLUMNS` (raw score, within-date percentile,
             model id, model version, fold).
-        versions: One row per fitted model version with :data:`VERSION_COLUMNS`.
+        versions: One row per fitted model version with :data:`VERSION_COLUMNS`;
+            content-only, so no wall-clock field is serialised.
         group_diagnostics: One row per scored query group with
             :data:`GROUP_DIAGNOSTIC_COLUMNS`.
         training_end_date: Latest signal date any version trained on. For a
@@ -372,6 +381,9 @@ class ScoreArtifact:
         max_label_exit_date: Latest label exit date any version trained on.
         dataset_version: Version tag of the scored dataset.
         runtime_seconds: Wall-clock retraining time of the whole walk-forward.
+            In-memory diagnostic only: it is not part of any frame, so it never
+            reaches a hashed artifact (the pipeline records per-stage timing in
+            its non-hashed ``timings.json``).
     """
 
     model: str
@@ -734,7 +746,6 @@ def _run_monthly_versions(
         month_dataset = _subset(scored, dates)
         version_id = f"{model_id}:{_month_label(unit.month)}"
 
-        version_started = time.perf_counter()
         averaged: np.ndarray | None = None
         best_iterations: list[int] = []
         for seed in model_spec.seeds:
@@ -762,7 +773,6 @@ def _run_monthly_versions(
             pl.lit(version_id, dtype=pl.String).alias(COL_MODEL_VERSION),
             pl.lit(unit.fold, dtype=pl.String).alias(COL_FOLD),
         )
-        runtime = time.perf_counter() - version_started
 
         score_frames.append(month_scores.select(list(SCORE_TABLE_COLUMNS)))
         version_rows.append(
@@ -783,7 +793,6 @@ def _run_monthly_versions(
                 "max_label_exit_date": last_label_exit,
                 "best_iteration": max(best_iterations),
                 "seeds": ",".join(str(seed) for seed in model_spec.seeds),
-                "runtime_seconds": float(runtime),
             }
         )
         training_ends.append(last_train_signal)
@@ -1082,7 +1091,6 @@ def _version_schema() -> dict[str, pl.DataType]:
         "max_label_exit_date": pl.Date,
         "best_iteration": pl.Int64,
         "seeds": pl.String,
-        "runtime_seconds": pl.Float64,
     }
 
 

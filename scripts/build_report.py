@@ -4,7 +4,7 @@ Examples
 --------
     python scripts/build_report.py
     python scripts/build_report.py --run-id <run_id> --out artifacts/report
-    python scripts/build_report.py --fixtures .pytest_tmp/runs --out /tmp/report
+    python scripts/build_report.py --fixtures .pytest_tmp/runs --out results/report
     python scripts/build_report.py --verify-only --out artifacts/report
 
 The path bootstrap lets the script run without an editable install, exactly like

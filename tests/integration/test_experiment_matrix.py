@@ -37,6 +37,7 @@ from cvar_portfolio.pipeline.run import (
     load_yaml_mapping as _load,
     without_metadata as _without_metadata,
 )
+from cvar_portfolio.pipeline.stages import stage_definition
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONFIGS = REPO_ROOT / "configs"
@@ -598,3 +599,21 @@ def test_run_ids_are_stable_and_sensitive_to_the_cost_rate(
     # The identical experiment already in the matrix gets the identical id.
     frozen = next(spec for spec in first if spec.label == "cost_20bp")
     assert changed.run_id == frozen.run_id
+
+
+# --------------------------------------------------------------------------- #
+# Stage config projections
+# --------------------------------------------------------------------------- #
+def test_stage_config_projections_cover_the_leaves_the_adapters_read() -> None:
+    """A configuration leaf an adapter reads must enter that stage's key.
+
+    ``config_paths`` is the only thing that makes a stage key -- and therefore
+    a resume -- sensitive to a configuration change, so a leaf the adapter
+    reads without being declared lets a reuse mix two configurations silently.
+    """
+    # ``run_evaluate_stage`` reads ``config.cvar.alpha`` and
+    # ``config.cvar.scenarios`` as the alpha and window of the CVaR metrics.
+    assert {"cvar"} <= set(stage_definition("evaluate").config_paths)
+    # ``run_backtest_stage`` reads ``folds.definitions[0].validate_start`` and
+    # ``folds.final_test_end`` as the window it backtests.
+    assert {"folds"} <= set(stage_definition("backtest").config_paths)

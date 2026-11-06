@@ -42,7 +42,7 @@ import yaml
 from ..config import ExperimentConfig, canonical_json, load_config_mapping
 from ..contracts import ArtifactManifest, sha256_file
 from ..data.panel import ensure_artifact_root
-from ..paths import REPO_ROOT, PathEscapeError, relative_to_repo, resolve_output
+from ..paths import PathEscapeError, relative_to_repo, resolve_output
 from .stages import (
     STAGES,
     PipelineError,
@@ -866,6 +866,17 @@ def _artifact_manifest(
     source hash (and their own row/date metadata). The orchestrator rebuilds
     the manifest from the bytes on disk but preserves those fields, so a run
     manifest can name the source parquet without hashing 400 MB again.
+
+    A sidecar that also records ``content_hash`` or ``byte_size`` vouches for
+    the bytes it describes, so those two are *checked* against the freshly
+    hashed artifact and raise on mismatch: adopting ``source_hash`` from a
+    sidecar that describes a different file would attest provenance the run
+    never verified. A sidecar without those keys (the common case) keeps the
+    adoption-only behaviour.
+
+    Raises:
+        PipelineError: If a sidecar's ``content_hash``/``byte_size`` disagrees
+            with the artifact bytes.
     """
     manifest = ArtifactManifest.build(
         path,
@@ -882,6 +893,19 @@ def _artifact_manifest(
         return manifest
     if not isinstance(data, Mapping):
         return manifest
+    disagreements = [
+        key
+        for key, actual in (
+            ("content_hash", manifest.content_hash),
+            ("byte_size", manifest.byte_size),
+        )
+        if key in data and data[key] != actual
+    ]
+    if disagreements:
+        raise PipelineError(
+            f"sidecar {sidecar} disagrees with the artifact bytes on "
+            f"{', '.join(disagreements)}; refusing to adopt its provenance"
+        )
     updates: dict[str, Any] = {}
     try:
         if data.get("source_hash"):
@@ -938,6 +962,26 @@ def _validated_runner_outputs(
     return paths
 
 
+def _confined_artifact(path: str) -> Path:
+    """Resolve a recorded artifact path, refusing anything outside the repo.
+
+    Manifest and ``stage.json`` paths are read back from disk, so they are
+    untrusted input: joining one onto ``REPO_ROOT`` unchecked would let a
+    ``..`` segment reach a sibling workspace or the read-only source data. The
+    confinement utility that every other writer uses is applied here too, and
+    its error becomes the pipeline's own.
+
+    Raises:
+        PipelineError: If ``path`` resolves outside the repository.
+    """
+    try:
+        return resolve_output(path)
+    except (PathEscapeError, OSError) as exc:
+        raise PipelineError(
+            f"artifact path is not confined to the repository: {path}: {exc}"
+        ) from exc
+
+
 def _reusable_record(
     stage: StageDefinition, key: str, stage_dir: Path
 ) -> StageRecord | None:
@@ -982,7 +1026,15 @@ def _reusable_record(
     ):
         return None
     for artifact in record.artifacts:
-        path = REPO_ROOT / artifact.path
+        # The recorded path is untrusted input: it must resolve inside the
+        # repository *and* inside this stage directory, or the stage cannot
+        # vouch for the bytes the manifest will hash under it.
+        try:
+            path = _confined_artifact(artifact.path)
+        except PipelineError:
+            return None
+        if not path.is_relative_to(stage_dir.resolve()):
+            return None
         if not path.is_file():
             return None
         try:
@@ -1089,6 +1141,18 @@ def run_pipeline(
         )
         _write_json(stage_dir / "key.json", _canonical_payload(payload))
         _write_json(stage_dir / "stage.json", record.to_dict())
+        # Per-stage timing sidecar. It is not a declared output, so it is
+        # neither hashed nor recorded in the manifest: the stage directory is
+        # shared by every run with this key, and rewriting a wall-clock file
+        # there must not change the bytes any sibling run hashed.
+        _write_json(
+            stage_dir / "timings.json",
+            {
+                "stage": stage.name,
+                "key": key,
+                "elapsed_seconds": float(elapsed),
+            },
+        )
         records.append(record)
         completed[stage.name] = dict(paths)
 
@@ -1123,21 +1187,53 @@ def run_pipeline(
 # --------------------------------------------------------------------------- #
 # Verification
 # --------------------------------------------------------------------------- #
+def _statuses_agree(persisted: str, recorded: str) -> bool:
+    """Whether a ``stage.json`` status and its manifest status can coexist.
+
+    ``resume`` rewrites the status of a reused stage in the *manifest* only;
+    the stage directory keeps the ``"ran"`` it was written with, because the
+    directory is shared by every run with that key. That documented pair is the
+    single allowed disagreement -- any other value must match exactly, so a
+    tampered status cannot pass as a reuse.
+    """
+    if persisted == recorded:
+        return True
+    return {persisted, recorded} <= {"ran", "reused"}
+
+
 def verify_manifest(
     run_id: str, *, root: Path | None = None
 ) -> VerificationReport:
     """Re-read and re-hash one run's manifest and every recorded artifact.
 
-    Detected problems: missing/unparsable manifest, missing artifact, byte-hash
-    or size mismatch, a recorded ``code_hash`` that differs from the current
-    package code hash (reported, the rest is still verified), a stage whose
-    key no longer matches its recomputed key, a stage fingerprint that no
-    longer matches the config projection of its key payload -- in the manifest
-    record or in the ``stage.json`` it was written to -- and a missing or
-    unparsable stage record.
+    Detected problems: missing/unparsable manifest, a ``run_id`` or artifact
+    path that escapes the run root/repository/stage root, missing artifact,
+    byte-hash or size mismatch, a recorded ``code_hash`` that differs from the
+    current package code hash (reported, the rest is still verified), a stage
+    sequence that is not exactly :data:`STAGE_NAMES`, a stage record that does
+    not list exactly its declared outputs, a stage whose key no longer matches
+    its recomputed key, a stage fingerprint that no longer matches the config
+    projection of its key payload -- in the manifest record or in the
+    ``stage.json`` it was written to -- and a missing or unparsable stage
+    record.
+
+    The report is a description of an *incomplete* manifest too, not only of a
+    corrupted one: deleting a stage record (or one artifact entry inside it)
+    from ``manifest.json`` used to verify ``ok`` because only the entries still
+    listed were checked.
     """
     root_path = _resolve_root(root)
-    manifest_path = root_path / run_id / "manifest.json"
+    try:
+        run_dir = resolve_output(run_id, root=root_path)
+    except (PathEscapeError, OSError) as exc:
+        return VerificationReport(
+            run_id=run_id,
+            ok=False,
+            checked=0,
+            failures=(f"run id escapes the run root: {run_id!r}: {exc}",),
+            manifest_hash="",
+        )
+    manifest_path = run_dir / "manifest.json"
     if not manifest_path.is_file():
         return VerificationReport(
             run_id=run_id,
@@ -1161,9 +1257,21 @@ def verify_manifest(
 
     failures: list[str] = []
     checked = 0
+    stages_root = (root_path / "_stages").resolve()
     for artifact in manifest.artifacts:
         checked += 1
-        path = REPO_ROOT / artifact.path
+        try:
+            path = _confined_artifact(artifact.path)
+        except PipelineError:
+            failures.append(
+                f"artifact path escapes the repository: {artifact.path}"
+            )
+            continue
+        if not path.is_relative_to(stages_root):
+            failures.append(
+                f"artifact path is outside the stage root: {artifact.path}"
+            )
+            continue
         if not path.is_file():
             failures.append(f"missing artifact: {artifact.path}")
             continue
@@ -1184,6 +1292,18 @@ def verify_manifest(
                 f"{artifact.content_hash[:16]} found {digest[:16]}"
             )
 
+    # An omitted stage record would otherwise go unnoticed: only the records
+    # still listed would be re-hashed, so a truncated manifest would verify.
+    recorded_names = tuple(record.name for record in manifest.stages)
+    if recorded_names != STAGE_NAMES:
+        failures.append(
+            f"stages: manifest records {list(recorded_names)}, expected "
+            f"{list(STAGE_NAMES)}"
+        )
+    expected_outputs = {
+        stage.name: frozenset(stage.outputs) for stage in STAGES
+    }
+
     current_code = code_hash()
     if manifest.code_hash != current_code:
         failures.append(
@@ -1192,6 +1312,14 @@ def verify_manifest(
         )
 
     for record in manifest.stages:
+        expected = expected_outputs.get(record.name)
+        recorded_outputs = {Path(a.path).name for a in record.artifacts}
+        if expected is not None and recorded_outputs != expected:
+            failures.append(
+                f"stage artifacts: {record.name} records "
+                f"missing={sorted(expected - recorded_outputs)} "
+                f"extra={sorted(recorded_outputs - expected)}"
+            )
         payload_path = (
             root_path / "_stages" / record.name / record.key / "key.json"
         )
@@ -1242,6 +1370,26 @@ def verify_manifest(
             failures.append(
                 f"stage fingerprint mismatch: {record.name} stage.json recorded "
                 f"{persisted.config_hash} recomputed {config_digest}"
+            )
+        # The persisted record must describe the same execution the manifest
+        # reports; nothing else read these two fields before, so a tampered
+        # ``key`` or a truncated artifact list verified ok.
+        if persisted.key != record.key:
+            failures.append(
+                f"stage key mismatch: {record.name} stage.json recorded "
+                f"{persisted.key} manifest recorded {record.key}"
+            )
+        if not _statuses_agree(persisted.status, record.status):
+            failures.append(
+                f"stage status mismatch: {record.name} stage.json recorded "
+                f"{persisted.status} manifest recorded {record.status}"
+            )
+        persisted_outputs = {Path(a.path).name for a in persisted.artifacts}
+        if expected is not None and persisted_outputs != expected:
+            failures.append(
+                f"stage record artifacts: {record.name} stage.json records "
+                f"missing={sorted(expected - persisted_outputs)} "
+                f"extra={sorted(persisted_outputs - expected)}"
             )
 
     manifest_hash = hashlib.sha256(
@@ -1295,7 +1443,9 @@ def freeze_lock(specs: Sequence[RunSpec], *, root: Path | None = None) -> Path:
     """Write ``<root>/lock.json`` freezing the matrix and its selections.
 
     Returns the lock path. The digest covers ``(run_id, config_hash,
-    strategy_hash)`` in matrix order.
+    strategy_hash)`` in matrix order. The payload carries no wall clock, so the
+    frozen lock is byte-stable: freezing the same matrix twice produces
+    identical bytes, and a byte comparison is evidence that nothing moved.
     """
     root_path = _resolve_root(root)
     root_path.mkdir(parents=True, exist_ok=True)
@@ -1303,7 +1453,6 @@ def freeze_lock(specs: Sequence[RunSpec], *, root: Path | None = None) -> Path:
         "matrix_digest": _matrix_digest(specs),
         "runs": _lock_runs(specs),
         "selections": _selections(specs),
-        "written_utc": _utc_now(),
     }
     lock_path = root_path / "lock.json"
     _write_json(lock_path, payload)

@@ -34,6 +34,7 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 import pytest
+from polars.testing import assert_frame_equal
 
 from cvar_portfolio.alpha.dataset import AlphaDataset, TemporalFold
 from cvar_portfolio.alpha import walkforward
@@ -346,6 +347,34 @@ def test_model_version_changes_only_on_first_signal_of_month(
 
 
 # --------------------------------------------------------------------------- #
+# Determinism of the serialised tables
+# --------------------------------------------------------------------------- #
+def test_two_walkforward_runs_produce_identical_version_frames(
+    dataset: AlphaDataset, config: ExperimentConfig
+) -> None:
+    """``score_versions.parquet`` is a hashed artifact shared between runs.
+
+    It is a declared alpha output, so its bytes are hashed into every run
+    manifest, and the stage directory is shared by every run whose stage key
+    matches. A wall-clock column would make two identical fresh runs differ and
+    a ``--no-resume`` rerun would rewrite the bytes under a sibling run's
+    recorded hash. The version table must therefore be content-only.
+    """
+    folds = folds_for(dataset)
+    first = run_alpha_walkforward(dataset, folds, spec(config, "regression"))
+    second = run_alpha_walkforward(dataset, folds, spec(config, "regression"))
+
+    assert "runtime_seconds" not in first.versions.columns
+    # polars compares null against null as equal, so identical frames mean the
+    # serialised content is identical, not merely a close float match.
+    assert_frame_equal(first.versions, second.versions, check_exact=True)
+    assert_frame_equal(first.scores, second.scores, check_exact=True)
+    assert_frame_equal(
+        first.group_diagnostics, second.group_diagnostics, check_exact=True
+    )
+
+
+# --------------------------------------------------------------------------- #
 # Label realization cutoff and final-test guard
 # --------------------------------------------------------------------------- #
 @pytest.mark.parametrize("model", ["regression", "lambdarank"])
@@ -360,8 +389,11 @@ def test_every_fit_trains_only_on_realized_labels(
         assert version[COL_TRAIN_END_DATE] < version["first_signal_date"]
         assert version["train_first_signal_date"] <= version[COL_TRAIN_END_DATE]
         assert version["n_train_rows"] == version["n_train_groups"] * N_CODES
-        assert version["runtime_seconds"] > 0.0
         assert version["seeds"] == "7"
+    # Timing is an in-memory diagnostic: the version table is content-only, so
+    # the runtime is carried by the artifact, not by a serialised column.
+    assert artifact.runtime_seconds > 0.0
+    assert "runtime_seconds" not in artifact.versions.columns
     assert artifact.max_label_exit_date < artifact.versions["first_signal_date"].max()
     assert artifact.training_end_date == artifact.versions[COL_TRAIN_END_DATE].max()
     assert artifact.training_end_date < dt.date(2024, 1, 1)
@@ -669,9 +701,8 @@ def test_final_test_is_reproducible(
     assert again.model_id == final_artifact.model_id
     assert again.scores.equals(final_artifact.scores)
     assert again.group_diagnostics.equals(final_artifact.group_diagnostics)
-    assert again.versions.drop("runtime_seconds").equals(
-        final_artifact.versions.drop("runtime_seconds")
-    )
+    # The version table is content-only, so the two frames compare directly.
+    assert again.versions.equals(final_artifact.versions)
 
     other_seed = spec(
         final_test_spec.config, params=FINAL_TEST_PARAMS, seeds=(17,)

@@ -476,6 +476,204 @@ def test_verify_manifest_detects_a_tampered_manifest_fingerprint(
     )
 
 
+def _rewrite_manifest(
+    root: Path, run_id: str, mutate: Any
+) -> None:
+    """Apply ``mutate`` to the parsed ``manifest.json`` and write it back."""
+    manifest_path = root / run_id / "manifest.json"
+    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    mutate(payload)
+    manifest_path.write_text(
+        json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2),
+        encoding="utf-8",
+    )
+
+
+def test_verify_manifest_rejects_an_incomplete_stage_sequence(
+    spec: RunSpec, root: Path
+) -> None:
+    """A manifest missing a whole stage record must not verify.
+
+    Verification only iterated the records still listed, so deleting one --
+    the run no longer attests that stage at all -- left ``ok`` true.
+    """
+
+    def drop_last_stage(payload: dict[str, Any]) -> None:
+        assert payload["stages"][-1]["name"] == STAGE_NAMES[-1]
+        payload["stages"].pop()
+
+    run_pipeline(spec, registry=fake_registry([]), root=root)
+    _rewrite_manifest(root, spec.run_id, drop_last_stage)
+
+    report = verify_manifest(spec.run_id, root=root)
+    assert not report.ok
+    stages_failures = [
+        failure for failure in report.failures if failure.startswith("stages:")
+    ]
+    assert stages_failures, report.failures
+    # The message names both sequences, so the missing stage is identifiable.
+    assert str(list(STAGE_NAMES[:-1])) in stages_failures[0]
+    assert str(list(STAGE_NAMES)) in stages_failures[0]
+
+
+def test_verify_manifest_rejects_a_removed_artifact_entry(
+    spec: RunSpec, root: Path
+) -> None:
+    """One artifact entry dropped from a stage record must not verify.
+
+    The remaining entries hash fine, so only the declared-output comparison can
+    see that the stage no longer accounts for every file it must produce.
+    """
+    missing_name = "score_versions.parquet"
+
+    def drop_artifact(payload: dict[str, Any]) -> None:
+        record = next(
+            entry for entry in payload["stages"] if entry["name"] == "alpha"
+        )
+        record["artifacts"] = [
+            item
+            for item in record["artifacts"]
+            if Path(item["path"]).name != missing_name
+        ]
+        payload["artifacts"] = [
+            item
+            for item in payload["artifacts"]
+            if Path(item["path"]).name != missing_name
+        ]
+
+    run_pipeline(spec, registry=fake_registry([]), root=root)
+    _rewrite_manifest(root, spec.run_id, drop_artifact)
+
+    report = verify_manifest(spec.run_id, root=root)
+    assert not report.ok
+    assert any(
+        failure.startswith("stage artifacts:")
+        and "alpha" in failure
+        and missing_name in failure
+        for failure in report.failures
+    ), report.failures
+
+
+def test_verify_manifest_rejects_an_artifact_path_that_escapes(
+    spec: RunSpec, root: Path
+) -> None:
+    """A recorded artifact path is untrusted input, not a path to concatenate.
+
+    ``REPO_ROOT / artifact.path`` accepted ``..`` segments, so a manifest could
+    point verification at a sibling workspace or at the read-only source data.
+    """
+    escaped = "../outside.parquet"
+
+    def escape_artifact(payload: dict[str, Any]) -> None:
+        record = next(
+            entry for entry in payload["stages"] if entry["name"] == "regime"
+        )
+        original = record["artifacts"][0]["path"]
+        record["artifacts"][0]["path"] = escaped
+        # The flattened manifest list repeats the same path; keep the two in
+        # step so the only reported problem is the escape itself.
+        for entry in payload["artifacts"]:
+            if entry["path"] == original:
+                entry["path"] = escaped
+                break
+        else:  # pragma: no cover - the flattened list mirrors the records
+            raise AssertionError(f"{original} is not in the flattened list")
+
+    run_pipeline(spec, registry=fake_registry([]), root=root)
+    _rewrite_manifest(root, spec.run_id, escape_artifact)
+
+    report = verify_manifest(spec.run_id, root=root)
+    assert not report.ok
+    assert any(
+        "escapes the repository" in failure and escaped in failure
+        for failure in report.failures
+    ), report.failures
+
+
+@pytest.mark.parametrize("case", ["escapes-repository", "outside-stage-directory"])
+def test_reuse_refuses_an_unconfined_stage_artifact_path(
+    spec: RunSpec, root: Path, tmp_path: Path, case: str
+) -> None:
+    """A ``stage.json`` artifact path outside the stage directory is not reused.
+
+    The "outside-stage-directory" case writes a byte-identical copy of the real
+    artifact elsewhere in the repository: size and hash both match, so only the
+    confinement check can force the rerun. The "escapes-repository" case is the
+    plain ``..`` escape, which no stage may follow.
+    """
+    first = run_pipeline(spec, registry=fake_registry([]), root=root)
+    regime = next(record for record in first.stages if record.name == "regime")
+    artifact = regime.artifacts[0]
+    stage_path = root / "_stages" / "regime" / regime.key / "stage.json"
+    payload = json.loads(stage_path.read_text(encoding="utf-8"))
+
+    if case == "escapes-repository":
+        recorded = "../outside.parquet"
+    else:
+        source = REPO_ROOT / artifact.path
+        stray = tmp_path / "stray" / Path(artifact.path).name
+        stray.parent.mkdir(parents=True, exist_ok=True)
+        stray.write_bytes(source.read_bytes())
+        assert sha256_file(stray) == artifact.content_hash
+        recorded = stray.resolve().relative_to(REPO_ROOT).as_posix()
+
+    payload["artifacts"][0]["path"] = recorded
+    stage_path.write_text(
+        json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2),
+        encoding="utf-8",
+    )
+
+    calls: list[str] = []
+    second = run_pipeline(spec, registry=fake_registry(calls), root=root)
+    assert calls == ["regime", "alpha", "backtest", "evaluate"]
+    assert _statuses(second)["regime"] == "ran"
+    # The rerun rewrote the record with confined paths, so verification passes.
+    assert verify_manifest(spec.run_id, root=root).ok
+
+
+def test_sidecar_provenance_must_match_the_artifact_bytes(
+    spec: RunSpec, root: Path
+) -> None:
+    """A sidecar describing another file's bytes is not adopted.
+
+    ``source_hash`` is copied out of ``<file>.manifest.json`` after the
+    *artifact* is hashed, so a sidecar that disagrees about the content would
+    attest provenance this run never verified. The stage builder owns the
+    sidecar, so the disagreement is produced by the runner itself.
+    """
+    first = run_pipeline(spec, registry=fake_registry([]), root=root)
+    data = next(record for record in first.stages if record.name == "data")
+    panel = next(
+        artifact
+        for artifact in data.artifacts
+        if Path(artifact.path).name == "panel.parquet"
+    )
+    # A matching sidecar still supplies the source hash of the panel artifact.
+    assert panel.source_hash == SOURCE_HASH
+    assert first.source_hash == SOURCE_HASH
+
+    class TamperedSidecar(FakeRunner):
+        """A stage builder whose sidecar content hash describes other bytes."""
+
+        def __call__(self, context: StageContext) -> dict[str, Path]:
+            outputs = super().__call__(context)
+            sidecar = context.directory / "panel.parquet.manifest.json"
+            payload = json.loads(sidecar.read_text(encoding="utf-8"))
+            payload["content_hash"] = "0" * 64
+            sidecar.write_text(json.dumps(payload), encoding="utf-8")
+            return outputs
+
+    # Force the data stage to rebuild; a reused stage never reads a sidecar.
+    (REPO_ROOT / panel.path).write_bytes(b"stale")
+    calls: list[str] = []
+    registry = fake_registry(calls)
+    registry["data"] = TamperedSidecar("data", calls)
+
+    with pytest.raises(PipelineError, match=r"panel\.parquet\.manifest\.json"):
+        run_pipeline(spec, registry=registry, root=root)
+    assert calls == ["data"]
+
+
 def test_two_identical_runs_produce_byte_identical_manifests(
     spec: RunSpec, root: Path
 ) -> None:
@@ -700,6 +898,21 @@ def test_verify_lock_detects_tampered_selections(
     lock_path.write_text(json.dumps(payload), encoding="utf-8")
     with pytest.raises(PipelineLockError, match="records selections"):
         verify_lock([spec], root=root)
+
+
+def test_freeze_lock_is_byte_stable(spec: RunSpec, root: Path) -> None:
+    """The frozen lock carries no wall clock, so freezing twice is a no-op.
+
+    ``written_utc`` made two freezes of the same matrix differ, which defeats a
+    byte comparison: the lock is meant to be the evidence that nothing moved.
+    """
+    first_path = freeze_lock([spec], root=root)
+    first_bytes = first_path.read_bytes()
+    assert b"written_utc" not in first_bytes
+
+    second_path = freeze_lock([spec], root=root)
+    assert second_path == first_path
+    assert second_path.read_bytes() == first_bytes
 
 
 # --------------------------------------------------------------------------- #

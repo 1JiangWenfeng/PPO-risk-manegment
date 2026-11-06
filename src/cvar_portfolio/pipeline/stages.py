@@ -126,14 +126,27 @@ STAGES: Final[tuple[StageDefinition, ...]] = (
             "solves.parquet",
             "cvar_audit.parquet",
         ),
-        ("cvar", "states", "optimizer", "turnover", "cost", "candidates", "strategy"),
+        # ``folds.definitions[0].validate_start`` and ``folds.final_test_end``
+        # set the window the adapter backtests (``run_backtest_stage``).
+        (
+            "candidates",
+            "cost",
+            "cvar",
+            "folds",
+            "optimizer",
+            "states",
+            "strategy",
+            "turnover",
+        ),
         strategy_scoped=True,
     ),
     StageDefinition(
         "evaluate",
         ("backtest",),
         ("metrics.json", "weekly.parquet"),
-        ("evaluation",),
+        # ``cvar.alpha``/``cvar.scenarios`` are the alpha and window of the CVaR
+        # metrics the adapter computes (``run_evaluate_stage``).
+        ("cvar", "evaluation"),
     ),
 )
 
