@@ -595,6 +595,15 @@ def _config_section(config: ExperimentConfig, path: str) -> Any:
     return node
 
 
+def _stage_config(
+    stage: StageDefinition, config: ExperimentConfig
+) -> dict[str, Any]:
+    """This stage's declared configuration projection."""
+    return {
+        path: _config_section(config, path) for path in stage.config_paths
+    }
+
+
 def _stage_payload(
     stage: StageDefinition,
     spec: RunSpec,
@@ -606,9 +615,7 @@ def _stage_payload(
     payload: dict[str, Any] = {
         "stage": stage.name,
         "code": code_digest,
-        "config": {
-            path: _config_section(spec.config, path) for path in stage.config_paths
-        },
+        "config": _stage_config(stage, spec.config),
         "upstream": [upstream_keys[dependency] for dependency in stage.depends_on],
     }
     if stage.strategy_scoped:
@@ -621,6 +628,11 @@ def _stage_payload(
 
 def _payload_digest(payload: Mapping[str, Any]) -> str:
     return hashlib.sha256(canonical_json(payload).encode("utf-8")).hexdigest()[:16]
+
+
+def _stage_config_hash(stage: StageDefinition, config: ExperimentConfig) -> str:
+    """Stage-local config fingerprint shared by every run with this stage key."""
+    return _payload_digest(_stage_config(stage, config))
 
 
 def _write_json(path: Path, payload: Mapping[str, Any]) -> None:
@@ -662,9 +674,34 @@ def _artifact_from_dict(data: Mapping[str, Any]) -> ArtifactManifest:
     )
 
 
+def _artifact_payload(artifact: ArtifactManifest) -> dict[str, Any]:
+    """Artifact record without its wall-clock ``created_utc``.
+
+    The build timestamp is wall-clock data, so serialising it would make two
+    identical runs write different ``manifest.json`` bytes and different
+    manifest hashes. The timestamp is still recorded by the artifact's own
+    ``.manifest.json`` sidecar; the run manifest only attests content.
+    """
+    payload = artifact.to_dict()
+    payload.pop("created_utc", None)
+    return payload
+
+
 @dataclass(frozen=True, slots=True)
 class StageRecord:
-    """Audit record of one stage execution (``stage.json``)."""
+    """Audit record of one stage execution (``stage.json``).
+
+    ``config_hash`` is the *stage-local* config fingerprint -- the canonical
+    hash of this stage's ``config_paths`` projection, which the key payload
+    carries too. Stage directories are shared by every run whose stage keys
+    match, so a run-level fingerprint here would stamp a shared artifact with
+    whichever runner happened to build it first; the stage-local value is
+    identical for every sharer of the key by construction.
+
+    ``elapsed_seconds`` is an in-memory diagnostic only: it is not serialised,
+    because a wall-clock field in ``stage.json`` would destroy the byte
+    identity of two identical runs.
+    """
 
     name: str
     key: str
@@ -672,6 +709,7 @@ class StageRecord:
     config_paths: tuple[str, ...]
     inputs: tuple[str, ...]
     artifacts: tuple[ArtifactManifest, ...]
+    config_hash: str = ""
     elapsed_seconds: float = field(compare=False, default=0.0)
 
     def to_dict(self) -> dict[str, Any]:
@@ -679,10 +717,12 @@ class StageRecord:
             "name": self.name,
             "key": self.key,
             "status": self.status,
+            "config_hash": self.config_hash,
             "config_paths": list(self.config_paths),
             "inputs": list(self.inputs),
-            "artifacts": [artifact.to_dict() for artifact in self.artifacts],
-            "elapsed_seconds": self.elapsed_seconds,
+            "artifacts": [
+                _artifact_payload(artifact) for artifact in self.artifacts
+            ],
         }
 
     @classmethod
@@ -696,6 +736,7 @@ class StageRecord:
             artifacts=tuple(
                 _artifact_from_dict(item) for item in data["artifacts"]
             ),
+            config_hash=str(data.get("config_hash", "")),
             elapsed_seconds=float(data.get("elapsed_seconds", 0.0)),
         )
 
@@ -704,8 +745,11 @@ class StageRecord:
 class RunManifest:
     """Deterministic audit record of one completed run (``manifest.json``).
 
-    ``created_utc`` and the per-stage ``elapsed_seconds`` are excluded from
-    equality, so two runs of the same inputs and code compare equal.
+    ``created_utc`` and the per-stage ``elapsed_seconds`` are in-memory audit
+    fields: both are excluded from equality *and* from :meth:`to_dict`, so two
+    runs of the same inputs and code write byte-identical ``manifest.json``
+    files and therefore the same manifest hash. A run-level ``config_hash``
+    stays here; the per-stage fingerprints live on :class:`StageRecord`.
     """
 
     run_id: str
@@ -731,8 +775,9 @@ class RunManifest:
             "code_hash": self.code_hash,
             "source_hash": self.source_hash,
             "stages": [stage.to_dict() for stage in self.stages],
-            "artifacts": [artifact.to_dict() for artifact in self.artifacts],
-            "created_utc": self.created_utc,
+            "artifacts": [
+                _artifact_payload(artifact) for artifact in self.artifacts
+            ],
         }
 
     def to_json(self) -> str:
@@ -783,11 +828,24 @@ def _resolve_root(root: Path | None) -> Path:
 
 
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    """Wall-clock UTC stamp with microsecond precision.
+
+    Microseconds are load-bearing for the determinism tests: at second
+    granularity two consecutive runs land in the same second and a comparison
+    of ``created_utc`` could not tell them apart.
+    """
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
 
-def _artifact_manifest(path: Path, config: ExperimentConfig) -> ArtifactManifest:
+def _artifact_manifest(
+    path: Path, config: ExperimentConfig, config_hash: str
+) -> ArtifactManifest:
     """Build an artifact manifest, adopting provenance from its sidecar.
+
+    ``config_hash`` is the *stage-local* fingerprint of
+    :func:`_stage_config_hash`, not the run fingerprint: the stage directory is
+    shared between runs with the same stage key, so the artifact must be
+    stamped with a value every sharer agrees on.
 
     The stage builders write ``<file>.manifest.json`` sidecars carrying the
     source hash (and their own row/date metadata). The orchestrator rebuilds
@@ -798,7 +856,7 @@ def _artifact_manifest(path: Path, config: ExperimentConfig) -> ArtifactManifest
         path,
         as_of_date=config.folds.final_test_end,
         schema_version=config.project.schema_version,
-        config_hash=config.fingerprint(),
+        config_hash=config_hash,
     )
     sidecar = path.with_name(path.name + ".manifest.json")
     if not sidecar.is_file():
@@ -868,6 +926,15 @@ def _validated_runner_outputs(
 def _reusable_record(
     stage: StageDefinition, key: str, stage_dir: Path
 ) -> StageRecord | None:
+    """Return the verified record of ``stage_dir``, or ``None`` to rerun.
+
+    The persisted ``key.json`` is required as well: without it the stage cannot
+    prove which payload produced its artifacts, and :func:`verify_manifest`
+    would report the run as broken while resume called the stage ``reused``.
+    Reading both from the same directory keeps the two in agreement -- a
+    missing, unparsable or mismatching payload reruns the stage, which rewrites
+    it.
+    """
     record_path = stage_dir / "stage.json"
     if not record_path.is_file():
         return None
@@ -880,6 +947,15 @@ def _reusable_record(
     if record.name != stage.name or record.key != key:
         return None
     if record.status not in ("ran", "reused"):
+        return None
+    payload_path = stage_dir / "key.json"
+    if not payload_path.is_file():
+        return None
+    try:
+        payload = json.loads(payload_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, Mapping) or _payload_digest(payload) != key:
         return None
     if {Path(artifact.path).name for artifact in record.artifacts} != set(
         stage.outputs
@@ -976,8 +1052,9 @@ def run_pipeline(
         returned = runners[stage.name](context)
         elapsed = time.perf_counter() - started
         paths = _validated_runner_outputs(stage, returned, stage_dir)
+        stage_config_hash = _stage_config_hash(stage, spec.config)
         artifacts = tuple(
-            _artifact_manifest(paths[name], spec.config)
+            _artifact_manifest(paths[name], spec.config, stage_config_hash)
             for name in stage.outputs
         )
         record = StageRecord(
@@ -987,6 +1064,7 @@ def run_pipeline(
             config_paths=stage.config_paths,
             inputs=tuple(keys[dependency] for dependency in stage.depends_on),
             artifacts=artifacts,
+            config_hash=stage_config_hash,
             elapsed_seconds=elapsed,
         )
         _write_json(stage_dir / "key.json", _canonical_payload(payload))

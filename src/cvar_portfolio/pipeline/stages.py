@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING, Final
 import polars as pl
 
 from ..config import ExperimentConfig, canonical_json
-from ..contracts import ArtifactManifest, sha256_file
+from ..contracts import COL_TRADE_DATE, ArtifactManifest, sha256_file
 from ..paths import relative_to_repo
 
 if TYPE_CHECKING:  # pragma: no cover - typing only (run imports this module)
@@ -86,7 +86,11 @@ STAGES: Final[tuple[StageDefinition, ...]] = (
         "data",
         (),
         ("panel.parquet", "calendar.parquet", "universe.parquet", "labels.parquet"),
-        ("data", "universe"),
+        # ``alpha.label_bins``/``alpha.label_range`` set the weekly relevance
+        # bins of ``labels.parquet`` (``data/labels.py``), so the ``alpha``
+        # section belongs to this stage's key: without it a resume would reuse
+        # labels built with different bins and train on stale relevance.
+        ("alpha", "data", "universe"),
     ),
     StageDefinition(
         "features",
@@ -513,6 +517,11 @@ def run_evaluate_stage(context: StageContext) -> Mapping[str, Path]:
     on their common dates and are therefore built by
     :func:`cvar_portfolio.evaluation.comparisons.build_core_comparisons` (and
     the Task 4 report builder), not inside a single run's stage.
+
+    The regime table is read as a *transitive* upstream (``backtest <- alpha <-
+    regime``), so its key is already inside this stage's key and the stress
+    metrics cannot silently describe a different regime model than the
+    backtest's budgets did.
     """
     import dataclasses
 
@@ -525,12 +534,18 @@ def run_evaluate_stage(context: StageContext) -> Mapping[str, Path]:
     solves = pl.read_parquet(_upstream(context, "backtest", "solves.parquet"))
     audit = pl.read_parquet(_upstream(context, "backtest", "cvar_audit.parquet"))
     calendar = pl.read_parquet(_upstream(context, "data", "calendar.parquet"))
+    regime = pl.read_parquet(
+        _upstream(context, "regime", "regime_probabilities.parquet")
+    )
 
     weekly = build_weekly_returns(daily, calendar)
     metrics = compute_metrics(
         daily,
         weekly,
         risk_free=context.config.evaluation.risk_free_rate,
+        states=_regime_states(daily, regime),
+        cvar_alpha=context.config.cvar.alpha,
+        cvar_window=context.config.cvar.scenarios,
         audit=audit,
         targets=targets,
         actuals=actuals,
@@ -550,6 +565,27 @@ def run_evaluate_stage(context: StageContext) -> Mapping[str, Path]:
     )
     weekly_path = _write_parquet(weekly, _output(context, "weekly.parquet"))
     return {"metrics.json": metrics_path, "weekly.parquet": weekly_path}
+
+
+def _regime_states(daily: pl.DataFrame, regime: pl.DataFrame) -> pl.DataFrame:
+    """Regime state of every valued day, as ``trade_date, state``.
+
+    ``regime_probabilities`` carries one row per *signal* date while ``daily``
+    is valued on every trade date, so the state is carried forward with an
+    as-of join: a valued day only ever sees the state published on or before
+    it, which keeps the stress metrics point-in-time. Days before the first
+    signal date get a null state and therefore belong to no stress window.
+    """
+    observed = (
+        regime.select(
+            pl.col("signal_date").alias(COL_TRADE_DATE), pl.col("state")
+        )
+        .drop_nulls(["state", COL_TRADE_DATE])
+        .unique(subset=[COL_TRADE_DATE], keep="last")
+        .sort(COL_TRADE_DATE)
+    )
+    days = daily.select(COL_TRADE_DATE).unique().sort(COL_TRADE_DATE)
+    return days.join_asof(observed, on=COL_TRADE_DATE, strategy="backward")
 
 
 def default_registry() -> dict[str, StageRunner]:

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import math
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -39,6 +40,7 @@ from cvar_portfolio.pipeline.run import (
 from cvar_portfolio.pipeline.stages import (
     STAGES,
     STAGE_NAMES,
+    PipelineError,
     StageContext,
     StageRunner,
     stage_definition,
@@ -210,6 +212,26 @@ def test_alpha_config_change_reruns_alpha_and_downstream(
     }
 
 
+def test_label_bin_change_reruns_the_data_stage(spec: RunSpec, root: Path) -> None:
+    """``alpha.label_bins`` rewrites ``labels.parquet``, so ``data`` must rerun.
+
+    The relevance bins of the weekly labels come from ``alpha.label_bins``
+    (``data/labels.py``). A ``data`` key that ignored the ``alpha`` section
+    would reuse the old labels and let the alpha stage train on stale bins
+    without any contract error.
+    """
+    run_pipeline(spec, registry=fake_registry([]), root=root)
+
+    changed = _change(spec.config, "alpha", label_bins=10, label_range=(0, 9))
+    calls: list[str] = []
+    manifest = run_pipeline(
+        _respec(spec, changed), registry=fake_registry(calls), root=root
+    )
+    assert changed.alpha.label_bins != spec.config.alpha.label_bins
+    assert calls == list(STAGE_NAMES)
+    assert set(_statuses(manifest).values()) == {"ran"}
+
+
 def test_evaluation_change_reruns_only_evaluate(
     spec: RunSpec, root: Path
 ) -> None:
@@ -251,15 +273,106 @@ def test_no_resume_reruns_every_stage(spec: RunSpec, root: Path) -> None:
     ]
 
 
-def test_two_identical_runs_produce_equal_manifests(
+def test_same_size_artifact_corruption_reruns_it_and_downstream(
     spec: RunSpec, root: Path
 ) -> None:
+    """A byte flip that keeps the length is exactly what the hash check is for.
+
+    Every other corruption case changes the file size, so the size comparison
+    alone would catch it and a deleted byte-hash check would go unnoticed.
+    """
+    first = run_pipeline(spec, registry=fake_registry([]), root=root)
+    alpha = next(record for record in first.stages if record.name == "alpha")
+    corrupt = next(
+        artifact
+        for artifact in alpha.artifacts
+        if Path(artifact.path).name == "score_versions.parquet"
+    )
+    target = REPO_ROOT / corrupt.path
+    original = target.read_bytes()
+    assert len(original) > 1
+    target.write_bytes(b"X" + original[1:])
+    # Same length, different bytes: only the content hash can see the damage.
+    assert target.stat().st_size == corrupt.byte_size
+    assert sha256_file(target) != corrupt.content_hash
+
+    calls: list[str] = []
+    second = run_pipeline(spec, registry=fake_registry(calls), root=root)
+    assert calls == ["alpha", "backtest", "evaluate"]
+    assert _statuses(second) == {
+        "data": "reused",
+        "features": "reused",
+        "regime": "reused",
+        "alpha": "ran",
+        "backtest": "ran",
+        "evaluate": "ran",
+    }
+    assert sha256_file(target) == next(
+        artifact
+        for record in second.stages
+        if record.name == "alpha"
+        for artifact in record.artifacts
+        if Path(artifact.path).name == "score_versions.parquet"
+    ).content_hash
+
+
+@pytest.mark.parametrize("breakage", ["missing", "unparsable"])
+def test_reuse_requires_the_persisted_stage_key(
+    spec: RunSpec, root: Path, breakage: str
+) -> None:
+    """Resume and ``verify_manifest`` must agree about ``key.json``.
+
+    Verification always demanded the key payload. Resume did not, so a deleted
+    payload left the stage ``reused`` while the run was already broken.
+    """
+    first = run_pipeline(spec, registry=fake_registry([]), root=root)
+    regime = next(record for record in first.stages if record.name == "regime")
+    payload_path = root / "_stages" / "regime" / regime.key / "key.json"
+    assert payload_path.is_file()
+    if breakage == "missing":
+        payload_path.unlink()
+    else:
+        payload_path.write_text("{not json", encoding="utf-8")
+
+    report = verify_manifest(spec.run_id, root=root)
+    assert not report.ok
+    assert any("stage key payload" in failure for failure in report.failures)
+
+    calls: list[str] = []
+    second = run_pipeline(spec, registry=fake_registry(calls), root=root)
+    assert calls == ["regime", "alpha", "backtest", "evaluate"]
+    assert _statuses(second) == {
+        "data": "reused",
+        "features": "reused",
+        "regime": "ran",
+        "alpha": "ran",
+        "backtest": "ran",
+        "evaluate": "ran",
+    }
+    # The rerun rewrote the payload, so resume and verification agree again.
+    assert verify_manifest(spec.run_id, root=root).ok
+
+
+def test_two_identical_runs_produce_byte_identical_manifests(
+    spec: RunSpec, root: Path
+) -> None:
+    manifest_path = root / spec.run_id / "manifest.json"
     first = run_pipeline(spec, resume=False, registry=fake_registry([]), root=root)
+    first_bytes = manifest_path.read_bytes()
+    first_hash = verify_manifest(spec.run_id, root=root).manifest_hash
+
     second = run_pipeline(spec, resume=False, registry=fake_registry([]), root=root)
-    # created_utc and elapsed_seconds are excluded from equality.
+
+    # ``created_utc`` is microsecond-precise and the wall clock did move, yet
+    # the manifests compare equal: it is excluded from equality and from the
+    # serialised form, as is every elapsed-time field.
+    assert first.created_utc != second.created_utc
     assert first == second
-    assert first.created_utc != ""
     assert first.stages == second.stages
+    assert b"created_utc" not in first_bytes
+    assert b"elapsed_seconds" not in first_bytes
+    assert manifest_path.read_bytes() == first_bytes
+    assert verify_manifest(spec.run_id, root=root).manifest_hash == first_hash
 
 
 # --------------------------------------------------------------------------- #
@@ -339,6 +452,91 @@ def test_verify_manifest_detects_a_tampered_stage_key(
     )
 
 
+def test_shared_stage_records_carry_the_stage_local_fingerprint(
+    spec: RunSpec, root: Path
+) -> None:
+    """Two runs sharing a stage key must stamp it with one fingerprint.
+
+    Stage directories are shared by every run whose stage keys match. A record
+    keeping the first runner's *run-level* ``config_hash`` would stamp the
+    shared artifacts with a fingerprint the second run does not own. The
+    stage-local fingerprint (this stage's ``config_paths`` projection) is the
+    same for every sharer by construction.
+    """
+    bootstrap = replace(
+        spec.config.evaluation.bootstrap,
+        repetitions=spec.config.evaluation.bootstrap.repetitions + 1,
+    )
+    changed = replace(
+        spec.config,
+        evaluation=replace(spec.config.evaluation, bootstrap=bootstrap),
+    )
+    first = run_pipeline(spec, registry=fake_registry([]), root=root)
+    second = run_pipeline(
+        _respec(spec, changed), registry=fake_registry([]), root=root
+    )
+    assert second.config_hash != first.config_hash
+
+    shared = ("data", "features", "regime", "alpha", "backtest")
+    for name in shared:
+        left = next(record for record in first.stages if record.name == name)
+        right = next(record for record in second.stages if record.name == name)
+        assert left.key == right.key
+        assert (left.status, right.status) == ("ran", "reused")
+        assert left.config_hash != ""
+        # The stage-level value is not the run-level one ...
+        assert left.config_hash != first.config_hash
+        # ... and every sharer of the key agrees on it.
+        assert left.config_hash == right.config_hash
+        for artifact in right.artifacts:
+            assert artifact.config_hash == right.config_hash
+
+    first_evaluate = next(
+        record for record in first.stages if record.name == "evaluate"
+    )
+    evaluate = next(record for record in second.stages if record.name == "evaluate")
+    assert evaluate.key != first_evaluate.key
+    assert evaluate.config_hash != first_evaluate.config_hash
+    for artifact in evaluate.artifacts:
+        assert artifact.config_hash == evaluate.config_hash
+
+
+# --------------------------------------------------------------------------- #
+# Runner output contract
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize(
+    ("case", "message"),
+    [
+        ("missing-file", "did not write"),
+        ("outside-directory", "must write"),
+        ("undeclared-name", "wrong output names"),
+    ],
+)
+def test_runner_output_contract_violations_raise(
+    spec: RunSpec, root: Path, tmp_path: Path, case: str, message: str
+) -> None:
+    declared = stage_definition("features").outputs
+
+    def broken(context: StageContext) -> dict[str, Path]:
+        returned: dict[str, Path] = {}
+        for name in declared:
+            path = context.directory / name
+            path.write_text("partial\n", encoding="utf-8")
+            returned[name] = path
+        if case == "missing-file":
+            (context.directory / declared[0]).unlink()
+        elif case == "outside-directory":
+            returned[declared[0]] = tmp_path / "elsewhere.parquet"
+        else:
+            returned["scores.parquet"] = context.directory / "scores.parquet"
+        return returned
+
+    registry = fake_registry([])
+    registry["features"] = broken
+    with pytest.raises(PipelineError, match=message):
+        run_pipeline(spec, registry=registry, root=root)
+
+
 # --------------------------------------------------------------------------- #
 # Locking
 # --------------------------------------------------------------------------- #
@@ -394,6 +592,8 @@ def _context(
     directory: Path,
     config: ExperimentConfig,
     upstream: dict[str, dict[str, Path]],
+    *,
+    template: pipeline_run.StrategyTemplate | None = None,
 ) -> StageContext:
     directory.mkdir(parents=True, exist_ok=True)
     spec = pipeline_run._make_spec(
@@ -401,7 +601,7 @@ def _context(
         kind="core",
         dimension=None,
         config=config,
-        template=pipeline_run.StrategyTemplate(),
+        template=pipeline_run.StrategyTemplate() if template is None else template,
         overlay=None,
         changed_paths=(),
     )
@@ -831,17 +1031,23 @@ def fixture_config() -> ExperimentConfig:
     )
 
 
-def _backtest_upstream(root: Path) -> dict[str, dict[str, Path]]:
+def _backtest_upstream(
+    root: Path, models: dict[str, str] | None = None
+) -> dict[str, dict[str, Path]]:
     import backtest_fixtures as fx
 
     fixed = fx.scores().with_columns(
         pl.lit(FACTOR_MODEL_ID).alias("model_id")
     )
     scores = pl.concat([fx.scores(), fixed])
-    models = {"lambdarank": fx.MODEL, "regression": "regression_top"}
+    recorded = (
+        {"lambdarank": fx.MODEL, "regression": "regression_top"}
+        if models is None
+        else models
+    )
     models_path = root / "alpha" / "alpha_models.json"
     models_path.parent.mkdir(parents=True, exist_ok=True)
-    models_path.write_text(json.dumps(models), encoding="utf-8")
+    models_path.write_text(json.dumps(recorded), encoding="utf-8")
     return {
         "data": {
             "panel.parquet": _write_frame(root / "data" / "panel.parquet", fx.panel()),
@@ -899,6 +1105,38 @@ def test_backtest_adapter_runs_end_to_end(
     assert context.template.alpha_source == "lambdarank"
 
 
+def test_backtest_rejects_an_alpha_source_absent_from_the_model_map(
+    tmp_path: Path, fixture_config: ExperimentConfig
+) -> None:
+    """An unrecorded ``alpha_source`` must fail, naming the model map."""
+    upstream = _backtest_upstream(
+        tmp_path / "upstream", models={"lambdarank": "ridge_top"}
+    )
+    template = replace(
+        pipeline_run.StrategyTemplate(), alpha_source="regression"
+    )
+    context = _context(
+        tmp_path / "backtest", fixture_config, upstream, template=template
+    )
+    with pytest.raises(PipelineError, match="alpha_models.json"):
+        stages_module.run_backtest_stage(context)
+
+
+#: Signal date whose regime state the evaluate test rewrites to ``stress``.
+STRESS_SIGNAL = dt.date(2024, 1, 12)
+
+
+def _stress_regime(path: Path) -> Path:
+    """Copy of the fixture regime with :data:`STRESS_SIGNAL` marked ``stress``."""
+    frame = pl.read_parquet(path).with_columns(
+        pl.when(pl.col("signal_date") == STRESS_SIGNAL)
+        .then(pl.lit("stress"))
+        .otherwise(pl.lit("normal"))
+        .alias("state")
+    )
+    return _write_frame(path.with_name("stress_regime_probabilities.parquet"), frame)
+
+
 def test_evaluate_adapter_runs_end_to_end(
     tmp_path: Path,
     backtest_run: tuple[StageContext, dict[str, Path]],
@@ -909,6 +1147,12 @@ def test_evaluate_adapter_runs_end_to_end(
         "data": {
             "calendar.parquet": backtest_context.upstream["data"]["calendar.parquet"]
         },
+        "regime": {
+            # One stress signal date, carried forward over the following week.
+            "regime_probabilities.parquet": _stress_regime(
+                backtest_context.upstream["regime"]["regime_probabilities.parquet"]
+            )
+        },
     }
     context = _context(tmp_path / "evaluate", backtest_context.config, upstream)
     outputs = stages_module.run_evaluate_stage(context)
@@ -917,6 +1161,18 @@ def test_evaluate_adapter_runs_end_to_end(
     assert metrics
     assert metrics["n_days"] > 0
     assert metrics["n_weeks"] > 0
+    # The regime state reaches the metric set, so the four stress figures are
+    # numbers rather than None ...
+    stress = (
+        metrics["stress_cvar"],
+        metrics["stress_max_drawdown"],
+        metrics["stress_volatility"],
+        metrics["stress_loss_day_ratio"],
+    )
+    assert all(isinstance(value, float) for value in stress), stress
+    assert all(math.isfinite(value) for value in stress), stress
+    # ... and the realised layer is measured once a full CVaR window exists.
+    assert metrics["realized_layer_measured"] is True
     weekly = pl.read_parquet(outputs["weekly.parquet"])
     assert weekly.height > 0
     assert "week_return" in weekly.columns
