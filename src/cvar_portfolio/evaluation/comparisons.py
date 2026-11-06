@@ -16,7 +16,7 @@ Each audit layer keeps its own date key. The audit table is dated by
 ``signal_date``, but ``actual_violation`` is measured when the target is filled,
 on the next trading day. The target layer is therefore filtered on the signal
 date and the actual layer on the derived execution date, exactly as
-``alignment_table`` reports the two row counts.
+``alignment_table`` reports the common window it covers and the two row counts.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from __future__ import annotations
 import dataclasses
 import datetime as dt
 from bisect import bisect_right
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final
 
@@ -44,6 +45,7 @@ __all__ = [
     "METADATA_FIELDS",
     "PRIMARY_RISK_METRICS",
     "SECONDARY_RETURN_METRICS",
+    "audit_by_execution_date",
     "build_core_comparisons",
 ]
 
@@ -170,7 +172,7 @@ def _execution_day(days: list[dt.date], signal: dt.date) -> dt.date | None:
     return days[position] if position < len(days) else None
 
 
-def _audit_by_execution_date(
+def audit_by_execution_date(
     audit: pl.DataFrame, daily: pl.DataFrame, start: dt.date, end: dt.date
 ) -> pl.DataFrame:
     """Audit rows whose execution day falls inside ``[start, end]``.
@@ -200,6 +202,10 @@ def _aligned_metrics(
     dates: list[dt.date],
     calendar: pl.DataFrame,
     risk_free: float,
+    *,
+    states: pl.DataFrame | None = None,
+    cvar_alpha: float = 0.95,
+    cvar_window: int = 252,
 ) -> tuple[MetricSet, int, int]:
     """Recompute every metric of ``run`` on the aligned ``dates`` only.
 
@@ -213,13 +219,16 @@ def _aligned_metrics(
     weekly = build_weekly_returns(daily, calendar)
     start, end = dates[0], dates[-1]
     target_audit = _between(run.cvar_audit, COL_SIGNAL_DATE, start, end)
-    actual_audit = _audit_by_execution_date(
+    actual_audit = audit_by_execution_date(
         run.cvar_audit, run.daily, start, end
     )
     metrics = compute_metrics(
         daily,
         weekly,
         risk_free=risk_free,
+        states=states,
+        cvar_alpha=cvar_alpha,
+        cvar_window=cvar_window,
         audit=target_audit,
         actual_audit=actual_audit,
         targets=_between(run.targets, COL_SIGNAL_DATE, start, end),
@@ -275,6 +284,9 @@ def build_core_comparisons(
     *,
     calendar: pl.DataFrame,
     risk_free: float = 0.0,
+    states: Mapping[str, pl.DataFrame] | None = None,
+    cvar_alpha: float = 0.95,
+    cvar_window: int = 252,
 ) -> ComparisonBundle:
     """Build the regime, alpha and hard-versus-soft comparisons.
 
@@ -285,6 +297,11 @@ def build_core_comparisons(
             each strategy's weekly returns on its aligned slice.
         risk_free: Annualised risk-free rate handed to
             :func:`~cvar_portfolio.evaluation.metrics.compute_metrics`.
+        states: Optional ``strategy -> (trade_date, state)`` regime table. A
+            strategy missing from the mapping keeps ``stress_*`` as ``None``,
+            exactly as calling ``compute_metrics`` without ``states`` does.
+        cvar_alpha: CVaR confidence level handed to ``compute_metrics``.
+        cvar_window: Rolling window of the realised violation layer.
 
     Returns:
         A :class:`ComparisonBundle` with the three comparisons in design order,
@@ -294,8 +311,9 @@ def build_core_comparisons(
         how the metrics were computed, not a strategy outcome -- plus the
         ``audit_layers_measured`` and ``realized_layer_measured`` flags as
         ``1.0``/``0.0``, so a report can tell a "not measured" zero from a
-        compliant one. The alignment table reports the common and dropped
-        daily dates plus ``n_target_audit_rows`` (rows dated by signal) and
+        compliant one. The alignment table reports the common window
+        (``common_start``/``common_end``), the common and dropped daily dates,
+        plus ``n_target_audit_rows`` (rows dated by signal) and
         ``n_actual_audit_rows`` (rows dated by execution), so the two solver
         layers can be checked against the slice they claim to cover. A strategy
         that takes part in several comparisons is listed once in
@@ -316,7 +334,9 @@ def build_core_comparisons(
 
     comparisons: list[CoreComparison] = []
     metric_rows: list[tuple[str, str, float]] = []
-    alignment_rows: list[tuple[str, str, int, int, int, int]] = []
+    alignment_rows: list[
+        tuple[str, str, dt.date, dt.date, int, int, int, int]
+    ] = []
     seen: set[tuple[str, str]] = set()
 
     for comparison_id, treatment, control, hypothesis in _CORE_PAIRS:
@@ -333,10 +353,24 @@ def build_core_comparisons(
             treatment: len(left_dates - set(common)),
             control: len(right_dates - set(common)),
         }
-        aligned = _aligned_metrics(left, common, calendar, risk_free)
+        aligned = _aligned_metrics(
+            left,
+            common,
+            calendar,
+            risk_free,
+            states=None if states is None else states.get(treatment),
+            cvar_alpha=cvar_alpha,
+            cvar_window=cvar_window,
+        )
         treatment_metrics, treatment_targets, treatment_actuals = aligned
         control_metrics, control_targets, control_actuals = _aligned_metrics(
-            right, common, calendar, risk_free
+            right,
+            common,
+            calendar,
+            risk_free,
+            states=None if states is None else states.get(control),
+            cvar_alpha=cvar_alpha,
+            cvar_window=cvar_window,
         )
         comparisons.append(
             CoreComparison(
@@ -362,6 +396,8 @@ def build_core_comparisons(
                 (
                     comparison_id,
                     name,
+                    common[0],
+                    common[-1],
                     len(common),
                     dropped[name],
                     n_targets,
@@ -386,14 +422,18 @@ def build_core_comparisons(
         {
             "comparison_id": [row[0] for row in alignment_rows],
             "strategy": [row[1] for row in alignment_rows],
-            "n_common_dates": [row[2] for row in alignment_rows],
-            "n_dropped": [row[3] for row in alignment_rows],
-            "n_target_audit_rows": [row[4] for row in alignment_rows],
-            "n_actual_audit_rows": [row[5] for row in alignment_rows],
+            "common_start": [row[2] for row in alignment_rows],
+            "common_end": [row[3] for row in alignment_rows],
+            "n_common_dates": [row[4] for row in alignment_rows],
+            "n_dropped": [row[5] for row in alignment_rows],
+            "n_target_audit_rows": [row[6] for row in alignment_rows],
+            "n_actual_audit_rows": [row[7] for row in alignment_rows],
         },
         schema={
             "comparison_id": pl.String,
             "strategy": pl.String,
+            "common_start": pl.Date,
+            "common_end": pl.Date,
             "n_common_dates": pl.Int64,
             "n_dropped": pl.Int64,
             "n_target_audit_rows": pl.Int64,

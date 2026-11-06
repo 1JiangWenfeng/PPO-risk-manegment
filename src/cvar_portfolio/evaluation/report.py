@@ -60,7 +60,6 @@ from ..pipeline.run import (
     RunManifest,
     RunSpec,
     build_experiment_matrix,
-    config_changed_paths,
 )
 from . import plots
 from .bootstrap import (
@@ -74,6 +73,7 @@ from .comparisons import (
     PRIMARY_RISK_METRICS,
     SECONDARY_RETURN_METRICS,
     ComparisonBundle,
+    audit_by_execution_date,
     build_core_comparisons,
 )
 from .metrics import MetricSet, build_weekly_returns, compute_metrics
@@ -197,7 +197,7 @@ _TABLE_UNITS: Final[dict[str, str]] = {
     "bootstrap_intervals": "mixed (metric-specific)",
     "robustness": "mixed (metric-specific)",
     "execution_diagnostics": "mixed (share, currency, ratio, bp)",
-    "alignment": "count",
+    "alignment": "mixed (iso_date, count)",
 }
 
 _TABLE_CAPTIONS: Final[dict[str, str]] = {
@@ -318,6 +318,8 @@ TABLE_COLUMNS: Final[dict[str, tuple[str, ...]]] = {
     "alignment": (
         "comparison_id",
         "strategy",
+        "common_start",
+        "common_end",
         "n_common_dates",
         "n_dropped",
         "n_target_audit_rows",
@@ -334,14 +336,14 @@ class ReportRun:
     """One verified run and the tables the report may read.
 
     ``panel.parquet`` is deliberately absent: the data audit uses the artifact
-    record, not the 10-million-row frame. Fields after ``manifest`` default to
-    empty so unit tests can build a minimal run.
+    record, not the 10-million-row frame. So are ``weekly.parquet`` and
+    ``alpha_models.json``: no table consumes them. Fields after ``manifest``
+    default to empty so unit tests can build a minimal run.
     """
 
     manifest: RunManifest
     spec: RunSpec | None = None
     daily: pl.DataFrame = field(default_factory=pl.DataFrame)
-    weekly: pl.DataFrame = field(default_factory=pl.DataFrame)
     metrics: dict[str, Any] = field(default_factory=dict)
     regime: pl.DataFrame = field(default_factory=pl.DataFrame)
     regime_diagnostics: pl.DataFrame = field(default_factory=pl.DataFrame)
@@ -354,7 +356,6 @@ class ReportRun:
     cvar_audit: pl.DataFrame = field(default_factory=pl.DataFrame)
     targets: pl.DataFrame = field(default_factory=pl.DataFrame)
     actuals: pl.DataFrame = field(default_factory=pl.DataFrame)
-    alpha_models: dict[str, str] = field(default_factory=dict)
 
 
 def _run_root(root: str | Path) -> Path:
@@ -371,10 +372,27 @@ def _artifact_by_name(run_id: str, manifest: RunManifest, name: str) -> Artifact
     raise ReportError(f"run {run_id}: manifest records no {name} artifact")
 
 
+def _artifact_path(run_id: str, artifact: ArtifactManifest) -> Path:
+    """Resolve one manifest-recorded artifact path inside the repository.
+
+    The path comes from a JSON manifest, which is the one input the report must
+    not trust: a tampered ``"../data/..."`` or an absolute path would otherwise
+    be read and hashed from wherever it points.
+    """
+    try:
+        return resolve_output(artifact.path)
+    except (PathEscapeError, OSError) as exc:
+        raise ReportError(
+            f"run {run_id}: artifact path {artifact.path!r} is not inside the "
+            f"repository: {exc}"
+        ) from exc
+
+
 def _read_frame(run_id: str, manifest: RunManifest, name: str) -> pl.DataFrame:
     artifact = _artifact_by_name(run_id, manifest, name)
+    path = _artifact_path(run_id, artifact)
     try:
-        return pl.read_parquet(REPO_ROOT / artifact.path)
+        return pl.read_parquet(path)
     except Exception as exc:  # noqa: BLE001 - any read failure is a report error
         raise ReportError(
             f"run {run_id}: cannot read {artifact.path}: {exc}"
@@ -383,8 +401,9 @@ def _read_frame(run_id: str, manifest: RunManifest, name: str) -> pl.DataFrame:
 
 def _read_json(run_id: str, manifest: RunManifest, name: str) -> Any:
     artifact = _artifact_by_name(run_id, manifest, name)
+    path = _artifact_path(run_id, artifact)
     try:
-        return json.loads((REPO_ROOT / artifact.path).read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise ReportError(
             f"run {run_id}: cannot read {artifact.path}: {exc}"
@@ -396,17 +415,31 @@ def load_run(
     *,
     root: str | Path = DEFAULT_ROOT,
     specs_by_id: Mapping[str, RunSpec] | None = None,
+    include_diagnostics: bool = True,
 ) -> ReportRun:
     """Verify and load one completed run.
 
     Every artifact recorded in the run manifest is re-hashed (size and sha256)
-    before anything is read; that is the report's own attestation. The checkout
-    code hash is *not* compared -- that is :func:`pipeline.run.verify_manifest`'s
-    job, not the report's.
+    before anything is read; that is the report's own attestation, and it holds
+    even for the artifacts whose bytes ``include_diagnostics=False`` skips: the
+    attestation is not weakened by not parsing them. The checkout code hash is
+    *not* compared -- that is :func:`pipeline.run.verify_manifest`'s job, not the
+    report's.
+
+    Args:
+        run_id: Run directory name under ``root``; must be the manifest's own
+            ``run_id``.
+        root: Run root holding ``<run_id>/manifest.json``.
+        specs_by_id: The frozen matrix, used to reject unknown run ids and to
+            attach the matching :class:`RunSpec`.
+        include_diagnostics: Read ``scores``/``labels``/``universe``/
+            ``regime_diagnostics``. Only ``main`` feeds the tables that use
+            them, so every other run skips those parses.
 
     Raises:
         ReportError: On a missing/unparsable manifest, a run id outside the
-            frozen matrix, a missing artifact, or a size/hash mismatch.
+            frozen matrix, a manifest recorded under another run id, a missing
+            artifact, a path escaping the repository, or a size/hash mismatch.
     """
     if specs_by_id is not None and run_id not in specs_by_id:
         raise ReportError(
@@ -423,9 +456,13 @@ def load_run(
         )
     except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
         raise ReportError(f"run {run_id}: unparsable manifest: {exc}") from exc
+    if manifest.run_id != run_id:
+        raise ReportError(
+            f"run {run_id}: manifest belongs to {manifest.run_id}"
+        )
 
     for artifact in manifest.artifacts:
-        path = REPO_ROOT / artifact.path
+        path = _artifact_path(run_id, artifact)
         if not path.is_file():
             raise ReportError(
                 f"run {run_id}: missing artifact {artifact.path}"
@@ -452,22 +489,34 @@ def load_run(
         manifest=manifest,
         spec=None if specs_by_id is None else specs_by_id.get(run_id),
         daily=_read_frame(run_id, manifest, "daily.parquet"),
-        weekly=_read_frame(run_id, manifest, "weekly.parquet"),
         metrics=_read_json(run_id, manifest, "metrics.json"),
         regime=_read_frame(run_id, manifest, "regime_probabilities.parquet"),
-        regime_diagnostics=_read_frame(
-            run_id, manifest, "regime_diagnostics.parquet"
+        regime_diagnostics=(
+            _read_frame(run_id, manifest, "regime_diagnostics.parquet")
+            if include_diagnostics
+            else pl.DataFrame()
         ),
-        scores=_read_frame(run_id, manifest, "scores.parquet"),
-        labels=_read_frame(run_id, manifest, "labels.parquet"),
-        universe=_read_frame(run_id, manifest, "universe.parquet"),
+        scores=(
+            _read_frame(run_id, manifest, "scores.parquet")
+            if include_diagnostics
+            else pl.DataFrame()
+        ),
+        labels=(
+            _read_frame(run_id, manifest, "labels.parquet")
+            if include_diagnostics
+            else pl.DataFrame()
+        ),
+        universe=(
+            _read_frame(run_id, manifest, "universe.parquet")
+            if include_diagnostics
+            else pl.DataFrame()
+        ),
         calendar=_read_frame(run_id, manifest, "calendar.parquet"),
         trades=_read_frame(run_id, manifest, "trades.parquet"),
         solves=_read_frame(run_id, manifest, "solves.parquet"),
         cvar_audit=_read_frame(run_id, manifest, "cvar_audit.parquet"),
         targets=_read_frame(run_id, manifest, "targets.parquet"),
         actuals=_read_frame(run_id, manifest, "actuals.parquet"),
-        alpha_models=_read_json(run_id, manifest, "alpha_models.json"),
     )
 
 
@@ -546,7 +595,15 @@ def _metrics_for_window(
     end: dt.date,
     config: ExperimentConfig,
 ) -> MetricSet | None:
-    """Recompute ``compute_metrics`` on one run's slice, or ``None`` if empty."""
+    """Recompute ``compute_metrics`` on one run's slice, or ``None`` if empty.
+
+    The two audit layers keep their own date key: ``audit`` is the signal-dated
+    table feeding the target layer and the realized-layer budgets, while
+    ``actual_audit`` keeps only the rows whose *execution* day falls in the
+    window. A signal dated ``end`` executes on ``end + 1`` and must leave the
+    window; a signal dated ``start - 1`` executes on ``start`` and must enter
+    it.
+    """
     daily = _filter_between(run.daily, "trade_date", start, end).sort("trade_date")
     if daily.height == 0:
         return None
@@ -559,6 +616,9 @@ def _metrics_for_window(
         cvar_alpha=config.cvar.alpha,
         cvar_window=config.cvar.scenarios,
         audit=_filter_between(run.cvar_audit, "signal_date", start, end),
+        actual_audit=audit_by_execution_date(
+            run.cvar_audit, run.daily, start, end
+        ),
         targets=_filter_between(run.targets, "signal_date", start, end),
         actuals=_filter_between(run.actuals, "trade_date", start, end),
         trades=_filter_between(run.trades, "exec_date", start, end),
@@ -683,6 +743,8 @@ def _table_alpha_metrics(run: ReportRun) -> list[dict[str, Any]]:
         raise ReportError(
             f"run {run.manifest.run_id}: scores.parquet is missing {missing}"
         )
+    # ``relevance_20`` is not decoration: ``ranking_metrics`` requires it as the
+    # graded-gain column of ``ndcg_50`` (alpha/metrics.py:191,220-227).
     joined = scores.join(
         labels.select(
             ["signal_date", "ts_code", "forward_vwap_return", "relevance_20"]
@@ -862,11 +924,9 @@ def _table_robustness(
         main_metrics = main_cache[key]
         if main_metrics is None:
             continue
-        changed = (
-            ",".join(config_changed_paths(main_config, spec.config))
-            if spec is not None
-            else ""
-        )
+        # RunSpec.changed_paths already holds the frozen overlay leaves of this
+        # arm; recomputing them against the main config would duplicate work.
+        changed = ",".join(spec.changed_paths) if spec is not None else ""
         for metric in (*PRIMARY_RISK_METRICS, *SECONDARY_RETURN_METRICS):
             value = getattr(metrics, metric, None)
             baseline = getattr(main_metrics, metric, None)
@@ -914,12 +974,14 @@ def _table_execution_diagnostics(
                 "run_id": run.manifest.run_id,
                 "strategy_id": label,
                 "signal_dates": signal_dates,
-                "fill_rate": metrics.get("fill_rate", 0.0),
-                "unfilled_notional": metrics.get("unfilled_notional", 0.0),
-                "solve_failure_rate": metrics.get("solve_failure_rate", 0.0),
-                "fallback_rate": metrics.get("fallback_rate", 0.0),
+                # An absent metric stays an empty cell: a 0.0 here would be
+                # indistinguishable from a measured zero rate.
+                "fill_rate": metrics.get("fill_rate"),
+                "unfilled_notional": metrics.get("unfilled_notional"),
+                "solve_failure_rate": metrics.get("solve_failure_rate"),
+                "fallback_rate": metrics.get("fallback_rate"),
                 "tolerance_violation_rate": metrics.get(
-                    "tolerance_violation_rate", 0.0
+                    "tolerance_violation_rate"
                 ),
                 "max_cvar_residual": max_residual,
                 "mean_turnover": mean_turnover,
@@ -1144,9 +1206,11 @@ def _disclosures(loaded: Mapping[str, ReportRun]) -> tuple[str, ...]:
     ]
     if unmeasured:
         notes.append(
-            "realized CVaR layer is not measured in "
+            "the realized CVaR layer is recorded as 0.0 with "
+            "realized_layer_measured=false in "
             f"{len(unmeasured)} run(s) whose sample is shorter than "
-            "cvar.scenarios; those series are null in the records, never zero"
+            "cvar.scenarios, so a zero there means \"not measured\", not "
+            "\"compliant\""
         )
     return tuple(notes)
 
@@ -1238,7 +1302,20 @@ def build_report(
 
     loaded: dict[str, ReportRun] = {}
     for run_id in requested:
-        run = load_run(run_id, root=root, specs_by_id=specs_by_id)
+        spec = specs_by_id[run_id]
+        run = load_run(
+            run_id,
+            root=root,
+            specs_by_id=specs_by_id,
+            include_diagnostics=(spec.label == "main"),
+        )
+        existing = loaded.get(run.manifest.label)
+        if existing is not None and existing.manifest.run_id != run.manifest.run_id:
+            raise ReportError(
+                f"duplicate run label {run.manifest.label!r}: run "
+                f"{existing.manifest.run_id} and run {run.manifest.run_id} "
+                "both claim it"
+            )
         loaded[run.manifest.label] = run
     missing = [label for label in CORE_STRATEGIES if label not in loaded]
     if missing:
@@ -1252,10 +1329,19 @@ def build_report(
     core_artifacts = {
         label: _backtest_artifacts(loaded[label]) for label in CORE_STRATEGIES
     }
+    # Only the core comparison table consumes the stress metrics; every core
+    # strategy carries the same regime table shape as ``main``.
+    core_states = {
+        label: _regime_states(loaded[label].daily, loaded[label].regime)
+        for label in CORE_STRATEGIES
+    }
     bundle = build_core_comparisons(
         core_artifacts,
         calendar=main_run.calendar,
         risk_free=config.evaluation.risk_free_rate,
+        states=core_states,
+        cvar_alpha=config.cvar.alpha,
+        cvar_window=config.cvar.scenarios,
     )
     bootstrap = _bootstrap_all(bundle, loaded, config)
 
@@ -1383,7 +1469,11 @@ def verify_report(output_dir: str | Path) -> ReportVerification:
 
     Checks every listed figure/table byte hash and size, that every required id
     is listed, that no listed file is missing, and that every source run's
-    ``manifest.json`` still hashes to its recorded ``manifest_hash``.
+    ``manifest.json`` still hashes to its recorded ``manifest_hash``. Recorded
+    paths are confined before they are opened -- figures/tables to the report
+    directory, source manifests to the repository -- so a tampered manifest
+    cannot point verification at a file outside it; an escape is reported as a
+    verification failure, not raised.
     """
     try:
         output = resolve_output(output_dir)
@@ -1431,7 +1521,14 @@ def verify_report(output_dir: str | Path) -> ReportVerification:
             entry_id = str(entry.get("id"))
             checked += 1
             recorded = entry.get("path")
-            path = output / str(recorded)
+            try:
+                path = resolve_output(str(recorded), root=output)
+            except (PathEscapeError, OSError):
+                failures.append(
+                    "figure/table path escapes the report directory: "
+                    f"{entry_id} at {recorded}"
+                )
+                continue
             if not path.is_file():
                 failures.append(
                     f"missing {section} artifact: {entry_id} at {recorded}"
@@ -1460,7 +1557,14 @@ def verify_report(output_dir: str | Path) -> ReportVerification:
         if not recorded_path:
             failures.append(f"source run {run_id}: no manifest_path recorded")
             continue
-        path = REPO_ROOT / str(recorded_path)
+        try:
+            path = resolve_output(str(recorded_path))
+        except (PathEscapeError, OSError):
+            failures.append(
+                "source manifest path escapes the repository: "
+                f"{run_id} at {recorded_path}"
+            )
+            continue
         if not path.is_file():
             failures.append(
                 f"missing source manifest: {run_id} at {recorded_path}"

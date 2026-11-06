@@ -419,8 +419,11 @@ def _draw_cash(path: Path, spec: FigureSpec, runs, comparisons, bootstrap, alpha
     nav = np.asarray(daily["nav"].to_list(), dtype=float)
     cash = np.asarray(daily["cash"].to_list(), dtype=float)
     gross = np.asarray(daily["gross_exposure"].to_list(), dtype=float)
+    # A zero NAV has no cash share: leave it nan rather than dividing by zero.
+    cash_share = np.full(nav.shape, np.nan, dtype=float)
+    np.divide(cash, nav, out=cash_share, where=nav > 0.0)
     fig, ax = plt.subplots()
-    ax.plot(dates, cash / nav, label="cash")
+    ax.plot(dates, cash_share, label="cash")
     ax.plot(dates, gross, label="gross_exposure")
     ax.set_title(spec.title)
     ax.set_xlabel(spec.x_label)
@@ -506,19 +509,26 @@ def _draw_turnover(path: Path, spec: FigureSpec, runs, comparisons, bootstrap, a
 
 def _draw_intervals(path: Path, spec: FigureSpec, runs, comparisons, bootstrap, alpha, window):
     fig, ax = plt.subplots()
-    rows: list[tuple[str, BootstrapResult]] = []
+    # One row per (comparison, metric) pair: a result that carries several
+    # metrics contributes one entry per metric, so the y positions never drift
+    # out of step with the values.
+    rows: list[tuple[str, str, BootstrapResult]] = []
     if bootstrap:
         for comparison in comparisons.comparisons:
             results = bootstrap.get(comparison.comparison_id, {})
             for metric in BOOTSTRAP_METRICS:
                 result = results.get(metric)
-                if result is not None:
-                    rows.append((f"{comparison.comparison_id}:{metric}", result))
+                if result is None:
+                    continue
+                for name in result.metrics:
+                    rows.append(
+                        (f"{comparison.comparison_id}:{name}", name, result)
+                    )
     if rows:
         positions = np.arange(len(rows), dtype=float)
-        observed = np.asarray([r.observed[m] for _, r in rows for m in r.metrics])
-        low = np.asarray([r.ci_low[m] for _, r in rows for m in r.metrics])
-        high = np.asarray([r.ci_high[m] for _, r in rows for m in r.metrics])
+        observed = np.asarray([r.observed[m] for _, m, r in rows])
+        low = np.asarray([r.ci_low[m] for _, m, r in rows])
+        high = np.asarray([r.ci_high[m] for _, m, r in rows])
         # A percentile band can lie entirely on one side of the observed value
         # (maximum drawdown only moves away from zero), so clip the whiskers at
         # zero instead of handing matplotlib a negative length.
@@ -539,7 +549,7 @@ def _draw_intervals(path: Path, spec: FigureSpec, runs, comparisons, bootstrap, 
             label="observed with 95% interval",
         )
         ax.set_yticks(positions)
-        ax.set_yticklabels([name for name, _ in rows], fontsize=7)
+        ax.set_yticklabels([name for name, _, _ in rows], fontsize=7)
         ax.axvline(0.0, color="black", linewidth=0.8)
         ax.set_ylim(-0.75, len(rows) - 0.25)
         _legend(ax)

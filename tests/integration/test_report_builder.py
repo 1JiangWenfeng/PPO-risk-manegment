@@ -145,6 +145,13 @@ def _audit(label: str) -> pl.DataFrame:
     actual = 0.025 if label == "soft_cvar" else 0.018
     budget = 0.02
     violations = [0.001 if index == 0 else 0.0 for index in range(len(SIGNALS))]
+    # ``actual_violation`` is measured when the target is filled, i.e. on the
+    # next trading day, so only the last two signals carry one: the final
+    # signal never executes inside the fixture's grid. That is what separates an
+    # execution-dated slice from a signal-dated one.
+    actual_violations = [
+        0.003 if signal in SIGNALS[-2:] else 0.0 for signal in SIGNALS
+    ]
     return pl.DataFrame(
         {
             "signal_date": SIGNALS,
@@ -152,7 +159,7 @@ def _audit(label: str) -> pl.DataFrame:
             "target_cvar": [0.015] * len(SIGNALS),
             "actual_cvar": [actual] * len(SIGNALS),
             "target_violation": violations,
-            "actual_violation": [max(0.0, actual - budget)] * len(SIGNALS),
+            "actual_violation": actual_violations,
             "scale": [1.0] * len(SIGNALS),
             "scale_as_of": SIGNALS,
             "scale_rows": [252] * len(SIGNALS),
@@ -776,3 +783,187 @@ def test_cli_verify_only_exit_codes(tmp_path: Path, built) -> None:
     original = table.read_bytes()
     table.write_bytes(original[:-1] + (b"9" if original[-1:] != b"9" else b"8"))
     assert cli.main(["--verify-only", "--out", str(copy)]) == 2
+
+
+# --------------------------------------------------------------------------- #
+# Confinement, provenance and aligned windows
+# --------------------------------------------------------------------------- #
+def _copy_tree(tree: RunTree, target: Path) -> Path:
+    shutil.copytree(tree.root, target)
+    return target
+
+
+def _manifest_of(root: Path, run_id: str) -> tuple[Path, dict]:
+    path = root / run_id / "manifest.json"
+    return path, json.loads(path.read_text(encoding="utf-8"))
+
+
+def _write_manifest(path: Path, data: dict) -> None:
+    path.write_text(
+        json.dumps(data, ensure_ascii=False, sort_keys=True, indent=2),
+        encoding="utf-8",
+    )
+
+
+def test_artifact_paths_are_confined(tmp_path: Path, tree: RunTree) -> None:
+    """A path read out of a manifest may not leave the repository.
+
+    ``"tmp/../outside.parquet"`` normalises to ``<repo>/outside.parquet`` -- i.e.
+    it is still inside the repository and cannot exercise the guard -- so the
+    two real escapes are used: a leading ``..`` segment and an absolute path in
+    a sibling directory.
+    """
+    run_id = tree.specs["main"].run_id
+    escapes = (
+        "../outside.parquet",
+        (REPO_ROOT.parent / "outside.parquet").as_posix(),
+    )
+    for index, escape in enumerate(escapes):
+        copy = _copy_tree(tree, tmp_path / f"artifact-escape-{index}")
+        manifest_path, data = _manifest_of(copy, run_id)
+        data["artifacts"][0]["path"] = escape
+        _write_manifest(manifest_path, data)
+        with pytest.raises(ReportError, match="inside the repository"):
+            report_module.load_run(run_id, root=copy)
+
+
+def test_report_verifier_rejects_escaping_members(tmp_path: Path, built) -> None:
+    _, output = built
+    copy = tmp_path / "escape-report"
+    shutil.copytree(output, copy)
+    listing = json.loads((copy / "report_manifest.json").read_text(encoding="utf-8"))
+    listing["figures"][0]["path"] = "../escape.png"
+    listing["source_runs"][0]["manifest_path"] = "../escape.json"
+    (copy / "report_manifest.json").write_text(
+        json.dumps(listing, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    result = verify_report(copy)
+    assert not result.ok
+    assert any(
+        "figure/table path escapes the report directory" in failure
+        for failure in result.failures
+    ), result.failures
+    assert any(
+        "source manifest path escapes the repository" in failure
+        for failure in result.failures
+    ), result.failures
+
+
+def test_manifest_run_id_must_match(tmp_path: Path, tree: RunTree) -> None:
+    run_id = tree.specs["main"].run_id
+    copy = _copy_tree(tree, tmp_path / "renamed")
+    manifest_path, data = _manifest_of(copy, run_id)
+    data["run_id"] = f"{run_id}-copy"
+    _write_manifest(manifest_path, data)
+    with pytest.raises(ReportError, match="manifest belongs to"):
+        report_module.load_run(run_id, root=copy)
+
+
+def test_duplicate_label_is_rejected(tmp_path: Path, tree: RunTree) -> None:
+    first = tree.specs["static_cvar"].run_id
+    second = tree.specs["soft_cvar"].run_id
+    copy = _copy_tree(tree, tmp_path / "duplicate")
+    shutil.rmtree(copy / second)
+    shutil.copytree(copy / first, copy / second)
+    manifest_path, data = _manifest_of(copy, second)
+    data["run_id"] = second
+    _write_manifest(manifest_path, data)
+
+    with pytest.raises(ReportError) as error:
+        build_report([first, second], tmp_path / "duplicate-report", root=copy)
+    message = str(error.value)
+    assert "duplicate" in message
+    assert first in message
+    assert second in message
+
+
+def test_oos_actual_violations_use_execution_dates(built) -> None:
+    """The OOS actual layer counts the days the violations were executed on.
+
+    The audit fixture flags only ``SIGNALS[-2:]``. Measured on the signal date
+    the ``final_test`` slice would hold four rows and two violations (``0.5``);
+    measured on the execution day it holds the executions of the signals dated
+    ``2023-12-29`` (executes ``2024-01-01``, entering the window), ``01-05``,
+    ``01-12`` and ``01-19`` -- the final signal never executes inside the grid
+    -- so one violation out of four rows is ``0.25``.
+    """
+    _, output = built
+    rows = {
+        (row["sample"], row["metric"]): row["value"]
+        for row in _read_csv(output / "tables" / "main_oos_metrics.csv")
+    }
+    assert float(
+        rows[("final_test", "actual_violation_frequency")]
+    ) == pytest.approx(0.25)
+    assert float(
+        rows[("final_test", "actual_violation_max")]
+    ) == pytest.approx(0.003)
+    # The compliant signals before the window keep the validation layer at 0.
+    assert float(
+        rows[("validation", "actual_violation_frequency")]
+    ) == pytest.approx(0.0)
+
+
+def test_alignment_table_reports_the_common_window(built) -> None:
+    _, output = built
+    alignment = _read_csv(output / "tables" / "alignment.csv")
+    windows: dict[str, set[tuple[str, str]]] = {}
+    for row in _read_csv(output / "tables" / "core_ablations.csv"):
+        windows.setdefault(row["comparison_id"], set()).add(
+            (row["window_start"], row["window_end"])
+        )
+    assert alignment
+    for row in alignment:
+        start = dt.date.fromisoformat(row["common_start"])
+        end = dt.date.fromisoformat(row["common_end"])
+        assert start <= end
+        assert (row["common_start"], row["common_end"]) in windows[
+            row["comparison_id"]
+        ]
+
+
+def test_unmeasured_realized_layer_disclosure_matches_the_records(built) -> None:
+    manifest, _ = built
+    text = " ".join(manifest.disclosures)
+    # The records store 0.0 plus the flag, so the disclosure must not claim null.
+    assert "realized_layer_measured=false" in text
+    assert "null in the records" not in text
+
+
+def test_core_ablations_carry_stress_metrics(built) -> None:
+    _, output = built
+    rows = [
+        row
+        for row in _read_csv(output / "tables" / "core_ablations.csv")
+        if row["comparison_id"] == "hard_vs_soft" and row["metric"] == "stress_cvar"
+    ]
+    assert len(rows) == 1
+    for column in ("treatment_value", "control_value"):
+        assert rows[0][column].strip()
+        float(rows[0][column])
+
+
+def test_load_run_skips_main_only_tables(tree: RunTree) -> None:
+    run_id = tree.specs["main"].run_id
+    full = report_module.load_run(run_id, root=tree.root)
+    lean = report_module.load_run(
+        run_id, root=tree.root, include_diagnostics=False
+    )
+    for name in ("scores", "labels", "universe", "regime_diagnostics"):
+        assert getattr(lean, name).height == 0, name
+        assert getattr(full, name).height > 0, name
+    # The unparsed artifacts are still attested, and the parsed ones unchanged.
+    assert lean.manifest == full.manifest
+    assert lean.daily.height == full.daily.height
+
+
+def test_cli_reports_comparison_errors(monkeypatch, capsys) -> None:
+    def boom(*args, **kwargs):
+        raise ValueError("x")
+
+    monkeypatch.setattr(cli, "build_report", boom)
+    assert cli.main([]) == 2
+    captured = capsys.readouterr()
+    assert "ValueError" in captured.err
+    assert "x" in captured.err

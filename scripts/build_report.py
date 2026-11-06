@@ -124,7 +124,13 @@ def main(argv: list[str] | None = None) -> int:
         ConfigError,
         PathEscapeError,
         FileNotFoundError,
+        ValueError,
+        KeyError,
+        TypeError,
     ) as exc:
+        # ``build_core_comparisons`` reports a data problem (no common date, a
+        # missing strategy, a wrong artifact type) with these built-in errors;
+        # print the message instead of a traceback and keep exit code 2.
         print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
 

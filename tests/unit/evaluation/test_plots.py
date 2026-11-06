@@ -26,7 +26,6 @@ from cvar_portfolio.evaluation.comparisons import (
     CORE_STRATEGIES,
     build_core_comparisons,
 )
-from cvar_portfolio.evaluation.metrics import build_weekly_returns
 from cvar_portfolio.evaluation.report import ReportRun
 from cvar_portfolio.pipeline.run import RunManifest
 
@@ -136,7 +135,6 @@ def _run(label: str, days: list[dt.date]) -> ReportRun:
     return ReportRun(
         manifest=_manifest(label),
         daily=daily,
-        weekly=build_weekly_returns(daily, calendar),
         regime=_regime(days),
         cvar_audit=_audit(days),
         calendar=calendar,
@@ -339,3 +337,43 @@ def test_comparison_intervals_without_bootstrap_still_builds(
     )
     assert len(manifests) == len(plots.REQUIRED_FIGURES)
     assert (tmp_path / "no-bootstrap" / "comparison_intervals.png").is_file()
+
+
+def test_interval_figure_labels_one_entry_per_comparison_metric(
+    tmp_path: Path,
+    runs: dict[str, ReportRun],
+    bundle,
+    bootstrap,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each (comparison, metric) gets its own row, label and value.
+
+    The drawer builds one entry per metric of each result, so the y labels
+    cannot drift out of step with the plotted values when a result carries more
+    than one metric. ``_save`` is captured instead of writing a PNG.
+    """
+    captured: list[list[str]] = []
+
+    def record(fig, path) -> None:
+        captured.append(
+            [
+                label.get_text()
+                for ax in fig.axes
+                for label in ax.get_yticklabels()
+            ]
+        )
+        plots.plt.close(fig)
+
+    monkeypatch.setattr(plots, "_save", record)
+    plots._draw_intervals(
+        tmp_path / "intervals.png",
+        plots.FIGURES["comparison_intervals"],
+        runs,
+        bundle,
+        bootstrap,
+        0.95,
+        252,
+    )
+    assert captured == [
+        [f"hard_vs_soft:{metric}" for metric in BOOTSTRAP_METRICS]
+    ]
