@@ -1,47 +1,83 @@
-# A 股端到端组合决策与 CVaR 风险约束研究
+# 机器学习辅助的资产配置风险管理：基于 CVaR 的尾部风险控制
 
-本仓库是 2026-11-05 重建的**文档型仓库**。旧 `github-project` 的源码、配置、运行输出与模型检查点已不在工作区，当前仓库只保存项目规则、方法说明和版本记录，**不包含可运行代码，也不承诺复现历史结果**。
+本仓库是“机器学习辅助的资产配置风险管理——基于 CVaR 的尾部风险控制”的可复核研究流水线。研究在 A 股周频信号、日频估值的设定下，用三状态 HMM 识别市场风险状态、用 CVaR95 约束组合尾部风险、用 LambdaRank 进行个股排序，并通过三折滚动验证与锁定矩阵比较不同风险控制方法。
 
-## 项目一句话
+> 项目起源于课堂报告，不是已确认的比赛项目；不宣称实盘可交易。最终测试区间 2024-01..2026-09 **非盲**，历史上已被查看，本轮未用于选择参数。
 
-研究“选股评分 + 风险约束组合决策”是否应联合训练：用 A 股日频量价数据训练轻量评分网络，比较直接 Softmax 决策与显式可微 CVaR 风险层，并通过三折滚动验证检验收益、尾部风险与可交易性。
+## 四个要素
+
+| 要素 | 实现 |
+| --- | --- |
+| AI 风险状态识别 | 三状态对角高斯 HMM，过滤概率，月度重训，经济含义映射 low/normal/stress |
+| CVaR 尾部风险度量 | 95% / 252 日历史情景，Rockafellar–Uryasev，状态动态预算 |
+| ML 动态调权 | LambdaRank 评分 + 带 CVaR、现金、单票、换手、旧持仓约束的组合优化 |
+| 不同方法风险控制效果 | 硬约束 vs 静态预算 vs 固定因子 vs 软惩罚 vs 回归 vs 规则状态，加五组稳健性 |
+
+## 五阶段流水线
+
+```text
+data → features → regime → alpha → backtest → evaluate
+```
+
+- 每个阶段内容寻址：配置投影 + 代码 SHA-256 决定 key，上游变化自动失效下游；
+- 共享阶段产物 `artifacts/runs/_stages/`，运行清单 `artifacts/runs/<run_id>/manifest.json`；
+- `lock.json` 冻结 16 条实验矩阵，`--write-lock` 后配置不可改；
+- 报告 10 表 7 图，附 SHA-256 清单，`--verify-only` 逐字节复核。
+
+## 快速开始
+
+```bash
+pip install -r requirements.txt          # 需要用户批准后执行
+python scripts/run_experiment.py --mode validate
+python scripts/run_experiment.py --mode test
+python scripts/build_report.py
+python scripts/build_report.py --verify-only
+python scripts/run_experiment.py --mode verify-manifest --all
+```
+
+`configs/main.yaml` 是唯一事实来源；消融与稳健性通过 `configs/ablations/*.yaml`、`configs/robustness/*.yaml` 叠加。
+
+## 当前状态（2026-11-06）
+
+- 代码、配置、测试与 16 条锁定矩阵已实现；测试套件覆盖数据契约、泄漏断言、HMM、Alpha、CVaR、优化器、账本、报告与恢复。
+- 锁定矩阵运行与报告：见 `docs/项目说明.md` §9 与 `docs/版本迭代记录.md` 最新条目。
+- **未晋升任何模型**；`gamma` 与 `rho` 为 `provisional_prior` 先验值，不是验证选择结果。
+- 数据口径（复权、单位、停牌/涨跌停/ST、行业、公司行为、历史费用）仍未认证。
 
 ## 文档入口
 
 | 文档 | 内容 |
 | --- | --- |
-| [`AGENTS.md`](AGENTS.md) | 项目规则、已知事实、冻结口径、维护约定；开始任务前必读 |
-| [`docs/项目说明.md`](docs/项目说明.md) | 比赛/项目背景、目标、数据字段、数据处理、特征工程、模型训练、效果评估 |
-| [`docs/版本迭代记录.md`](docs/版本迭代记录.md) | 各版本思路、方法、问题、瓶颈、改进与效果 |
-
-## 当前状态（2026-11-05）
-
-- **正式基线**：历史两阶段基线 `two_stage_standard` 未被端到端模型公平超越，仍作为对照基线保留。
-- **代表性研究候选（未晋升）**：49 维量价输入 + A0 评分器 + 显式 CVaR 层；测试记录年化收益 2.78%、夏普 0.517，测试区间已查看，不得再用于调参。
-- **最新设计**：v4「每日 TOP-50 等权 + CVaR 敞口层」设计稿待审阅，尚未执行。
-- **代码与产物**：旧仓库源码、配置、输出、检查点丢失；本仓库重建后暂无训练/评估代码。
+| [`AGENTS.md`](AGENTS.md) | 项目规则、目录边界、冻结口径、维护约定；开始任务前必读 |
+| [`docs/项目说明.md`](docs/项目说明.md) | 主题、数据审计、五阶段方法、特征、模型、风险层、执行、评价与结果 |
+| [`docs/版本迭代记录.md`](docs/版本迭代记录.md) | 各版本目标、方法、问题、改进、结果与结论 |
+| [`docs/superpowers/specs/2026-11-05-cvar-ml-portfolio-design.md`](docs/superpowers/specs/2026-11-05-cvar-ml-portfolio-design.md) | 用户批准的设计规范（研究设定与实现者默认） |
 
 ## 目录结构
 
 ```text
 github-project/
-├── AGENTS.md              # 项目规则与已知信息
-├── README.md              # 本文件
-├── .gitignore             # 数据、模型、缓存、临时文件排除规则
-└── docs/
-    ├── 项目说明.md
-    └── 版本迭代记录.md
+├── AGENTS.md                 # 项目规则与冻结口径
+├── README.md
+├── configs/                  # main.yaml、ablations/、robustness/
+├── scripts/                  # run_experiment.py、build_report.py、run_stage.py
+├── src/cvar_portfolio/       # data/features/regime/alpha/risk/portfolio/backtest/evaluation/pipeline
+├── tests/                    # unit/ 与 integration/
+├── docs/                     # 项目说明、版本记录、设计规范
+└── artifacts/                # 运行产物（Git 忽略）
 ```
 
 ## 数据位置
 
-原始数据不在本仓库内，保留在主工作区：
+原始数据不在本仓库内，只读使用：
 
 - `E:\AI+风险管理\数据\A股数据集.parquet`
 - `E:\AI+风险管理\数据\00_数据来源与数据说明.docx`
 
-数据只读使用，不复制、不覆盖、不提交到 Git。
+## 关键披露
 
-## 维护约定
-
-任何新版本、新实验或新结论，先读 `AGENTS.md`；只有经过公平评估并成为最优版本，才更新“当前正式基线”，并同步更新 `docs/项目说明.md`、`docs/版本迭代记录.md`、本 README 与相关规则。
+1. 最终测试 2024-01..2026-09 非盲，结果只能作描述性证据；
+2. `gamma`/`rho` 为先验值，不是验证选择；
+3. 实现 CVaR 的滚动窗口等于情景数，不同稳健性臂之间不可直接横比；
+4. 模型与账本未接入真实复权、停牌/涨跌停、行业、公司行为与历史费用；
+5. 未晋升任何模型，当前基线仍以设计文档与配置为准。
