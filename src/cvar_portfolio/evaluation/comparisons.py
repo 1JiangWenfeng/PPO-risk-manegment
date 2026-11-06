@@ -41,6 +41,7 @@ __all__ = [
     "CORE_STRATEGIES",
     "ComparisonBundle",
     "CoreComparison",
+    "METADATA_FIELDS",
     "PRIMARY_RISK_METRICS",
     "SECONDARY_RETURN_METRICS",
     "build_core_comparisons",
@@ -53,6 +54,10 @@ CORE_STRATEGIES: Final[tuple[str, ...]] = (
     "factor_alpha",
     "soft_cvar",
 )
+
+#: ``MetricSet`` fields describing how the metrics were computed, not metrics:
+#: no confidence-level or window difference between strategies is compared.
+METADATA_FIELDS: Final[frozenset[str]] = frozenset({"cvar_alpha", "cvar_window"})
 
 #: Primary (risk) metrics of every comparison, one entry per MetricSet field.
 PRIMARY_RISK_METRICS: Final[tuple[str, ...]] = (
@@ -120,7 +125,9 @@ class CoreComparison:
     ``common_start`` and ``common_end`` bound the intersection both strategies
     were evaluated on; ``dropped_dates`` counts, per strategy, the dates that
     fell outside it. ``differences`` holds ``treatment - control`` for every
-    numeric metric of the aligned slices.
+    numeric metric of the aligned slices except the :data:`METADATA_FIELDS`,
+    which describe how the metrics were computed rather than a strategy
+    outcome.
     """
 
     comparison_id: str
@@ -224,9 +231,16 @@ def _aligned_metrics(
 
 
 def _differences(treatment: MetricSet, control: MetricSet) -> dict[str, float]:
-    """``treatment - control`` for every numeric metric both sides report."""
+    """``treatment - control`` for every numeric metric both sides report.
+
+    :data:`METADATA_FIELDS` are skipped before the type check: they record how
+    the metrics were computed and their identical values across strategies are
+    not a measured difference.
+    """
     result: dict[str, float] = {}
     for field in dataclasses.fields(MetricSet):
+        if field.name in METADATA_FIELDS:
+            continue
         left = getattr(treatment, field.name)
         right = getattr(control, field.name)
         if isinstance(left, float) and isinstance(right, float):
@@ -240,10 +254,14 @@ def _metric_rows(strategy: str, metrics: MetricSet) -> list[tuple[str, str, floa
     Float fields are reported as they are; the two ``*_measured`` flags are
     reported as ``1.0``/``0.0`` because the table's only value column is
     ``Float64``. Dropping them would make a ``0.0`` violation count in a report
-    ambiguous between "not measured" and "compliant".
+    ambiguous between "not measured" and "compliant". :data:`METADATA_FIELDS`
+    are skipped for the same reason as in :func:`_differences`: a ``0.95``
+    alpha row is not a metric any strategy can be ranked on.
     """
     rows: list[tuple[str, str, float]] = []
     for field in dataclasses.fields(MetricSet):
+        if field.name in METADATA_FIELDS:
+            continue
         value = getattr(metrics, field.name)
         if isinstance(value, float):
             rows.append((strategy, field.name, value))
@@ -271,7 +289,9 @@ def build_core_comparisons(
     Returns:
         A :class:`ComparisonBundle` with the three comparisons in design order,
         a long-form ``strategy, metric, value`` table and a per-comparison
-        alignment table. The long-form table carries every float metric plus the
+        alignment table. The long-form table carries every float metric except
+        the :data:`METADATA_FIELDS` -- ``cvar_alpha``/``cvar_window`` describe
+        how the metrics were computed, not a strategy outcome -- plus the
         ``audit_layers_measured`` and ``realized_layer_measured`` flags as
         ``1.0``/``0.0``, so a report can tell a "not measured" zero from a
         compliant one. The alignment table reports the common and dropped

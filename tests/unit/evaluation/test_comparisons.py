@@ -17,6 +17,7 @@ from cvar_portfolio.backtest.engine import BacktestArtifacts
 from cvar_portfolio.contracts import ArtifactManifest
 from cvar_portfolio.evaluation.comparisons import (
     CORE_STRATEGIES,
+    METADATA_FIELDS,
     PRIMARY_RISK_METRICS,
     SECONDARY_RETURN_METRICS,
     ComparisonBundle,
@@ -332,6 +333,31 @@ def test_metric_table_carries_both_measured_flags() -> None:
         assert rows["strategy"].to_list() == list(CORE_STRATEGIES)
         expected = 1.0 if flag == "audit_layers_measured" else 0.0
         assert rows["value"].to_list() == [expected] * len(CORE_STRATEGIES)
+
+
+def test_metric_metadata_is_neither_a_difference_nor_a_metric_row() -> None:
+    """``cvar_alpha``/``cvar_window`` describe the computation, not an outcome.
+
+    Every strategy carries the same confidence level and window, so the ``0.95``
+    that leaked into ``differences`` and into the long-form table was a constant
+    posing as a measured difference. ``cvar_window`` is an int and never leaked,
+    which made the pair look inconsistent as well. The exclusion must not be
+    overbroad: the realised CVaR itself has to stay in both places.
+    """
+    metric_fields = {field.name for field in dataclasses.fields(MetricSet)}
+    assert METADATA_FIELDS == {"cvar_alpha", "cvar_window"}
+    assert METADATA_FIELDS <= metric_fields
+
+    bundle = build_core_comparisons(_runs(), calendar=_calendar())
+    rows = set(bundle.metric_table["metric"].to_list())
+
+    for item in bundle.comparisons:
+        assert "cvar_alpha" not in item.differences
+        assert "cvar_window" not in item.differences
+        assert "realized_daily_cvar" in item.differences
+    assert "cvar_alpha" not in rows
+    assert "cvar_window" not in rows
+    assert "realized_daily_cvar" in rows
 
 
 def test_stress_metrics_stay_none_without_regime_states() -> None:

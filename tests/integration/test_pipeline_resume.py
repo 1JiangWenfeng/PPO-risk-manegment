@@ -398,6 +398,54 @@ def test_reuse_and_verification_agree_on_the_stage_fingerprint(
     assert verify_manifest(spec.run_id, root=root).ok
 
 
+@pytest.mark.parametrize("breakage", ["missing", "unparsable"])
+def test_reuse_and_verification_agree_on_the_stage_record(
+    spec: RunSpec, root: Path, breakage: str
+) -> None:
+    """A missing or unparsable ``stage.json`` is reported and not reused.
+
+    Resume already required the record to reuse a stage; verification read it
+    only when it happened to be there, so a deleted record left the run
+    ``ok``. Both sides now fail on the same two states, and the rerun repairs
+    the record so the two agree again.
+    """
+    first = run_pipeline(spec, registry=fake_registry([]), root=root)
+    regime = next(record for record in first.stages if record.name == "regime")
+    stage_path = root / "_stages" / "regime" / regime.key / "stage.json"
+    assert stage_path.is_file()
+    if breakage == "missing":
+        stage_path.unlink()
+        assert not stage_path.exists()
+    else:
+        stage_path.write_text('{"name": "regime", "key"', encoding="utf-8")
+        with pytest.raises(json.JSONDecodeError):
+            json.loads(stage_path.read_text(encoding="utf-8"))
+
+    report = verify_manifest(spec.run_id, root=root)
+    assert not report.ok
+    # One message says which of the two problems it is and where it lives.
+    assert any(
+        "stage record" in failure and "regime" in failure
+        for failure in report.failures
+    ), report.failures
+
+    calls: list[str] = []
+    second = run_pipeline(spec, registry=fake_registry(calls), root=root)
+    # The record is part of the reuse check, so regime reruns and the dirty
+    # rule reruns every dependent stage.
+    assert calls == ["regime", "alpha", "backtest", "evaluate"]
+    assert _statuses(second) == {
+        "data": "reused",
+        "features": "reused",
+        "regime": "ran",
+        "alpha": "ran",
+        "backtest": "ran",
+        "evaluate": "ran",
+    }
+    # The rerun rewrote the record, so resume and verification agree again.
+    assert verify_manifest(spec.run_id, root=root).ok
+
+
 def test_verify_manifest_detects_a_tampered_manifest_fingerprint(
     spec: RunSpec, root: Path
 ) -> None:
