@@ -167,7 +167,87 @@ def _validate(args: argparse.Namespace, specs: list[RunSpec], root: Path) -> int
     return 0
 
 
+def _traced_registry() -> dict:
+    """Wrap every stage runner with start/end timing on stderr."""
+    import time
+
+    from cvar_portfolio.pipeline.stages import default_registry
+
+    def wrap(name: str, runner):
+        def traced(context):
+            begin = time.perf_counter()
+            print(f"stage-start {name} run={context.run_id}", file=sys.stderr, flush=True)
+            try:
+                return runner(context)
+            finally:
+                print(
+                    f"stage-end {name} run={context.run_id} "
+                    f"{time.perf_counter() - begin:.1f}s",
+                    file=sys.stderr,
+                    flush=True,
+                )
+
+        return traced
+
+    return {name: wrap(name, runner) for name, runner in default_registry().items()}
+
+
+def _install_signal_trace() -> None:
+    """Print per-signal wall time and its build/solve breakdown."""
+    import os
+    import time
+
+    if os.environ.get("CVAR_TRACE_SIGNALS") != "1":
+        return
+    from cvar_portfolio.backtest import engine
+
+    original_plan = engine.plan_signal
+    original_solve = engine.solve_with_relaxation
+    original_build = engine.build_scenarios
+    state = {"solves": 0, "build_s": 0.0, "solve_s": 0.0}
+    last = {"t": time.perf_counter(), "solves": 0, "build_s": 0.0, "solve_s": 0.0}
+
+    def timed_build(*args, **kwargs):
+        begin = time.perf_counter()
+        try:
+            return original_build(*args, **kwargs)
+        finally:
+            state["build_s"] += time.perf_counter() - begin
+
+    def counted_solve(*args, **kwargs):
+        begin = time.perf_counter()
+        try:
+            return original_solve(*args, **kwargs)
+        finally:
+            state["solves"] += 1
+            state["solve_s"] += time.perf_counter() - begin
+
+    def traced_plan(view, *args, **kwargs):
+        result = original_plan(view, *args, **kwargs)
+        now = time.perf_counter()
+        solves = state["solves"] - last["solves"]
+        build_s = state["build_s"] - last["build_s"]
+        solve_s = state["solve_s"] - last["solve_s"]
+        print(
+            f"signal {view.as_of} wall={now - last['t']:.2f}s solves={solves}"
+            f" build={build_s:.2f}s solve={solve_s:.2f}s",
+            file=sys.stderr,
+            flush=True,
+        )
+        last.update(
+            t=now, solves=state["solves"], build_s=state["build_s"],
+            solve_s=state["solve_s"],
+        )
+        return result
+
+    engine.build_scenarios = timed_build
+    engine.solve_with_relaxation = counted_solve
+    engine.plan_signal = traced_plan
+
+
 def _test(args: argparse.Namespace, specs: list[RunSpec], root: Path) -> int:
+    import os
+
     selected = _select(specs, args.run_id)
     if args.dry_run:
         _print_plan(selected)
@@ -175,10 +255,12 @@ def _test(args: argparse.Namespace, specs: list[RunSpec], root: Path) -> int:
     # The lock covers the frozen matrix as a whole; a subset may be executed
     # only after the full matrix has been frozen and re-verified.
     verify_lock(specs, root=root)
+    registry = _traced_registry() if os.environ.get("CVAR_TRACE_STAGES") == "1" else None
+    _install_signal_trace()
     failures = 0
     for spec in selected:
         manifest = run_pipeline(
-            spec, resume=args.resume, root=root
+            spec, resume=args.resume, root=root, registry=registry
         )
         report = verify_manifest(spec.run_id, root=root)
         manifest_path = root / spec.run_id / "manifest.json"

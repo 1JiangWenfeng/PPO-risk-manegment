@@ -83,6 +83,7 @@ from ..contracts import (
     COL_NAV,
     COL_NEXT_TRADE_DATE,
     COL_OBJECTIVE_VALUE,
+    COL_PCT_CHG,
     COL_SCORE_PERCENTILE,
     COL_SHARES,
     COL_SIDE,
@@ -532,6 +533,96 @@ class AsOfView:
         """Regime rows with ``signal_date <= as_of``."""
         return self._restrict(self._tables.regime, COL_SIGNAL_DATE, self._guard(as_of))
 
+    @staticmethod
+    def _restrict_on(
+        frame: pl.DataFrame, column: str, as_of: dt.date
+    ) -> pl.DataFrame:
+        """Rows dated exactly on ``as_of`` -- a strict subset of ``<= as_of``."""
+        if column not in frame.columns:
+            raise ValueError(
+                f"table has no {column!r} column; the as-of filter cannot apply"
+            )
+        return frame.filter(pl.col(column) == as_of)
+
+    def universes_on(self, as_of: dt.date | None = None) -> pl.DataFrame:
+        """Universe rows dated exactly ``as_of``."""
+        return self._restrict_on(
+            self._tables.universes, COL_SIGNAL_DATE, self._guard(as_of)
+        )
+
+    def scores_on(self, as_of: dt.date | None = None) -> pl.DataFrame:
+        """Score rows dated exactly ``as_of``."""
+        return self._restrict_on(
+            self._tables.scores, COL_SIGNAL_DATE, self._guard(as_of)
+        )
+
+    def regime_on(self, as_of: dt.date | None = None) -> pl.DataFrame:
+        """Regime rows dated exactly ``as_of``."""
+        return self._restrict_on(
+            self._tables.regime, COL_SIGNAL_DATE, self._guard(as_of)
+        )
+
+
+class _DailyValues:
+    """Per-day ``code -> value`` lookups over one panel column.
+
+    The requested rows are partitioned once and each day's mapping is built on
+    first use. A five-year window therefore never materialises millions of
+    Python dictionary entries; its per-day data stays in Polars buffers until
+    the day is actually read.
+    """
+
+    __slots__ = ("_frames", "_column", "_day", "_mapping")
+
+    def __init__(
+        self, frames: Mapping[dt.date, pl.DataFrame], column: str
+    ) -> None:
+        self._frames = frames
+        self._column = column
+        self._day: dt.date | None = None
+        self._mapping: dict[str, float] = {}
+
+    @classmethod
+    def from_panel(
+        cls, panel: pl.DataFrame, column: str, days: Sequence[dt.date]
+    ) -> "_DailyValues":
+        """Partition the usable ``column`` values of ``days`` by trading day."""
+        wanted = list(dict.fromkeys(days))
+        frame = (
+            panel.filter(pl.col(COL_TRADE_DATE).is_in(wanted))
+            .select(
+                pl.col(COL_TRADE_DATE),
+                pl.col(COL_TS_CODE),
+                pl.col(column).cast(pl.Float64, strict=False).alias(column),
+            )
+            .filter(pl.col(column).is_finite() & (pl.col(column) > 0.0))
+        )
+        if frame.height == 0:
+            return cls({}, column)
+        partitions = frame.partition_by(COL_TRADE_DATE, as_dict=True)
+        return cls({key[0]: value for key, value in partitions.items()}, column)
+
+    def day(self, day: dt.date) -> Mapping[str, float]:
+        """Usable values of ``day``; empty when the day has no usable row."""
+        if self._day == day:
+            return self._mapping
+        frame = self._frames.get(day)
+        mapping = (
+            {}
+            if frame is None
+            else dict(
+                zip(
+                    frame[COL_TS_CODE].to_list(),
+                    frame[self._column].to_list(),
+                    strict=True,
+                )
+            )
+        )
+        self._day = day
+        self._mapping = mapping
+        return mapping
+
+
 
 # --------------------------------------------------------------------------- #
 # Reference scale series
@@ -751,23 +842,8 @@ def reference_daily_returns(
             picks[exec_date] = codes
 
     needed = sorted(set(days) | set(picks))
-    window = panel.filter(pl.col(COL_TRADE_DATE).is_in(needed)).select(
-        pl.col(COL_TRADE_DATE),
-        pl.col(COL_TS_CODE),
-        pl.col(COL_CLOSE).cast(pl.Float64, strict=False).alias(COL_CLOSE),
-        pl.col(COL_VWAP).cast(pl.Float64, strict=False).alias(COL_VWAP),
-    )
-    closes: dict[tuple[dt.date, str], float] = {}
-    vwaps: dict[tuple[dt.date, str], float] = {}
-    for row in window.iter_rows(named=True):
-        day = row[COL_TRADE_DATE]
-        code = row[COL_TS_CODE]
-        close = _positive(row[COL_CLOSE])
-        if close is not None:
-            closes[(day, code)] = close
-        vwap = _positive(row[COL_VWAP])
-        if vwap is not None:
-            vwaps[(day, code)] = vwap
+    closes = _DailyValues.from_panel(panel, COL_CLOSE, needed)
+    vwaps = _DailyValues.from_panel(panel, COL_VWAP, needed)
 
     known: dict[str, float] = {}
     fresh_at: dict[str, int] = {}
@@ -777,11 +853,12 @@ def reference_daily_returns(
     returns: list[float] = []
     for index, day in enumerate(days):
         if day in picks:
+            vwap_day = vwaps.day(day)
             held = cash + sum(
                 quantity
                 * _mark(
                     known,
-                    vwaps.get((day, code)),
+                    vwap_day.get(code),
                     code,
                     index - fresh_at.get(code, index),
                 )
@@ -793,7 +870,7 @@ def reference_daily_returns(
             fresh_at = {}
             cash = 0.0
             for code in basket:
-                price = vwaps.get((day, code))
+                price = vwap_day.get(code)
                 if price is None:
                     cash += slot
                     continue
@@ -801,9 +878,10 @@ def reference_daily_returns(
                 known[code] = price
                 fresh_at[code] = index
             value = held
+        close_day = closes.day(day) if shares else {}
         total = cash
         for code in list(shares):
-            price = closes.get((day, code))
+            price = close_day.get(code)
             if price is not None:
                 known[code] = price
                 fresh_at[code] = index
@@ -885,7 +963,7 @@ def _probabilities(
         if strategy.regime_source == "rule"
         else _STATE_PROBABILITY_COLUMNS
     )
-    frame = view.regime().filter(pl.col(COL_SIGNAL_DATE) == view.as_of)
+    frame = view.regime_on()
     if frame.height == 0:
         raise ValueError(
             f"no regime probabilities for signal date {view.as_of.isoformat()}"
@@ -951,13 +1029,10 @@ class _ScoreView:
 def _scores(view: AsOfView, strategy: StrategySpec) -> _ScoreView:
     """Eligible codes and scored codes of this date (design §7.2, §18)."""
     as_of = view.as_of
-    universe = view.universes().filter(
-        (pl.col(COL_SIGNAL_DATE) == as_of) & pl.col(COL_ELIGIBLE)
-    )
+    universe = view.universes_on().filter(pl.col(COL_ELIGIBLE))
     eligible = frozenset(universe[COL_TS_CODE].to_list())
-    scores = view.scores().filter(
-        (pl.col(COL_SIGNAL_DATE) == as_of)
-        & (pl.col(_COL_MODEL_ID) == strategy.alpha_model)
+    scores = view.scores_on().filter(
+        pl.col(_COL_MODEL_ID) == strategy.alpha_model
     )
     if scores.height == 0:
         return _ScoreView(eligible, {}, 0, 0)
@@ -1131,6 +1206,7 @@ def plan_signal(
     *,
     scale_anchor: dt.date | None = None,
     scale_history_end: dt.date | None = None,
+    scenario_panel: pl.DataFrame | None = None,
 ) -> SignalPlan:
     """Build the optimisation request of one signal date from its view only.
 
@@ -1148,6 +1224,11 @@ def plan_signal(
             refit, as when Stage 5 prices a single fold boundary).
         scale_history_end: Exclusive upper bound of the scale window; see
             :attr:`BacktestInputs.scale_history_end`.
+        scenario_panel: Optional ``ts_code, trade_date, pct_chg`` frame covering
+            the whole panel. :func:`build_scenarios` applies its own ``as_of``
+            cutoff, so scenarios built from it are identical to scenarios built
+            from :meth:`AsOfView.panel` while avoiding a copy of every panel
+            column at each signal.
 
     Returns:
         A :class:`SignalPlan`; ``no_signal`` is set when the date has no usable
@@ -1179,7 +1260,7 @@ def plan_signal(
         "scale_rows": int(returns.size),
     }
 
-    panel = view.panel()
+    panel = view.panel() if scenario_panel is None else scenario_panel
     held = tuple(
         position.ts_code for position in book.positions if position.shares > 0.0
     )
@@ -1375,19 +1456,9 @@ def _valuate(book: _Book) -> _Valuation:
 # --------------------------------------------------------------------------- #
 def _closes_by_date(
     panel: pl.DataFrame, days: Sequence[dt.date]
-) -> dict[dt.date, dict[str, float]]:
-    """Map every requested day to its usable closes."""
-    frame = panel.filter(pl.col(COL_TRADE_DATE).is_in(list(days))).select(
-        pl.col(COL_TRADE_DATE),
-        pl.col(COL_TS_CODE),
-        pl.col(COL_CLOSE).cast(pl.Float64, strict=False).alias(COL_CLOSE),
-    )
-    closes: dict[dt.date, dict[str, float]] = {day: {} for day in days}
-    for row in frame.iter_rows(named=True):
-        close = _positive(row[COL_CLOSE])
-        if close is not None:
-            closes[row[COL_TRADE_DATE]][row[COL_TS_CODE]] = close
-    return closes
+) -> _DailyValues:
+    """Map every requested day to its usable closes, one day at a time."""
+    return _DailyValues.from_panel(panel, COL_CLOSE, days)
 
 
 def _execution_snapshot(
@@ -1755,6 +1826,11 @@ def run_backtest(
     }
     horizon = sorted(set(days) | {day for day in trailing if day is not None})
     closes = _closes_by_date(tables.panel, horizon)
+    scenario_panel = tables.panel.select(
+        pl.col(COL_TS_CODE),
+        pl.col(COL_TRADE_DATE),
+        pl.col(COL_PCT_CHG).cast(pl.Float64, strict=False),
+    )
 
     records = _Records.empty()
     book = _Book(
@@ -1791,7 +1867,7 @@ def run_backtest(
             book = _post_execution_book(executed, book, day)
             pending = None
 
-        book, zero_written = _mark_to_close(book, day, closes.get(day, {}))
+        book, zero_written = _mark_to_close(book, day, closes.day(day))
         valuation = _valuate(book)
         daily_return = valuation.nav / previous_nav - 1.0
         previous_nav = valuation.nav
@@ -1810,7 +1886,7 @@ def run_backtest(
         )
         ledger = book.ledger()
         if ledger.positions:
-            records.actuals.append(position_table(ledger, closes.get(day, {})))
+            records.actuals.append(position_table(ledger, closes.day(day)))
 
         if not is_signal.get(day, False) or day > inputs.end:
             continue
@@ -1833,6 +1909,7 @@ def run_backtest(
             reference,
             scale_anchor=anchors[day],
             scale_history_end=min(caps) if caps else None,
+            scenario_panel=scenario_panel,
         )
         if plan.no_signal:
             # Design §18: an unusable score is a recorded fallback, not a reason
