@@ -176,7 +176,8 @@
 
 ## 9. 环境事实（实测）
 
-- Windows，Python 3.12.4；lightgbm 4.7.0、scipy 1.15.1、polars 1.43.2、scikit-learn 1.9.0、numpy 2.4.6、pandas 2.3.3、pyarrow 25.0.0。
+- Windows，Python 3.12.4；lightgbm 4.7.0、scipy 1.13.1、polars 1.43.2、scikit-learn 1.9.0、numpy 2.2.6、pandas 2.3.3、pyarrow 25.0.0。
+- scipy 1.13.1 是最后一个用编译 Fortran SLSQP 的版本（1.14.0 起改为 Python 实现）；2026-11-07 用户批准切换到它，代价是 numpy 由 2.4.6 降为 2.2.6，`pip check` 会报 `jax`/`vectorbt` 冲突（二者不在本项目导入链）。
 - **没有** `hmmlearn`：三状态 HMM 在 `src/cvar_portfolio/regime/hmm.py` 用 NumPy/SciPy 实现（Baum-Welch + 前向过滤），与设计允许的等价实现一致。
 - **没有** CLARABEL/OSQP：优化器用 SciPy SLSQP → trust-constr，配置注释已记录该等价替换。
 - 运行命令：`python scripts/run_experiment.py`、`python scripts/build_report.py`、`python scripts/run_stage.py`。
