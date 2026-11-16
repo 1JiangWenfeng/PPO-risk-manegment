@@ -223,3 +223,11 @@
 - CVXPYlayers优先用于建模与梯度参照；dQP、ProxSuite/QPLayer用于QP后端比较；CVaR投影项目为专项研究候选；CVXPYgen为代码生成候选。尚未安装、运行或接入。
 - 当前仍为HMM＋LambdaRank＋独立CVaR优化。可微风险层不能自动穿过树模型、百分位排名与Top-50筛选；任何端到端改造须另立经用户批准的有限实验，不改当前锁定矩阵。
 - CVaR软损失、Safety-Critic阈值、风险贡献预算与凸CVaR硬上限必须区分；BPQP在Qlib文档仍标为Coming soon/Under review，不宣称已确认稳定模块。
+
+## Q5 外部冻结包本地复现（2026-11-16）
+
+- 用户授权用本地数据复现 `portable-q5-ensemble.zip`；最新zip哈希前缀 `dab5064add79`，已包含 `treasury_levels.csv`。股票Parquet与国债CSV均匹配包内登记SHA；国债919日完整覆盖回放及252日风险情景，666回放日/142次调仓日历通过。
+- 入口 `scripts/reproduce_portable_q5.py --parquet-quotes`，报告 `docs/Q5集成包本地复现记录.md`；包、权重、检查和运行产物只放 `artifacts/portable-q5/`，不提交外部代码或数据。
+- 原包25文件校验、13源码语法与9项小数组组件检查通过。Parquet成交适配已实现，未证明缺失原CSV的历史浮点值等价；不得写成原CSV严格复现。
+- 剩余阻断：A500指数因子输入缺失、Clarabel缺失、当前可用内存不足。已有股票/国债不要重复索取。没有模型推理/完整回放/收益复现/重新训练，不引用包内收益为本机结果，不晋升模型。
+- 保留首次组件检查临时目录访问失败和修复记录；主配置/锁定矩阵未改，安装新依赖仍按本文件§5.6办理。
