@@ -12,6 +12,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--runtime", action="store_true", help="增加三个冻结模型加载和Clarabel求解检查")
     args = parser.parse_args()
     if args.output.exists():
         raise FileExistsError(args.output)
@@ -26,6 +27,7 @@ def main():
     from q5risk.regime import scenario_weights
 
     results = []
+    runtime_details = {}
 
     def check(name, fn):
         try:
@@ -121,10 +123,67 @@ def main():
             else:
                 raise AssertionError("适配器未拒绝重复主键")
     check("Parquet成交读取与原CSV接口同值等价且拒绝重复主键", adapter_check)
+    if args.runtime:
+        def lightgbm_check():
+            import lightgbm as lgb
+            model = lgb.Booster(model_file=str(args.bundle / "models/lightgbm.txt"))
+            assert model.num_feature() == 42
+            prediction = model.predict(np.zeros((3, 42)), num_threads=1)
+            assert prediction.shape == (3,) and np.isfinite(prediction).all()
+            runtime_details["LightGBM"] = {"features": model.num_feature(), "trees": model.num_trees()}
+        check("LightGBM冻结权重加载及小数组推理", lightgbm_check)
+
+        def xgboost_check():
+            import xgboost as xgb
+            model = xgb.Booster(params={"nthread": 1})
+            model.load_model(str(args.bundle / "models/xgboost.ubj"))
+            assert model.num_features() == 91
+            prediction = model.inplace_predict(np.zeros((3, 91), dtype=np.float32))
+            assert prediction.shape == (3,) and np.isfinite(prediction).all()
+            runtime_details["XGBoost"] = {"features": model.num_features(), "rounds": model.num_boosted_rounds()}
+        check("XGBoost冻结权重加载及小数组推理", xgboost_check)
+
+        def mlp_check():
+            import torch
+            from q5risk.model import load_mlp
+            torch.set_num_threads(1)
+            model = load_mlp(args.bundle / "models/mlp91_c.pt")
+            with torch.inference_mode():
+                prediction = model(torch.zeros((3, 182))).numpy()
+            assert prediction.shape == (3, 1) and np.isfinite(prediction).all()
+            runtime_details["MLP"] = {"channels": 182, "parameters": sum(p.numel() for p in model.parameters())}
+        check("MLP安全权重加载及CPU小数组推理", mlp_check)
+
+        def solver_check():
+            import clarabel
+            from q5risk.allocator import allocate
+            rng = np.random.default_rng(42)
+            n, days = 1000, 252
+            q5 = np.full(n, 1 / n)
+            scenario = np.column_stack((rng.normal(0., .015, (days, n)), rng.normal(0., .0004, days)))
+            previous = np.r_[q5 * .75, .25, 0.]
+            probabilities = np.full(days, 1 / days)
+            budget = cvar(scenario @ previous[:-1], .95, probabilities)
+            weights, info = allocate(q5, np.linspace(0., 1., n), previous, scenario, np.arange(n),
+                                     .75, .03, budget, .95, "relative_hard", fixed_stock=True,
+                                     probabilities=probabilities)
+            assert info["solver_status"] in ("Solved", "AlmostSolved"), info
+            assert info["fallback"] == "none", info
+            np.testing.assert_allclose(weights.sum(), 1., atol=2e-6)
+            np.testing.assert_allclose(weights[:-2].sum(), .75, atol=2e-6)
+            assert weights.min() >= -2e-6 and weights[:-2].max() <= .03 + 2e-6
+            assert np.abs(weights - previous).sum() / 2 <= .5 + 2e-6
+            risk = cvar(scenario @ weights[:-1], .95, probabilities)
+            assert risk <= budget + 2e-6
+            runtime_details["Clarabel"] = {"version": clarabel.__version__, "assets": n,
+                                          "scenarios": days, "budget": budget, "independent_cvar": risk, **info}
+        check("Clarabel千股252情景求解与独立约束复核", solver_check)
     report = {"time": datetime.now().astimezone().isoformat(), "data": "synthetic_small_arrays",
               "bundle": str(args.bundle.resolve()), "checks": results,
               "passed": sum(r["status"] == "passed" for r in results), "total": len(results),
-              "not_tested": ["模型权重加载与推理", "真实91因子生成", "Clarabel约束求解", "完整历史回放"]}
+              "runtime_details": runtime_details,
+              "not_tested": (["模型权重加载与推理", "Clarabel约束求解"] if not args.runtime else [])
+                            + ["真实91因子生成", "完整历史回放"]}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, ensure_ascii=False, indent=2))

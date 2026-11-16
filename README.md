@@ -51,7 +51,7 @@ python scripts/run_experiment.py --mode verify-manifest --all
 | [`AGENTS.md`](AGENTS.md) | 项目规则、目录边界、冻结口径、维护约定；开始任务前必读 |
 | [`docs/项目说明.md`](docs/项目说明.md) | 主题、数据审计、五阶段方法、特征、模型、风险层、执行、评价与结果 |
 | [`docs/版本迭代记录.md`](docs/版本迭代记录.md) | 各版本目标、方法、问题、改进、结果与结论 |
-| [`Q5集成包本地复现记录`](docs/Q5集成包本地复现记录.md) | 冻结包、股票/国债指纹、Parquet成交适配与9项组件验收；A500/依赖/内存待补，尚未完成回放 |
+| [`Q5集成包本地复现记录`](docs/Q5集成包本地复现记录.md) | 股票/A500/国债及Clarabel齐备，模型/求解器13项检查通过；仅剩内存条件，尚未完成回放 |
 | [`docs/端到端风险约束层开源项目清单.md`](docs/端到端风险约束层开源项目清单.md) | 10个风险层/金融端到端候选、许可证、CVaR适配边界与后续审计顺序（仅调研） |
 | [`docs/superpowers/specs/2026-11-05-cvar-ml-portfolio-design.md`](docs/superpowers/specs/2026-11-05-cvar-ml-portfolio-design.md) | 用户批准的设计规范（研究设定与实现者默认） |
 

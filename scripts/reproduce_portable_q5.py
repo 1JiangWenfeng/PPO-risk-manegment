@@ -154,6 +154,8 @@ def main():
     parser.add_argument("--model", choices=("ensemble", "mlp"), default="ensemble")
     args = parser.parse_args()
     root, evidence = stage_bundle(args.archive)
+    if args.benchmark is None and (WORKSPACE / "数据/01_A500_Index_Daily.xlsx").is_file():
+        args.benchmark = WORKSPACE / "数据/01_A500_Index_Daily.xlsx"
     if args.parquet_quotes:
         if args.quotes is not None or args.stocks.suffix.lower() != ".parquet":
             parser.error("--parquet-quotes 要求 --stocks 为Parquet且不再提供 --quotes")
@@ -179,6 +181,8 @@ def main():
         if not args.replay:
             return 0
         if not report["ready_for_replay"]:
+            dump(run / "progress.json", {"status": "blocked_before_replay", "blockers": report["blockers"],
+                                         "replay_started": False})
             return 2
         output = run / "results"
         if args.parquet_quotes:
