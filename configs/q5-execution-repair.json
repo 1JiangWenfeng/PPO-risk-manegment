@@ -1,0 +1,20 @@
+{
+  "version": "q5-execution-repair-v1-engineering",
+  "scope": "isolated_candidate_not_main_or_frozen_bundle",
+  "stages": ["fee_consistent_orders", "tradability", "buffer_and_exposure", "next_session_correction"],
+  "real_data_enabled": false,
+  "calibration_evidence": null,
+  "alpha": 0.95,
+  "scenario_count": 252,
+  "risk_tolerance": 0.000002,
+  "turnover_cap": 0.5,
+  "initial_deployment_exempt": true,
+  "stock_fee": 0.001,
+  "bond_fee": 0.0005,
+  "tracking_l1": 1.0,
+  "trade_penalty": 0.0001,
+  "buffer": {"quantile": 0.95, "min_observations": 52, "status": "engineering_prior_not_financially_selected"},
+  "correction": {"execution": "next_regular_rebalance_close", "same_close_retrade": false, "turnover_override": false},
+  "acceptance": "synthetic_engineering_only_until_verified_forward_calibration_and_data_contract",
+  "max_new_financial_candidates": 0
+}
