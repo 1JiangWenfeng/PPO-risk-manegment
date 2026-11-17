@@ -1,0 +1,73 @@
+{
+  "version": "q5-source-evidence-20261117",
+  "role": "evidence_only_not_runtime_config",
+  "artifact_root": "artifacts/q5-source-acquisition/20261117-231821",
+  "archive": {
+    "path": "E:\\AI+风险管理\\复现\\portable-q5-ensemble.zip",
+    "sha256": "dab5064add79e7464e0b5e4fe7219e8c4d9b448e9e97eee08bb1e3be1b83e597",
+    "status": "frozen_reproduction_bundle_not_original_training_project",
+    "available": [
+      "3 final model files",
+      "training_provenance.json parameter summary"
+    ],
+    "missing": [
+      "original training code and logs",
+      "historical checkpoints/preprocessors",
+      "causal development forward predictions and executions"
+    ]
+  },
+  "treasury": {
+    "status": "official_identity_and_numeric_history_verified",
+    "source_url": "https://yield.chinabond.com.cn/cbweb-mn/indices/single_index_query?locale=zh_CN",
+    "index_id": "2c9081e50e8767dc010e879acb220021",
+    "series": "CFZS_02",
+    "code": "CBA00621",
+    "official_json_sha256": "aaa2a0cdc33bc3d9d2973619e92f92629e125b9f89ea41e1c72c8dabd2dd75b5",
+    "official_code_mapping_sha256": "82a259c4f6d65429d4f64eec60690c2438e7cf79e5e0233fea5f84853dc51e08",
+    "reference_sha256": "de135c4bfbb4fdbc6e7d4237fbad2d59e5fb64dca3b9d0f838e203b310f0d07c",
+    "cutoff": 20260930,
+    "source_rows": 6220,
+    "accepted_rows": 6190,
+    "earlier_rows": 5243,
+    "overlap_rows": 919,
+    "overlap_max_abs_difference": 0.0,
+    "stock_observed_date_rows": 2611,
+    "first_252_observed_returns_date": 20170113,
+    "normalized_history": "artifacts/q5-source-acquisition/20261117-231821/history-audit-v1/treasury_official_through_20260930.csv",
+    "stock_aligned_history": "artifacts/q5-source-acquisition/20261117-231821/history-audit-v1/treasury_aligned_stock_observed_dates.csv",
+    "history_summary_sha256": "ec694c665508b202d10d50c445f06d253875a3e430479cdfd8a5e2347253eff9",
+    "quarantined_after_cutoff_rows": 30,
+    "historical_vintage_certified": false,
+    "tradable_security": false
+  },
+  "price_source_documentation": {
+    "provider": "iFinD",
+    "manual_url": "https://quantapi.51ifind.com/gwstatic/static/ds_web/quantapi-web/help-center/manual.html",
+    "manual_sha256": "70f5088885c8692efa60d8722db44f8535a96ca1e179580ff7e57f7562759382",
+    "faq_url": "https://quantapi.51ifind.com/gwstatic/static/ds_web/quantapi-web/help-center/faq.html",
+    "faq_sha256": "766dbb8572b28b6581efd658c515d326a7741eed457a456278850d4f1a7a0f77",
+    "status": "generic_parameter_definitions_only",
+    "local_export_settings_certified": false,
+    "local_units_certified": false
+  },
+  "trading_status_sources": [
+    {
+      "url": "https://www.sse.com.cn/disclosure/dealinstruc/suspension/stock/",
+      "status": "official_entry_page_saved_no_historical_rows_admitted",
+      "sha256": "88db3e9308f8143d2cb5b8021f4a44eb38f8759fa998158c52dd14806861580b"
+    },
+    {
+      "url": "https://www.szse.cn/disclosure/notice/temp/index.html",
+      "status": "official_search_result_located_local_fetch_failed_TLS_EOF"
+    }
+  ],
+  "remaining_missing_evidence": [
+    "original_q5_causal_training_and_forward_records",
+    "stock_export_adjustment_units_available_times",
+    "historical_security_master_trading_status_corporate_actions",
+    "official_exchange_calendar_historical_fees",
+    "tradable_defensive_asset_if_required"
+  ],
+  "accepted_for_real_execution": false,
+  "default_bundle_and_configs_unchanged": true
+}
