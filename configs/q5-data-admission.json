@@ -1,0 +1,15 @@
+{
+  "version": "q5-data-admission-v1",
+  "stocks": "E:/AI+风险管理/数据/A股数据集.parquet",
+  "source_note": "E:/AI+风险管理/数据/00_数据来源与数据说明.docx",
+  "benchmark": "E:/AI+风险管理/数据/01_A500_Index_Daily.xlsx",
+  "bundle": "artifacts/portable-q5/dab5064add79/bundle/portable-q5-ensemble",
+  "frozen_run": "artifacts/portable-q5/dab5064add79/check-20261117-213817-019582/results",
+  "strategy_id": "lgb-xgb-mlp-fixed-375-375-250",
+  "asof": 20261117,
+  "protected_intervals": [[20240101, 20260930]],
+  "alignment_date": 20231229,
+  "required_checks": ["identity_structure", "price_basis", "units", "historical_trading_status", "corporate_actions", "exchange_calendar", "historical_fees", "tradable_defensive_asset", "forward_calibration"],
+  "real_data_enabled": false,
+  "business_evidence": null
+}
