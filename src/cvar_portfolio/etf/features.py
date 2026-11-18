@@ -35,8 +35,8 @@ def compute_features(panel: pl.DataFrame, universe: pl.DataFrame, calendar, poli
     ties and (rank-1)/(N-1) within the selected universe, before any S_t filter.
     Means need 4/18/54 observations in 5/20/60 calendar-day windows
     by default; policy.minimum_observations overrides those proposed thresholds.
-    Event-invalid or not-yet-available observations break endpoint returns;
-    a missing quote alone does not. All outputs retain missing values.
+    Event-invalid observations break endpoint returns; a missing or late
+    quote alone does not. Late endpoints remain unavailable. All outputs retain missing values.
     """
     required = {'trade_date','ts_code','signal_as_of','price_available_at','return_valid','total_return_close','high','low','close','amount_cny'}
     if not required <= set(panel.columns) or not {'trade_date','ts_code'} <= set(universe.columns):
@@ -85,9 +85,11 @@ def compute_features(panel: pl.DataFrame, universe: pl.DataFrame, calendar, poli
             if q is None: continue
             try: available = _time(q['price_available_at']) <= cutoff
             except (ValueError,TypeError): available = False
-            if (not available or q['return_valid'] is not True or q.get('event_invalid_reason') or q.get('return_invalid_reason')):
-                barrier[j]=True; continue
-            p[j]=number(q['total_return_close'],positive=True)
+            event_invalid = (q['return_valid'] is not True or
+                             bool(q.get('event_invalid_reason')) or bool(q.get('return_invalid_reason')))
+            barrier[j] = event_invalid
+            if not available: continue
+            if not event_invalid: p[j]=number(q['total_return_close'],positive=True)
             a[j]=number(q['amount_cny'],nonnegative=True)
             h=number(q['high'],positive=True); l=number(q['low'],positive=True); c=number(q['close'],positive=True)
             if np.isfinite(h+l+c) and l<=c<=h:
@@ -120,8 +122,9 @@ def compute_features(panel: pl.DataFrame, universe: pl.DataFrame, calendar, poli
         if a60>0: values['amt_ratio_20_60']=a20/a60
         values['illiq_20']=mean(illiq,20)
         results.append(dict(signal_date=day,ts_code=code,**values,**counts))
-    for day in days:
-        group=[r for r in results if r['signal_date']==day]
+    groups = {}
+    for row in results: groups.setdefault(row['signal_date'], []).append(row)
+    for group in groups.values():
         for n in (20,60):
             valid=sorted((r for r in group if np.isfinite(r[f'ret_{n}'])),key=lambda r:r[f'ret_{n}'])
             if len(valid)<2: continue

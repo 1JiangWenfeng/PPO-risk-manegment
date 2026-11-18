@@ -73,10 +73,26 @@ def test_future_changes_cannot_change_past_features():
     altered = panel.with_columns(pl.when(pl.col('trade_date')==days[-1]).then(9999.).otherwise(pl.col('total_return_close')).alias('total_return_close'))
     assert before.equals(compute_features(altered,earlier,days,{}))
     delayed = panel.with_columns(pl.when(pl.col('trade_date')==days[-10]).then(pl.lit(datetime(2030,1,1,tzinfo=timezone.utc))).otherwise(pl.col('price_available_at')).alias('price_available_at'))
-    assert compute_features(delayed,earlier,days,{})['ret_20'].null_count()==2
+    assert compute_features(delayed,earlier,days,{})['ret_20'].null_count()==0
 
 
 def test_explicit_event_reason_blocks_even_if_flag_inconsistent():
     days, panel, universe = fixture()
     panel = panel.with_columns(pl.when(pl.col('trade_date')==days[-10]).then(pl.lit('unresolved')).otherwise(None).alias('event_invalid_reason'))
     assert compute_features(panel,universe,days,{})['ret_20'].null_count()==2
+
+
+def test_event_keeps_available_raw_quote_factors():
+    days, panel, universe = fixture()
+    panel = panel.with_columns(pl.when(pl.col('trade_date')==days[-1]).then(False).otherwise(pl.col('return_valid')).alias('return_valid'))
+    row = compute_features(panel,universe,days,{}).row(0,named=True)
+    assert row['ret_1'] is None and row['close_position'] == .5
+    assert row['amt_today_ratio_20'] == 1 and row['range_mean_5'] is not None
+
+
+def test_late_middle_quote_does_not_break_endpoint_return():
+    days, panel, universe = fixture()
+    panel = panel.with_columns(pl.when(pl.col('trade_date')==days[-10]).then(pl.lit(datetime(2030,1,1,tzinfo=timezone.utc))).otherwise(pl.col('price_available_at')).alias('price_available_at'))
+    row = compute_features(panel,universe,days,{}).row(0,named=True)
+    assert row['ret_20'] == pytest.approx(164/144-1)
+    assert row['mdd_20'] is None
