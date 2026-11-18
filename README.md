@@ -106,3 +106,9 @@ github-project/
 
 合成报告入口：`D:/python/python.exe scripts/run_etf_ranking.py --config configs/etf-ranking.yaml --stage report --mode synthetic --output artifacts/etf-ranking/NEW_RUN`。已存在运行可用`--resume`校验恢复；不要用新源码覆盖旧业务身份的产物。
 <!-- ETF_IMPLEMENTATION_20261118_END -->
+
+<!-- ETF_LOCAL_RESEARCH_20261118_START -->
+## ETF本地年度研究训练（2026-11-18）
+
+已在用户明确接受未认证研究口径后完成12个本地数据年度模型、232,764条开发前向评分及4,362条原始/缓冲Q5候选快照。[训练报告](docs/ETF本地年度研究训练报告.md)列出实际切分、Rank IC、代理分类/复权限制与交付路径。当前没有账户回测/Sharpe/CVaR改善结论，没有模型晋升；2024年以后价格本轮未读取。入口为`scripts/run_etf_local_research.py`，独立复核和候选导出为`scripts/verify_etf_local_research.py`，原认证协议保持。
+<!-- ETF_LOCAL_RESEARCH_20261118_END -->
