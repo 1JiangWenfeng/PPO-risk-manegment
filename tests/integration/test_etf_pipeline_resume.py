@@ -122,7 +122,7 @@ def test_failed_fit_attempts_charge_cumulative_budget(smoke,monkeypatch):
 
 
 def test_final_score_native_reload_and_resume_never_open_training_labels(smoke,monkeypatch):
-    """Generated fixture isolates inference routing; approval checker is mocked,
+    """Generated fixture isolates inference routing; approval/provenance gates are mocked,
     and the test is NOT real data certification or authorization evidence.
     """
     from cvar_portfolio.etf.contracts import FEATURE_NAMES
@@ -142,6 +142,10 @@ def test_final_score_native_reload_and_resume_never_open_training_labels(smoke,m
     evidence=dict(input_kind='synthetic',provenance={'kind':'generated_fixture','generator':'t13-final-inference-test'},
         source_hashes={'synthetic':fingerprint({'fixture':1})},market_calendar=cal,calendar_hash=fingerprint([d.isoformat() for d in cal]))
     registry=pipeline.fit_annual(version,pl.DataFrame(rows),pl.DataFrame(labels),training,evidence,target/'frozen')
+    from cvar_portfolio.etf.contracts import EvidenceMissing
+    # The real entry must independently reject this valid native synthetic model.
+    with pytest.raises(EvidenceMissing,match='real model evidence'):
+        pipeline._external_files({'frozen_registry':target/'frozen/version-2023/registry.json'},'final_score')
     final_day=date(2024,1,1)
     features=pl.DataFrame(rows).head(12).with_columns(pl.lit(final_day).alias('signal_date'),
         pl.lit(datetime(2024,1,1,10,tzinfo=timezone.utc)).alias('signal_as_of'))
@@ -153,9 +157,12 @@ def test_final_score_native_reload_and_resume_never_open_training_labels(smoke,m
     for stage in ('data','features'):
         files={str(p.relative_to(target)).replace('\\','/'):sha256(p) for p in (target/stage).iterdir()}
         atomic_json(target/f'{stage}.manifest.json',dict(status='completed',identity=fingerprint({'test':stage}),
-            mode='final_score',outputs=files,dependencies={}))
+            mode='final_score',outputs=files,dependencies={},business={'config':{'input_kind':'real'}}))
     cfg=deepcopy(cfg); cfg.update(mode='final_score',input_kind='real',final_evaluation_enabled=True)
     monkeypatch.setattr(pipeline,'require_decisions',lambda *a:None)
+    # Only this isolation test bypasses native synthetic-vs-real admission.
+    real_admission=pipeline._require_real_registry
+    monkeypatch.setattr(pipeline,'_require_real_registry',lambda *a:None)
     monkeypatch.setattr(pipeline,'fit_annual',lambda *a,**k:pytest.fail('final scoring fitted'))
     original=Path.open
     def inference_only(self,*args,**kwargs):
@@ -170,6 +177,11 @@ def test_final_score_native_reload_and_resume_never_open_training_labels(smoke,m
     scored=pl.read_parquet(target/'candidates/scores.parquet')
     assert scored.height==36 and scored['model_version'].unique().to_list()==[2023]
     assert not any('label' in name for name in scored.columns)
+    # Restore the real gate: a completed cache cannot grandfather synthetic models.
+    with monkeypatch.context() as admission:
+        admission.setattr(pipeline,'_require_real_registry',real_admission)
+        with pytest.raises(EvidenceMissing,match='real model evidence'):
+            pipeline.run_stage('candidates',cfg,paths,target,'final_score')
     with (target/'frozen/version-2023/mse.txt').open('ab') as stream: stream.write(b'tamper')
     with pytest.raises(InvalidData): pipeline.run_stage('candidates',cfg,paths,target,'final_score')
 

@@ -24,7 +24,7 @@ from .features import compute_features
 from .labels import build_labels
 from .splits import annual_schedule
 from .universe import eligibility, representative_step
-from .walkforward import fit_annual, frame_hash, score_frozen
+from .walkforward import fit_annual, frame_hash, score_frozen, _evidence_hash
 from .account_runner import run_accounts, save_checkpoint, load_checkpoint
 from . import synthetic
 
@@ -99,12 +99,45 @@ def _inputs_hash(paths):
     return {key:sha256(Path(value)) for key,value in sorted(paths.items())}
 
 
+def _require_real_registry(registry):
+    """Admit stored real provenance using metadata only, never training labels."""
+    evidence=registry.get('evidence',{})
+    if (evidence.get('input_kind')!='real' or evidence.get('provenance',{}).get('kind')=='generated_fixture'
+            or evidence.get('stage')!='data_evidence' or evidence.get('status')!='verified'
+            or evidence.get('schema_version')!=1):
+        raise EvidenceMissing('real model evidence required; generated fixtures cannot enter real scoring')
+    for key in ('feature_hash','label_hash','calendar_hash','entries_hash','requirements_hash',
+                'manifest_sha256','required_coverage_hash'):
+        value=evidence.get(key)
+        if not isinstance(value,str) or len(value)!=64 or any(c not in '0123456789abcdef' for c in value):
+            raise EvidenceMissing('real model evidence has incomplete content binding')
+    identity=registry.get('identity',{})
+    if (identity.get('evidence_hash')!=_evidence_hash(evidence)
+            or not evidence.get('source_hashes') or evidence['source_hashes']!=registry.get('source_hashes')
+            or any(identity.get(key)!=evidence[key] for key in ('feature_hash','label_hash','calendar_hash'))):
+        raise EvidenceMissing('real model evidence does not match its registry identity')
+
+
+def _require_real_dependencies(root,manifest,stack=()):
+    """Reject a synthetic stage anywhere in a real dependency graph, pre-read."""
+    if (manifest.get('mode') not in MODE_DECISION_GROUPS
+            or manifest.get('business',{}).get('config',{}).get('input_kind')!='real'):
+        raise EvidenceMissing('real stage cannot consume synthetic dependency manifests')
+    for name in manifest.get('dependencies',{}):
+        if name in stack: raise InvalidData('cyclic stage dependency')
+        _require_real_dependencies(root,read_json(contained(root,name)),stack+(name,))
+    if manifest.get('stage')=='train':
+        for record in read_json(root/'train/registries.json')['registries']:
+            _require_real_registry(_registry(contained(root/'train',record['path'])))
+
+
 def _external_files(inputs, mode):
     files={str(path.resolve()):sha256(path) for path in inputs.values()}
     if mode=='final_score' and 'frozen_registry' in inputs:
         path=inputs['frozen_registry']; registry=_registry(path)
         if registry.get('version_year')!=2023 or registry.get('kind')!='final_frozen':
             raise InvalidData('only frozen 2023 inference artifacts allowed')
+        _require_real_registry(registry)
         # The dedicated inference set deliberately excludes fit/earlystop,
         # workers, split diagnostics and training runtime files.
         names=['processor.json']+[name for arm in ('huber','mse','lambdarank')
@@ -251,6 +284,8 @@ def _candidates(root,config,inputs,work,mode,identity):
     else:
         registries=[_registry(root/'train'/r['path']) for r in read_json(root/'train/registries.json')['registries']]
         if mode!='synthetic': registries=[r for r in registries if r['kind']=='development']
+    if mode!='synthetic':
+        for registry in registries: _require_real_registry(registry)
     periods={'development':[d.isoformat() for d in cal if date(2021,1,1)<=d<date(2024,1,1)],
              'final':[d.isoformat() for d in cal if date(2024,1,1)<=d<=date(2026,9,30)]}
     if mode=='synthetic': periods={'development':provenance['evaluation_dates']}
@@ -389,6 +424,7 @@ def run_stage(stage: str, config: dict, input_paths: dict[str,Path], out: Path, 
             run_stage(dependency,config,{},root,mode)
         if not path.exists(): raise EvidenceMissing(f'missing prerequisite {dependency}')
         dependency_manifest=read_json(path)
+        if mode not in ('synthetic','audit'): _require_real_dependencies(root,dependency_manifest)
         if mode=='final_score' and dependency_manifest['mode']!='final_score':
             raise InvalidData('final_score requires a separate label-free feature/data run')
         validate_manifest(root,dependency_manifest); dependencies[path.name]=sha256(path)
@@ -396,6 +432,8 @@ def run_stage(stage: str, config: dict, input_paths: dict[str,Path], out: Path, 
         if read_json(root/'data/provenance.json').get('kind')!='real':
             raise EvidenceMissing('real stage cannot consume generated synthetic lineage')
     input_hashes=_inputs_hash(inputs)
+    # Admission must run even when a completed stage is restored from cache.
+    external_files=_external_files(inputs,mode)
     implementation=_implementation()
     if stage=='report':
         implementation['source'].update({name:sha256(Path(__file__).with_name(name+'.py'))
@@ -437,7 +475,7 @@ def run_stage(stage: str, config: dict, input_paths: dict[str,Path], out: Path, 
     manifest=dict(schema_version=1,stage=stage,mode=mode,status='running',identity=identity,
         business=business,input_hashes=input_hashes,dependencies=dependencies,outputs={},attempts=attempts,
         attempt_id=attempt_id,started_at=datetime.now(timezone.utc).isoformat(),errors=[],resources={})
-    manifest['external_files']=_external_files(inputs,mode)
+    manifest['external_files']=external_files
     atomic_json(manifest_path,manifest); start=clock.monotonic()
     try:
         if stage=='audit':

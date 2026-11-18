@@ -86,6 +86,47 @@ def run_accounts(panel, candidates, accounts, periods, rules, events, out: Path,
         identity=identity, completed_days=[], books={}, pending={}, consumed=[],
         accounts=[], positions=[], orders=[], fills=[], diagnostics=[], failures=[])
     if state['identity'] != identity: raise InvalidData('account checkpoint identity mismatch')
+    def reject_events(code,reason,offending):
+        atomic_json(out/'event-preflight-failure.json',dict(status='failed',identity=identity,
+            code=code,reason=reason,periods=periods,events=offending))
+        failure=dict(account_id='*',scope='event_preflight',code=code,error=reason,
+                     event_ids=[event.get('event_id') for event in offending])
+        if failure not in state['failures']: state['failures'].append(failure)
+        save_checkpoint(checkpoint,state)
+        raise InvalidData(reason)
+    event_ids={}
+    for event in events:
+        key=event.get('event_id')
+        if not isinstance(key,str) or not key.strip():
+            reject_events('invalid_event_id','event_id must be a nonempty string',[event])
+        if key in event_ids:
+            reject_events('duplicate_event_id','duplicate event_id across the complete event table',
+                          [event_ids[key],event])
+        event_ids[key]=event
+    # Event effective dates are not automatically market dates. Until an
+    # independently verified non-trading-day application contract exists, do
+    # not silently discard or shift such actions to the next market close.
+    off_calendar=[]; unsupported_boundary=[]
+    for period, stamps in periods.items():
+        dates=[date.fromisoformat(stamp) for stamp in stamps]
+        if not dates or dates!=sorted(set(dates)):
+            raise InvalidData('account period requires a nonempty ordered unique calendar')
+        for event in events:
+            effective=date.fromisoformat(event['effective_date'])
+            if dates[0]<=effective<=dates[-1] and effective not in dates:
+                off_calendar.append(dict(event,period=period))
+            if dates[0]<=effective<=dates[-1] and event['type'] in ('dividend_ex','dividend_pay'):
+                history=[previous for previous in events if previous['type'] in ('dividend_record','dividend_ex')
+                    and previous.get('distribution_id')==event.get('distribution_id')
+                    and date.fromisoformat(previous['effective_date'])<dates[0]]
+                if history:
+                    unsupported_boundary.append(dict(event,period=period,prior_events=history))
+    if off_calendar:
+        reject_events('off_calendar_event','off-calendar corporate event requires an explicit application contract',off_calendar)
+    if unsupported_boundary:
+        reject_events('unsupported_start_boundary',
+            'unsupported_start_boundary: pre-period entitlement history requires an explicit initialization contract',
+            unsupported_boundary)
     quote_rows = {(r['trade_date'],r['ts_code']):r for r in panel.to_dicts()}
     daily_candidates = {(r['period'],r['signal_date'],r['strategy']):r for r in candidates}
     actions = [event_record(r) for r in events]
