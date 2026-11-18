@@ -130,7 +130,7 @@ def _check_keys(frame, name):
 
 
 def _feature_rows(features):
-    """Common S_t quality gate, applied before processor transformation."""
+    """Scoreable S_t: at least 22 original finite values, including missing ret_20."""
     _check_keys(features, 'features')
     if not {*FEATURE_NAMES, 'signal_as_of'} <= set(features.columns):
         raise InvalidData('raw24 features and actual signal_as_of are required')
@@ -146,9 +146,15 @@ def _feature_rows(features):
     except (ValueError, TypeError, pl.exceptions.PolarsError) as exc:
         raise InvalidData('features must be numeric') from exc
     count = np.isfinite(values).sum(axis=1)
-    keep = (count >= 22) & np.isfinite(values[:, FEATURE_NAMES.index('ret_20')])
+    keep = count >= 22
     # Metadata is deliberately whitelisted; caller-supplied labels never survive.
     return features.select(KEYS + ['signal_as_of'] + list(FEATURE_NAMES)).filter(pl.Series(keep)).sort(KEYS)
+
+
+def _training_feature_rows(features):
+    """Historical C_t for fitting/early stopping also requires original ret_20."""
+    scoreable = _feature_rows(features)
+    return scoreable.filter(pl.col('ret_20').cast(pl.Float64).is_finite().fill_null(False))
 
 
 def _calendar(evidence, version):
@@ -481,7 +487,7 @@ def fit_annual(version: dict, features: pl.DataFrame, labels: pl.DataFrame,
         raise InvalidData('all three independent model arms are required')
     fingerprint = protocol_fingerprint(config)
     feature_hash, label_hash = frame_hash(features), frame_hash(labels)
-    raw = _feature_rows(features)
+    raw = _training_feature_rows(features)
     if raw.is_empty():
         raise InvalidData('no common scoreable raw feature rows')
     # Label selection is independent of future scoreability; only mature exact keys join.
@@ -591,6 +597,8 @@ def score_frozen(registry: dict, features: pl.DataFrame, out: Path) -> pl.DataFr
     """Load a completed frozen version and predict only; no labels or fit API.
 
     All caller dates must route to this version, including rejected raw rows.
+    Preserve all S_t, even when original ret_20 is missing or S_t has fewer than
+    ten rows. Historical C_t and executable candidate gates do not limit scores.
     Returns a strict whitelist; unknown extra columns, including future labels,
     never reach a model or exported scores. Candidate/account state is external.
     """
@@ -600,10 +608,7 @@ def score_frozen(registry: dict, features: pl.DataFrame, out: Path) -> pl.DataFr
         version_for_date(day,[registry])
     raw = _feature_rows(features)
     if raw.is_empty():
-        raise InvalidData('no common scoreable raw feature rows')
-    counts = raw.group_by('signal_date').len()
-    if counts.filter(pl.col('len') < registry['minimum_pool']).height:
-        raise InvalidData('common score pool is smaller than minimum_pool')
+        raise InvalidData('no scoreable raw feature rows')
     transformed = transform(raw,processor)
     x = transformed.select(INPUT_NAMES).to_numpy()
     output = []

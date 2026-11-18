@@ -86,13 +86,45 @@ def test_recovery_verifies_requested_directory_even_if_registry_points_elsewhere
     with pytest.raises(InvalidData,match='artifact hash'): fit_annual(*values,tmp_path)
 
 
-def test_scoring_filters_common_pool_before_transform_and_rejects_bad_dates(trained):
+def test_scoring_filters_invalid_s_rows_before_transform_and_rejects_bad_dates(trained):
     values,registry,out=trained
     features=values[1].filter(pl.col('signal_date')==date(2023,9,1)).with_columns(pl.lit(date(2024,2,1)).alias('signal_date'),pl.lit(datetime(2024,2,1,12,tzinfo=timezone.utc)).alias('signal_as_of'))
     changed=features.with_columns([pl.when(pl.col('ts_code')=='000000').then(None).otherwise(pl.col(n)).alias(n) for n in FEATURE_NAMES[:3]])
     assert score_frozen(registry,changed,out/'filtered').height==33
     for day in [date(2023,1,1),date(2026,10,1)]:
         with pytest.raises(InvalidData): score_frozen(registry,features.with_columns(pl.lit(day).alias('signal_date')),out/'bad')
+
+
+@pytest.mark.parametrize('missing_ret20',[None,float('nan')])
+def test_scoring_preserves_23_valid_features_when_only_ret20_missing(trained,missing_ret20):
+    from scipy.stats import rankdata
+    values,registry,out=trained
+    frame=values[1].head(12).with_columns(
+        pl.lit(date(2024,2,1)).alias('signal_date'),
+        pl.lit(datetime(2024,2,1,12,tzinfo=timezone.utc)).alias('signal_as_of'),
+        pl.when(pl.col('ts_code')=='000000').then(missing_ret20).otherwise(pl.col('ret_20')).alias('ret_20'))
+    scores=score_frozen(registry,frame,out/'all-scoreable-s')
+    assert scores.height==36
+    assert scores.filter(pl.col('ts_code')=='000000').height==3
+    assert scores.filter(pl.col('ts_code')=='000000')['quality_flags'].to_list()==['missing_features=1']*3
+    for arm in ['huber','mse','lambdarank']:
+        arm_scores=scores.filter(pl.col('model_id')==arm)
+        assert arm_scores.height==12
+        assert arm_scores['rank_percentile'].to_numpy()==pytest.approx((rankdata(arm_scores['raw_score'].to_numpy(),method='average')-1)/11)
+
+
+def test_scoring_preserves_nine_scoreable_etfs_without_candidate_minimum(trained):
+    from scipy.stats import rankdata
+    values,registry,out=trained
+    frame=values[1].head(9).with_columns(
+        pl.lit(date(2024,2,1)).alias('signal_date'),
+        pl.lit(datetime(2024,2,1,12,tzinfo=timezone.utc)).alias('signal_as_of'))
+    scores=score_frozen(registry,frame,out/'nine-scoreable-s')
+    assert scores.height==27
+    for arm in ['huber','mse','lambdarank']:
+        arm_scores=scores.filter(pl.col('model_id')==arm)
+        assert arm_scores.height==9
+        assert arm_scores['rank_percentile'].to_numpy()==pytest.approx((rankdata(arm_scores['raw_score'].to_numpy(),method='average')-1)/8)
 
 
 def test_scoring_never_reads_persisted_training_or_label_tables(trained,monkeypatch):
