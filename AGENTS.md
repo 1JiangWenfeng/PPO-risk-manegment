@@ -333,3 +333,14 @@ D01—D19已逐项确认，完整设计docs/superpowers/specs/2026-11-18-etf-ind
 
 历史行业身份、复权时点、退市覆盖与国债准入仍需核验；不允许旧简称代理绕过严格无未来信息要求。完整稿提出逐日前一日成员、连续窗口、执行和最小对照默认值，待用户整体审阅。仅文档，无新代码/回测/晋升；下一步依superpowers进入writing-plans。
 <!-- ETF_SECTOR_DESIGN_20261118_END -->
+
+
+<!-- ETF_SECTOR_PLAN_20261118_START -->
+## ETF行业轮动实施计划（2026-11-18，最新接续）
+
+用户回复“A”已整体批准行业轮动完整设计及整合默认值，不再等待设计确认。实施入口docs/superpowers/plans/2026-11-18-etf-industry-rotation-implementation.md：T01—T11、72步骤，先规则A，后续ML另立设计。源代码包计划为src/cvar_portfolio/etf_rotation/，独立配置etf-industry-rotation.json和制品根artifacts/etf-industry-rotation/；这些尚未创建。
+
+旧回测等权且每5日调仓，不直接复用；新计划用WeightedOrder携带权重并按优先顺序逐笔复用旧执行器，信号时预算费用并冻结数量。开发/评价各3策略×2成本=6账户，合计12账户目标，当前完成0。先工程合成验收、再真实证据准入；证据不足只交付工程与阻断记录，不以旧简称代理放宽用户无未来信息要求。
+
+计划自审覆盖19决策，24个Python/JSON块可解析、文档数值例子通过、三份保护文件哈希不变；不是工程pytest验收。下一步按executing-plans或用户选择的subagent-driven-development逐任务实施；无新模型、训练、回测或晋升。
+<!-- ETF_SECTOR_PLAN_20261118_END -->

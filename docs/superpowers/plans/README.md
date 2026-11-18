@@ -20,3 +20,12 @@
 ## 上游设计
 
 完整设计规范位于：`../../specs/2026-11-05-cvar-ml-portfolio-design.md`。
+
+
+<!-- ETF_SECTOR_PLAN_20261118_START -->
+## ETF行业轮动策略A（2026-11-18）
+
+[完整设计](../specs/2026-11-18-etf-industry-rotation-design.md)已获用户整体批准。[11任务实施计划](2026-11-18-etf-industry-rotation-implementation.md)含72步骤、精确文件/接口、失败测试与验收：T01—T06数据/信号/配置，T07—T10订单/账户/审计/冻结，T11有限实证及交付。规则A先行，机器学习B另立设计。
+
+当前完成计划编写及文档自审，尚未新增策略代码或运行回测。先合成工程，真实证据闭合后开发6账户→冻结→非盲后段6账户。
+<!-- ETF_SECTOR_PLAN_20261118_END -->

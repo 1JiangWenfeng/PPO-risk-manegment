@@ -145,3 +145,10 @@ github-project/
 
 [完整设计与19项选择](docs/superpowers/specs/2026-11-18-etf-industry-rotation-design.md)：60日风险调整动量、最多3行业、逆波动配置及固定国债防御，主看扣费后夏普。完整稿待整体审阅，尚未实现或回测；历史身份与行情时点证据仍待核验。
 <!-- ETF_SECTOR_DESIGN_20261118_END -->
+
+
+<!-- ETF_SECTOR_PLAN_20261118_START -->
+## ETF行业轮动实施入口
+
+完整设计已获用户批准。[11任务实施计划](docs/superpowers/plans/2026-11-18-etf-industry-rotation-implementation.md)覆盖点时证据、60日行业信号、逆波动配置、周频账本及独立审计。开发与冻结后评价各6账户；尚未实施，数据证据缺口仍需闭合。
+<!-- ETF_SECTOR_PLAN_20261118_END -->
