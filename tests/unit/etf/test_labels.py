@@ -44,3 +44,23 @@ def test_extended_calendar_is_shared_but_october_quotes_are_rejected():
     row['trade_date'] = date(2026,10,1)
     with pytest.raises(InvalidData):
         build_labels(pl.DataFrame([row]), cal, pl.DataFrame())
+
+
+def test_later_overlapping_evidence_does_not_invalidate_mature_label():
+    cal=[date(2023,1,2)+timedelta(days=i) for i in range(7)]
+    t=datetime(2023,1,10,tzinfo=timezone.utc)
+    panel=pl.DataFrame([dict(ts_code='A',trade_date=d,total_return_close=float(i+1),price_available_at=t,return_valid=True) for i,d in enumerate(cal)])
+    entries=[dict(ts_code='A',requirement=r,effective_from=cal[0],effective_to=date(2023,2,1),known_at=t,status='verified',source_ref='synthetic') for r in ('adjustment','corporate_actions')]
+    later=dict(entries[0], known_at=t+timedelta(days=2), source_ref='later')
+    before=build_labels(panel,cal,pl.DataFrame(entries)).row(0,named=True)
+    after=build_labels(panel,cal,pl.DataFrame(entries+[later])).row(0,named=True)
+    assert before['label_valid'] and after == before
+
+
+def test_late_missing_event_coverage_delays_availability():
+    cal=[date(2023,1,2)+timedelta(days=i) for i in range(7)]
+    t=datetime(2023,1,10,tzinfo=timezone.utc); later=t+timedelta(days=2)
+    panel=pl.DataFrame([dict(ts_code='A',trade_date=d,total_return_close=float(i+1),price_available_at=t,return_valid=True) for i,d in enumerate(cal)])
+    entries=[dict(ts_code='A',requirement=r,effective_from=cal[0],effective_to=date(2023,2,1),known_at=(later if r=='corporate_actions' else t),status='verified',source_ref='synthetic') for r in ('adjustment','corporate_actions')]
+    out=build_labels(panel,cal,pl.DataFrame(entries)).row(0,named=True)
+    assert out['label_valid'] and out['available_at']==later

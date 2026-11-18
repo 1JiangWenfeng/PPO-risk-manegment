@@ -36,11 +36,16 @@ def build_labels(panel, calendar, evidence):
             pertinent = [e for e in records if e['ts_code'] == code and e['requirement'] in ('adjustment','corporate_actions')]
             try:
                 endpoints = [_time(lookup[(code,d)]['price_available_at']) for d in (label['entry_date'],label['exit_date'])]
-                as_of = max(endpoints + [_time(e['known_at']) for e in pertinent])
-                req = pl.DataFrame([dict(ts_code=code,date=d,requirement=r,signal_as_of=as_of) for d in cal[start:stop+1] for r in ('adjustment','corporate_actions')])
-                checked = validate_evidence(evidence, req)
-                if checked.filter(pl.col('status') != 'verified').height or any((code,d) in lookup and not lookup[(code,d)]['return_valid'] for d in cal[start:stop+1]): raise ValueError('missing event')
-                available = max(endpoints + [_time(x) for x in checked['known_at'].to_list()])
+                if any((code,d) in lookup and not lookup[(code,d)]['return_valid'] for d in cal[start:stop+1]): raise ValueError('missing event')
+                earliest = max(endpoints)
+                candidates = sorted({earliest} | {_time(e['known_at']) for e in pertinent if _time(e['known_at']) > earliest})
+                for as_of in candidates:
+                    req = pl.DataFrame([dict(ts_code=code,date=d,requirement=r,signal_as_of=as_of) for d in cal[start:stop+1] for r in ('adjustment','corporate_actions')])
+                    checked = validate_evidence(evidence, req)
+                    if not checked.filter(pl.col('status') != 'verified').height:
+                        available = as_of
+                        break
+                if available is None: raise ValueError('missing event')
             except (ValueError, TypeError, KeyError):
                 label.update(label_valid=False,return_5d=None,reason='event_coverage_missing')
         output.append(dict(ts_code=code,signal_date=signal,**label,available_at=available))
