@@ -1,0 +1,60 @@
+{
+  "version": "q5-etf-supervised-v1",
+  "data_certified": false,
+  "promotion_allowed": false,
+  "final_evaluation": false,
+  "training_run": "artifacts/etf-ranking/local-research-20261118-v1",
+  "training_manifest_sha256": "98e98caad06bd1d2fc89d298af8613e73d9c905baaeb7854d64408c97c334bed",
+  "bundle": "artifacts/portable-q5/dab5064add79/bundle/portable-q5-ensemble",
+  "source_manifest": "artifacts/etf-audit/20261117-v2/source_manifest.csv",
+  "source_manifest_sha256": "fa47d9ef70e5acae2cfd116e0c064fac20eb468499c9e54f500d33b8e8b1e35f",
+  "source_root": "E:/AI+风险管理/数据/ETF数据",
+  "benchmark": "E:/AI+风险管理/数据/01_A500_Index_Daily.xlsx",
+  "benchmark_sha256": "d7eb36b40b36e151fa0b1b69b1ba91c8cecae318bbb8c0f256c51aea1062ff75",
+  "start": "2016-01-01",
+  "end": "2023-12-31",
+  "annual_versions": [
+    2020,
+    2021,
+    2022,
+    2023
+  ],
+  "seed": 42,
+  "threads": 2,
+  "max_boost_rounds": 80,
+  "early_stopping_rounds": 20,
+  "mlp_epochs": 12,
+  "mlp_batch_size": 512,
+  "mlp_weight_decay": 0.0001,
+  "ensemble_weights": {
+    "lgb": 0.375,
+    "xgb": 0.375,
+    "mlp": 0.25
+  },
+  "costs": [
+    0.0005,
+    0.001
+  ],
+  "rebalance_days": 5,
+  "initial_cash": 1000000,
+  "unit_lot": "0.00000001",
+  "signal_rules": [
+    "raw",
+    "buffered"
+  ],
+  "missing_policy": "carry_last_observed_no_trading",
+  "excluded_factors": [
+    "CAL_C23-205",
+    "CAL_C26-248"
+  ],
+  "backtest_scope": "current ETF equal-weight Q5 and 30-percent buffer; source EMA15 and fractional Q5 deferred",
+  "adaptations": [
+    "same daily ETF common pool and old fit/earlystop keys",
+    "OHLC multiplied by local adj_factor; share volume=lots*100",
+    "VWAP=amount_cny/share volume, low-high validation then adjust",
+    "cross-sectional operations restricted to current ETF pool",
+    "annual validation MSE early stopping; original min leaf/min child retained",
+    "MLP178-64-32-1 GELU dropout0.1 AdamW, equal sample MSE",
+    "2024 onward never scored or evaluated"
+  ]
+}

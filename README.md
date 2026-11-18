@@ -124,3 +124,11 @@ github-project/
 
 用户确认跳过缺失数据后，采用缺行禁交易、持仓前值暂估的敏感性版本，16账户完成2021—2023共727日。128项测试、98,700条成交/拒单独立对账通过。Huber未同时改善夏普/CVaR，不晋升；无PPO/显式风险层、数据未认证。结果与图表见[ETF组合回测报告：缺失行情跳过版](docs/ETF组合回测报告_缺失行情跳过版.md)。原缺价停机版本保留。
 <!-- ETF_SKIP_MISSING_20261118_END -->
+
+<!-- ETF_Q5_SUPERVISED_20261118_START -->
+## ETF监督模型迁移实验
+
+[首轮迁移报告](docs/ETF监督模型迁移与首轮训练报告.md)：89因子适配、年度LightGBM/XGBoost/MLP及固定集成已完成真实本地训练，12模型、16账户、424项测试通过。5bp集成未缓冲年化−12.74%、夏普−0.612、日CVaR95 2.750%，没有晋升模型；数据未认证，2021—2023开发期非盲。
+
+配置configs/etf-q5-supervised.json；scripts/run_etf_q5_supervised.py需指定新的输出目录；scripts/audit_etf_q5_supervised.py进行独立核验。原只读Q5包与数据/历史训练制品须在本地存在，均不入Git。源包信号平滑、HMM/CVaR和PPO留待后续独立实验。
+<!-- ETF_Q5_SUPERVISED_20261118_END -->
