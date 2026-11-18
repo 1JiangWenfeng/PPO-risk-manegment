@@ -37,7 +37,7 @@ def fixture():
         rows.append(dict(ts_code='A',trade_date=d,signal_as_of=t,price_available_at=t,total_return_close=1.,return_valid=True,open=1.,high=1.,low=1.,close=1.,volume_lots=10.,amount_cny=10_000_000.,name_snapshot='future name'))
     entries=[]
     for req in ('classification','index_id','price_unit','amount_unit','calendar','adjustment','corporate_actions'):
-        entries.append(dict(ts_code='A',requirement=req,effective_from=days[0],effective_to=days[-1]+timedelta(days=1),known_at=datetime(2019,1,1,tzinfo=timezone.utc),status='verified',source_ref='source',value={'classification':'ETF|equity','index_id':'I'}.get(req)))
+        entries.append(dict(ts_code='A',requirement=req,effective_from=days[0],effective_to=days[-1]+timedelta(days=1),known_at=datetime(2019,1,1,tzinfo=timezone.utc),status='verified',source_ref='source',value={'classification':'ETF|equity|CN_A','index_id':'I'}.get(req)))
     return days, rows, entries
 
 def test_history_missing_and_identity_are_point_in_time():
@@ -75,3 +75,21 @@ def test_future_liquidity_changes_only_future_representative():
     low,high=run(10),run(12)
     assert low[:6]==high[:6]
     assert low[-1]==['A'] and high[-1]==['B']
+
+def test_identity_requires_cn_a_market_and_amount_boundary():
+    days,rows,entries=fixture()
+    for value in ('ETF|equity|HK','ETF|equity|overseas','ETF|equity|mixed','ETF|equity'):
+        entries[0]['value']=value
+        result=eligibility(pl.DataFrame(rows),days,pl.DataFrame(entries),{})
+        assert not result['identity_ok'][-1]
+    entries[0]['value']='ETF|equity|CN_A'
+    result=eligibility(pl.DataFrame(rows),days,pl.DataFrame(entries),{})
+    assert result['eligible'][-1] and result['avg_amt_20'][-1] == 10_000_000
+
+def test_alternating_challengers_keep_independent_streaks():
+    state={}; prev=date(2020,12,31)
+    for n in range(6):
+        day=date(2021,1,1)+timedelta(days=n)
+        rows=[dict(ts_code='A',index_id='I',avg_amt_20=10),dict(ts_code='B',index_id='I',avg_amt_20=10 if n==0 else (13 if n%2 else 12)),dict(ts_code='C',index_id='I',avg_amt_20=10 if n==0 else (12 if n%2 else 13))]
+        chosen,state=representative_step(rows,state,n==5,day,prev); prev=day
+    assert chosen==['B']

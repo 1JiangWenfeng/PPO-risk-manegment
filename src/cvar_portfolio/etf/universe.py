@@ -1,7 +1,7 @@
 """Point-in-time ETF eligibility and per-index representative selection.
 
 master uses evidence entries from evidence.validate_evidence. classification.value
-must be exactly ``ETF|equity`` (asset_class ETF, market_exposure equity);
+must be exactly ``ETF|equity|CN_A`` (asset_class ETF, equity exposure, mainland A shares);
 index_id.value is the certified nonempty index identifier. Names are never used.
 Panel quotes must contain signal_as_of, price_available_at, total_return_close,
 return_valid, OHLC, volume_lots and amount_cny. Times are timezone-aware.
@@ -46,18 +46,21 @@ def eligibility(panel: pl.DataFrame, calendar, master: pl.DataFrame, policy: dic
             if not row['low'] <= min(row['open'],row['close']) <= max(row['open'],row['close']) <= row['high']: return False
             return all(isinstance(row[x], (int,float)) and isfinite(row[x]) and row[x] >= 0 for x in ('volume_lots','amount_cny'))
         except (ValueError, TypeError): return False
+    # Subset once per security; evidence checks retain their full cutoff semantics.
+    evidence_by_code = {code: master.filter(pl.col('ts_code') == code)
+                        for code in {key[0] for key in observations}} if 'ts_code' in master.columns else {}
     result = []
     for (code, day), row in sorted(observations.items(), key=lambda item:(item[0][1],item[0][0])):
         try: cutoff = _time(row['signal_as_of'])
         except (ValueError,TypeError) as exc: raise InvalidData('invalid signal cutoff') from exc
         i = positions[day]
         requests = pl.DataFrame([dict(ts_code=code,date=day,requirement=r,signal_as_of=cutoff) for r in TRAINING_REQUIREMENTS])
-        checked = validate_evidence(master, requests).to_dicts()
+        checked = validate_evidence(evidence_by_code.get(code, master), requests).to_dicts()
         by_req = {x['requirement']:x for x in checked}
         evidence_ok = all(x['status']=='verified' for x in checked)
         classification = by_req['classification'].get('value')
         index_id = by_req['index_id'].get('value')
-        identity_ok = (by_req['classification']['status']=='verified' and classification == 'ETF|equity' and by_req['index_id']['status']=='verified' and isinstance(index_id,str) and bool(index_id.strip()))
+        identity_ok = (by_req['classification']['status']=='verified' and classification == 'ETF|equity|CN_A' and by_req['index_id']['status']=='verified' and isinstance(index_id,str) and bool(index_id.strip()))
         history = [observations.get((code,d)) for d in days[:i+1]]
         good = [valid(r,cutoff) for r in history]
         returns = sum(good[j-1] and good[j] for j in range(1,len(good)))
