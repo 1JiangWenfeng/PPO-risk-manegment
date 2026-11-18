@@ -165,3 +165,24 @@ def test_termination_metadata_on_missing_quote_day_is_not_hidden():
     row=p._market(missing,records,[last])[last]['SYN0']
     assert row['terminated_unsettled'] and not row['observed'] and not row['tradable']
     assert row['asset_type']=='equity' and row['group_id']=='g0'
+
+def test_unpublished_calendar_blocks_with_diagnostics_before_raw_read(tmp_path,monkeypatch):
+    monkeypatch.setattr(p,'ROOT',tmp_path)
+    monkeypatch.setattr(p,'implementation_hashes',lambda:{'test':'hash'})
+    ev=tmp_path/'calendar-gap.json'
+    atomic_json(ev,dict(records=[{'kind':'identity','status':'verified'}],calendar=[dict(
+        trade_date='2021-01-04',known_at='2021-01-05T12:00:00+08:00',source_sha256='calendar-proof',
+        revision_id='late-publication',coverage_start='2021-01-04',coverage_end='2021-01-10')]))
+    reads=[]
+    def reader(*args):
+        reads.append(args)
+        pytest.fail('raw prices must remain unread for a calendar evidence gap')
+    monkeypatch.setattr(p.data,'read_quotes',reader)
+    root=tmp_path/'artifacts/etf-industry-rotation/calendar-gap'
+    result=p.run_stage('backtest',CONFIG.resolve(),{'evidence':ev},root,'development')
+    assert result['status']=='blocked_evidence'
+    assert result['diagnostics']=={'status':'blocked_evidence','reason':'calendar_unavailable'}
+    retained=json.loads(Path(result['manifest_path']).read_text())
+    assert retained['status']=='blocked_evidence' and retained['diagnostics']==result['diagnostics']
+    assert reads==[] and not list(root.rglob('account.json'))
+    assert not (root/'backtest').exists()

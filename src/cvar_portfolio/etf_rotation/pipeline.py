@@ -21,7 +21,7 @@ from .audit import audit_run
 from .evidence import check_admission, day, time, evidence_at, payload
 from .evaluation import evaluate_account
 from .protocol import load_protocol, validate_protocol
-from .schedule import weekly_schedule, scope_dates, select_treasury, _versions
+from .schedule import weekly_schedule, scope_dates, select_treasury, _versions, EvidenceMissing
 from .signals import industry_returns, score_industries
 from .synthetic import synthetic_inputs
 from .universe import eligibility
@@ -315,6 +315,10 @@ def run_stage(stage: str,config_path: Path,inputs: dict[str,Path],out: Path,mode
                         _save_frame(dest/'metrics.parquet',metrics)
                 atomic_json(attempt/'accounts.json',accounts)
         if manifest['status']=='running': manifest['status']='completed'
+    except EvidenceMissing as exc:
+        # Calendar/treasury admission gaps are domain outcomes, not crashes.
+        manifest.update(status='blocked_evidence',diagnostics=dict(exc.diagnostics))
+        atomic_json(attempt/'evidence-diagnostics.json',exc.diagnostics)
     except Exception as exc:
         manifest.update(status='failed',error_type=type(exc).__name__,error=str(exc))
         raise
