@@ -138,3 +138,10 @@ github-project/
 [ETF负收益原因排查](docs/ETF监督模型负收益原因排查.md)：冻结模型诊断和3个零费用反事实完成。主要证据为股票池下跌、高股票仓位、2023排序失效及换手费用；未发现标签错位或Q5选反。原模型和实验结果保留，无新训练或晋升。
 
 <!-- ETF_Q5_LOSS_DIAGNOSIS_20261118_END -->
+
+
+<!-- ETF_SECTOR_DESIGN_20261118_START -->
+## ETF行业轮动设计
+
+[完整设计与19项选择](docs/superpowers/specs/2026-11-18-etf-industry-rotation-design.md)：60日风险调整动量、最多3行业、逆波动配置及固定国债防御，主看扣费后夏普。完整稿待整体审阅，尚未实现或回测；历史身份与行情时点证据仍待核验。
+<!-- ETF_SECTOR_DESIGN_20261118_END -->
