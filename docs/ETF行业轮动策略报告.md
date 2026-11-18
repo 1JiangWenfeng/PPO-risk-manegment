@@ -76,3 +76,10 @@ D:/python/python.exe scripts/report_etf_industry_rotation.py --mode synthetic --
 - t11-validation-v4-20261119/validation.json：实际步骤、实现/依赖身份和计数；4.605秒墙钟、6.531秒CPU、213.95MiB进程采样峰值（20ms采样，非硬上界）。同目录run_validation.py为忽略目录技术验收辅助。
 
 v3与v4的六份account.json逐字节一致，六张metrics.parquet表内容一致，说明本次审计接线修复没有改变已有策略输出；不是新的金融收益证据。主配置、锁文件、旧ETF配置/源码、批准策略与数据政策均未改，未解析原始价格或安装依赖。
+
+
+## 最终工程验收补记（2026-11-19）
+
+- 整分支审查发现的持久化指标审计接线问题及四项测试/路径问题已在`c5044c7`修复，限定复审全部通过，无新增阻断。完整审计独立核对实际保存的指标表，报告和冻结均要求`full_persisted_metrics`。
+- 修复后隔离工作目录全仓测试：**1320 passed、3 skipped、2 warnings，193.28秒，退出码0**。三项跳过因本地只读Q5参考包缺失；两项告警来自旧面板测试主动保留非正vwap的夹具。日志：`artifacts/etf-industry-rotation/final-full-worktree-20261119.log`。此前缺旧lock元数据的六项错误已通过复制SHA一致的原元数据解决，未修改旧源码。
+- 当前工程运行仍为v4：六个合成账户均通过完整持久化指标审计；账本及指标与v3一致，五张PNG逐字节相同。真实开发/评价账户仍0，证据门保持阻断，无金融模型晋升。正式目录集成验证另在实施进度记录。

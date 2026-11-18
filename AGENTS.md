@@ -358,3 +358,8 @@ D01—D19已逐项确认，完整设计docs/superpowers/specs/2026-11-18-etf-ind
 当前工程入口更新为artifacts/etf-industry-rotation/t11-final-synthetic-v4-20261119/report/attempt-0001/report.md；v1/v2/v3与失败历史保留。六个人工账户各105日，六个实际metrics.parquet完整独立审计通过，八表五SVG/五PNG及同身份恢复通过。账本单独通过不再授权报告/冻结，必须full_persisted_metrics；收益、风险、费用/换手、暴露/偏离、行业/代理/陈旧估值/拒单汇总及全部唯一年度行均独立核验，保留零波动与年化overflow状态。
 
 真实当前入口t11-final-development-v4-20261119仍blocked_evidence，reader0/真实账户0/冻结0；证据索引指向已入库准入报告。127项定向回归通过（55.09秒、无警告），本轮未跑全仓，最终全仓验收待控制器执行。v3/v4六份account.json逐字节一致、六张指标表内容一致；未改策略、原数据、主配置/lock/旧ETF，不训练、不晋升。详细修复、运行身份与历史见docs/ETF行业轮动实施进度.md及docs/ETF行业轮动策略报告.md。
+
+
+### ETF行业轮动最终工程验收（2026-11-19）
+
+`c5044c7`集中修复经独立限定复审通过；隔离目录全仓1320通过、3项因本地Q5参考缺失跳过、2项旧面板夹具告警。v4六组合成账户含持久化指标的完整审计通过，真实账户仍0、证据阻断、未晋升。详见`docs/ETF行业轮动实施进度.md`及`docs/ETF行业轮动策略报告.md`；后续正式目录验证以实施进度追加记录为准。
