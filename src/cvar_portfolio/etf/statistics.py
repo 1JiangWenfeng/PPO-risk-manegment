@@ -72,14 +72,19 @@ def paired_intervals(aligned: pl.DataFrame, pairs: list[tuple[str, str]], config
     ``direction`` uses T11 tolerances and is undefined unless both metric
     rows are formal with calculable intervals. It is a per-pair/per-cost point
     direction, never a significance, cross-cost, or model-promotion decision.
+    This reporting API fixes 1000 attempts and a valid-repeat floor of 950;
+    runtime settings may tighten that floor, never lower it. The standalone
+    stationary_indices utility remains general for numerical diagnostics.
     """
     settings = config.get('proposed', {}).get('statistics_rules', {}).get('values', {})
     settings = {**settings, **{k: v for k, v in config.items() if k != 'proposed'}}
     minimum_days = _positive_integer(settings.get('minimum_days', 200), 'minimum_days')
     repeats = _positive_integer(settings.get('bootstrap_repetitions', 1000), 'bootstrap_repetitions')
     minimum_valid = _positive_integer(settings.get('minimum_valid_repetitions', 950), 'minimum_valid_repetitions')
-    if minimum_days < 200 or minimum_valid > repeats:
-        raise ValueError('minimum_days must be >=200 and minimum_valid_repetitions <= repetitions')
+    if repeats != 1000:
+        raise ValueError('bootstrap_repetitions must be exactly 1000 for paired reports')
+    if minimum_days < 200 or not 950 <= minimum_valid <= repeats:
+        raise ValueError('minimum_days must be >=200 and minimum_valid_repetitions within [950, 1000]')
     seed = settings.get('bootstrap_seed', 20240101)
     confidence = settings.get('confidence', .95)
     if not np.isfinite(confidence) or not 0 < confidence < 1:

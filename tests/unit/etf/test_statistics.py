@@ -152,3 +152,50 @@ def test_evaluation_boundaries(dates):
     frame = pl.DataFrame({'date': dates, 'a': [.01, -.01], 'b': [.01, -.01]})
     with pytest.raises(ValueError, match='boundary|final_end'):
         paired_intervals(frame, [('a', 'b')], {'expected_dates': dates})
+
+
+@pytest.mark.parametrize('settings', [
+    {'minimum_valid_repetitions': 1, 'bootstrap_repetitions': 1},
+    {'minimum_valid_repetitions': 949},
+    {'minimum_valid_repetitions': 1},
+    {'minimum_valid_repetitions': 1001},
+    {'bootstrap_repetitions': 950},
+    {'bootstrap_repetitions': 999},
+    {'bootstrap_repetitions': 1001},
+])
+@pytest.mark.parametrize('nested', [False, True])
+def test_runtime_cannot_weaken_fixed_bootstrap_contract(settings, nested):
+    frame, config = sample(200)
+    if nested:
+        config['proposed'] = {'statistics_rules': {'values': settings}}
+    else:
+        config.update(settings)
+    with pytest.raises(ValueError, match='950|1000'):
+        paired_intervals(frame, [('a', 'b')], config)
+
+
+def test_stricter_valid_threshold_is_respected_without_redraw(monkeypatch):
+    frame, config = sample(200)
+    config['minimum_valid_repetitions'] = 960
+    calls = []
+    def fixed(n, mean_block, repeats, seed):
+        calls.append(repeats)
+        idx = np.tile(np.arange(n), (repeats, 1))
+        idx[:50] = 0
+        return idx
+    monkeypatch.setattr('cvar_portfolio.etf.statistics.stationary_indices', fixed)
+    result = paired_intervals(frame, [('a', 'b')], config)
+    s = result.filter(pl.col('metric') == 'sharpe')
+    assert calls == [1000, 1000, 1000]
+    assert s['valid_repeats'].to_list() == [950] * 3
+    assert s['status'].to_list() == ['unreliable_intervals'] * 3
+    assert result['direction'].unique().to_list() == ['undefined']
+
+
+def test_low_repeat_numerical_indices_are_not_a_formal_report():
+    # General index generator remains useful for algorithmic unit diagnostics.
+    assert stationary_indices(200, 20, 1, 20240101).shape == (1, 200)
+    frame, config = sample(200)
+    config['bootstrap_repetitions'] = 1
+    with pytest.raises(ValueError, match='exactly 1000'):
+        paired_intervals(frame, [('a', 'b')], config)
