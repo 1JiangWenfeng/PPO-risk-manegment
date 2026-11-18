@@ -106,3 +106,19 @@ def test_real_failed_diagnostic_is_not_mislabeled_evidence_blocked(tmp_path):
     assert '账户不完整，仅故障诊断' in text
     assert '数据证据未闭合' not in text
     assert not (result.parent/'plots').exists()
+
+
+
+def test_matching_bound_ledger_only_audits_cannot_authorize_report(audited):
+    root,audits=audited
+    path=next((root/'audit').rglob('audits.json'))
+    for audit in audits.values():
+        audit.update(audit_scope='ledger_only',metrics_audit='not_performed')
+    atomic_json(path,audits)
+    mp=path.parent/'manifest.json'
+    manifest=json.loads(mp.read_text(encoding='utf-8'))
+    manifest['outputs'][str(path.relative_to(root))]=sha256(path)
+    atomic_json(mp,manifest)
+    validate_manifest(root,manifest)
+    with pytest.raises(ValueError,match='passed bound audits'):
+        build_report(root,audits)

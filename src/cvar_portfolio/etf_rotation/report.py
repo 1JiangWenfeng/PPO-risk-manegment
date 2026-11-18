@@ -134,7 +134,7 @@ def build_report(run_root: Path, audit: dict) -> Path:
     if complete:
         validate_manifest(root, source)
         bound_audit = _read(_bound(root, source, source_path.parent/'audits.json'))
-        if not audit or audit != bound_audit or len(audit) != 6 or any(a.get('status') != 'passed' for a in audit.values()):
+        if not audit or audit != bound_audit or len(audit) != 6 or any(a.get('status') != 'passed' or a.get('metrics_audit') != 'passed' or a.get('audit_scope') != 'full_persisted_metrics' for a in audit.values()):
             raise ValueError('six matching passed bound audits required')
     elif source.get('status') not in ('blocked_evidence', 'failed'):
         raise ValueError('completed audit required')

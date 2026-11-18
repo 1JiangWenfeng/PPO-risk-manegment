@@ -5,11 +5,14 @@ audit-inputs.json contains initial_cash/cost/unit_step strings, schedule rows,
 market [{date: ISO, quotes: {code: quote}}], next_date [{date, next_date}],
 and days [ISO,...] (complete causal phase open-day sequence).
 Dates are ISO strings, Decimal amounts strings; booleans stay JSON booleans.
-Only these named files are read. No original market files are opened.
+Full audit additionally reads metrics.parquet, the exact report input.
+No original market files are opened. Low-level replay proves only the ledger.
 """
 from datetime import date
 from decimal import Decimal, localcontext
 import json
+import math
+import statistics
 from pathlib import Path
 import numpy as np
 import polars as pl
@@ -41,7 +44,8 @@ def _priority(o):
 def replay_account(orders: pl.DataFrame, fills: pl.DataFrame, positions: pl.DataFrame,
                    ledger: pl.DataFrame, initial_cash: D, cost: D,
                    market: dict, schedule: pl.DataFrame, *, diagnostics=None,
-                   next_date=None, unit_step=D('.00000001'), days=None) -> dict:
+                   next_date=None, unit_step=D('.00000001'), days=None,
+                   metrics: pl.DataFrame | None=None) -> dict:
     """Every order has exactly one receipt, except explicitly canceled holidays.
 
     next_date is mandatory for a real execution, including terminal buys. It is
@@ -53,10 +57,10 @@ def replay_account(orders: pl.DataFrame, fills: pl.DataFrame, positions: pl.Data
         ctx.prec=80
         return _replay(orders.to_dicts(),fills.to_dicts(),positions.to_dicts(),ledger.to_dicts(),
                        _decimal(initial_cash),_decimal(cost),market,schedule.to_dicts(),
-                       [] if diagnostics is None else diagnostics.to_dicts(),next_date or {},_decimal(unit_step))
+                       [] if diagnostics is None else diagnostics.to_dicts(),next_date or {},_decimal(unit_step),metrics)
 
 
-def _replay(orders,fills,positions,ledger,cash,cost,market,schedule,diagnostics,next_date,step):
+def _replay(orders,fills,positions,ledger,cash,cost,market,schedule,diagnostics,next_date,step,metrics):
     if cash<=0 or not ZERO<=cost<1 or step<=0:
         raise ValueError('invalid account parameters')
     initial=cash
@@ -183,29 +187,99 @@ def _replay(orders,fills,positions,ledger,cash,cost,market,schedule,diagnostics,
             if set(actual)!=set(groups): raise ValueError('incorrect held groups')
             for g,v in groups.items(): _same(actual[g],v/nav,'group exposure',D('1e-10'))
         nav_path.append(float(nav))
-    # Independent float identities, including first-day fees. Production metrics
-    # are compared without using the production account as an oracle.
-    from .evaluation import evaluate_account
-    metrics=evaluate_account(pl.DataFrame(ledger),float(initial)).to_dicts()
-    ret=np.array(nav_path)/np.r_[float(initial),nav_path[:-1]]-1
-    unstable=[]
-    for r in metrics:
-        mask=np.array([r['period']=='all' or str(d.year)==r['period'] for d in days]); x=ret[mask]; n=len(x)
-        losses=sorted(-x,reverse=True); mass=.05*n; whole=int(mass); frac=mass-whole
-        tail=losses[0] if mass<1 else (sum(losses[:whole])+frac*losses[min(whole,n-1)])/mass
-        wealth=np.r_[1.,np.cumprod(1+x)]
-        checks={'total_return':wealth[-1]-1,'annualized_return':float(np.expm1(np.cumsum(np.log1p(x))[-1]*252/n)),
-                'max_drawdown':np.min(wealth/np.maximum.accumulate(wealth)-1),'cvar_loss':tail}
-        std=float(np.std(x,ddof=1)) if n>1 else 0
-        if n>1: checks['annualized_volatility']=std*np.sqrt(252)
-        if std>1e-14: checks['sharpe']=np.mean(x)/std*np.sqrt(252)
-        elif std>0: unstable.append(r['period'])
-        elif r['sharpe'] is not None: raise ValueError('undefined zero volatility Sharpe')
-        for key,v in checks.items():
-            if not np.isfinite(v) or r[key] is None or abs(r[key]-v)>1e-10: raise ValueError('float metric mismatch: '+key)
-    return dict(status='passed',days=len(days),orders=len(orders),fills=len(fills),
+    result=dict(status='passed',days=len(days),orders=len(orders),fills=len(fills),
                 max_ledger_error=str(max_error),cash=str(cash),units={c:str(q) for c,q in held.items() if q>0},
-                unstable_sharpe_periods=unstable)
+                audit_scope='ledger_only', metrics_audit='not_performed')
+    if metrics is not None:
+        # Use reconstructed NAV rather than the persisted value accepted within
+        # ledger tolerance. No production return/metric function is an oracle.
+        reconstructed=[dict(r,nav=v) for r,v in zip(ledger,nav_path)]
+        result.update(audit_metrics(metrics,reconstructed,fills,positions,diagnostics,initial))
+    return result
+
+
+def audit_metrics(metrics: pl.DataFrame, ledger, fills, positions, diagnostics, initial_cash):
+    """Independent arithmetic on replay-verified records, never production metrics.
+
+    The complete period set and every persisted column are checked. Returns use
+    continuous prior-day NAV even across years; annual wealth restarts at one.
+    Scaled variance preserves tiny-denominator Sharpe rather than discarding it.
+    """
+    days=[r['date'] for r in ledger]
+    periods=['all']+[str(y) for y in sorted({d.year for d in days})]
+    if 'period' not in metrics.columns or sorted(metrics['period'].to_list()) != sorted(periods):
+        raise ValueError('metrics period set must be unique and complete')
+    nav={r['date']:float(r['nav']) for r in ledger}
+    previous=float(initial_cash); returns=[]
+    for d in days:
+        returns.append(nav[d]/previous-1); previous=nav[d]
+    # Count verified rejection receipts, and require the diagnostic index agrees.
+    rejects={(f['date'], f['order_id'], f['reason']) for f in fills if f['status']=='rejected'}
+    recorded=[(d['date'],d.get('order_id'),d.get('detail')) for d in diagnostics if d.get('reason')=='execution_rejected']
+    if len(recorded)!=len(rejects) or set(recorded)!=rejects:
+        raise ValueError('incorrect execution rejection diagnostics')
+    switches={d:0 for d in days}; previous_groups={}
+    for d in days:
+        groups={}
+        for p in positions:
+            if p['date']==d and p.get('asset_type')=='equity' and p.get('group_id') is not None:
+                groups.setdefault(p['group_id'],set()).add(p['ts_code'])
+        for group,codes in groups.items():
+            if group in previous_groups and codes!=previous_groups[group]: switches[d]+=1
+            previous_groups[group]=codes
+    unstable=[]
+    for actual in metrics.to_dicts():
+        period=actual['period']; ids=[i for i,d in enumerate(days) if period=='all' or str(d.year)==period]
+        selected={days[i] for i in ids}; n=len(ids); x=[returns[i] for i in ids]
+        scale=max(abs(v) for v in x)
+        scaled=[v/scale for v in x] if scale else [0.]*n
+        sd=statistics.stdev(scaled) if n>1 else 0.
+        sharp=math.sqrt(252)*statistics.mean(scaled)/sd if sd else None
+        if scale and sd and scale*sd<1e-14: unstable.append(period)
+        # Positive audited NAV rules out ruin/negative wealth. Annual growth can
+        # still overflow on a short, finite path; other fields remain auditable.
+        log_path=[0.]; peak=0.; drawdown=0.
+        for value in x:
+            log_path.append(log_path[-1]+math.log1p(value))
+            peak=max(peak,log_path[-1]); drawdown=min(drawdown,math.expm1(log_path[-1]-peak))
+        annual_log=log_path[-1]*252/n
+        overflow=annual_log>math.log(np.finfo(float).max)
+        losses=sorted((-v for v in x),reverse=True); mass=n/20
+        whole=int(mass); fraction=mass-whole
+        tail=losses[0] if mass<1 else math.fsum(v/mass for v in losses[:whole])
+        if mass>=1 and fraction: tail+=fraction/mass*losses[whole]
+        fs=[f for f in fills if f['date'] in selected and f['status']=='filled']
+        ps=[p for p in positions if p['date'] in selected]
+        expected=dict(period=period,status='complete',ranking_eligible=True,days=n,
+            start_date=days[ids[0]],end_date=days[ids[-1]],total_return=math.prod(1+v for v in x)-1,
+            annualized_volatility=scale*sd*math.sqrt(252) if n>1 else None,
+            sharpe=sharp,cvar_loss=tail,annualized_return=None if overflow else math.expm1(annual_log),
+            max_drawdown=drawdown,geometric_status='overflow' if overflow else 'ok',
+            fees=math.fsum(float(f['fee']) for f in fs),
+            annualized_turnover=math.fsum(float(f['notional'])/nav[f['date']] for f in fs)*252/n,
+            mean_industry_count=math.fsum(len({p['group_id'] for p in ps if p['date']==days[i] and p.get('asset_type')=='equity' and p.get('group_id') is not None}) for i in ids)/n,
+            mean_stale_exposure=math.fsum(float(p['value'])/nav[p['date']] for p in ps if p['price_as_of']<p['date'])/n,
+            proxy_switches=sum(switches[d] for d in selected),
+            execution_rejections=sum(d in selected for d,_,_ in rejects))
+        for kind in ('equity','treasury','unclassified','cash'):
+            key='actual_'+kind; target='target_'+kind
+            expected['mean_'+kind+'_exposure']=math.fsum(float(ledger[i][key]) for i in ids)/n if key in ledger[0] else None
+            deviations=[]
+            for i in ids:
+                r=ledger[i]
+                t=1-sum(float(r['target_'+k]) for k in ('equity','treasury','unclassified')) if kind=='cash' and all('target_'+k in r for k in ('equity','treasury','unclassified')) else float(r[target]) if target in r else None
+                if key in r and t is not None: deviations.append(abs(float(r[key])-t))
+            expected['mean_abs_'+kind+'_deviation']=math.fsum(deviations)/n if len(deviations)==n else None
+        if set(actual)!=set(expected): raise ValueError('metrics column set mismatch')
+        for key,want in expected.items():
+            got=actual[key]
+            if isinstance(want,float):
+                if got is None or isinstance(got,bool) or not math.isfinite(got) or not math.isclose(got,want,rel_tol=1e-10,abs_tol=1e-10):
+                    raise ValueError('persisted metric mismatch: '+key)
+            elif type(got) is not type(want) or got!=want:
+                raise ValueError('persisted metric mismatch: '+key)
+    return dict(metrics_audit='passed',audit_scope='full_persisted_metrics',
+                metrics_periods=periods, unstable_sharpe_periods=unstable)
 
 
 def _valid(q):
@@ -223,15 +297,18 @@ def _dates(row):
 
 
 def audit_run(run_root: Path) -> dict:
-    """Read the v1 frozen JSON pair; reject partial accounts explicitly."""
+    """Full report audit: replay JSON pair and verify persisted metrics.parquet."""
     root=Path(run_root)
     account=json.loads((root/'account.json').read_text(encoding='utf-8'))
     frozen=json.loads((root/'audit-inputs.json').read_text(encoding='utf-8'))
     if account.get('failure') is not None: raise ValueError('incomplete account cannot pass audit')
     market={date.fromisoformat(r['date']):{c:dict(q,price=_decimal(q['price']) if q.get('price') is not None else None) for c,q in r['quotes'].items()} for r in frozen['market']}
-    return replay_account(*(pl.DataFrame([_dates(r) for r in account[k]]) for k in ('orders','fills','positions','ledger')),
+    tables={k:[_dates(r) for r in account[k]] for k in ('orders','fills','positions','ledger','diagnostics')}
+    result=replay_account(*(pl.DataFrame(tables[k]) for k in ('orders','fills','positions','ledger')),
         _decimal(frozen['initial_cash']),_decimal(frozen['cost']),market,
         pl.DataFrame([_dates(r) for r in frozen['schedule']]),
         diagnostics=pl.DataFrame([_dates(r) for r in account['diagnostics']]),
         next_date={date.fromisoformat(r['date']):date.fromisoformat(r['next_date']) for r in frozen['next_date']},
-        unit_step=_decimal(frozen['unit_step']),days=[date.fromisoformat(d) for d in frozen['days']])
+        unit_step=_decimal(frozen['unit_step']),days=[date.fromisoformat(d) for d in frozen['days']],
+        metrics=pl.read_parquet(root/'metrics.parquet'))
+    return result

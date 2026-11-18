@@ -255,6 +255,8 @@ def run_stage(stage: str,config_path: Path,inputs: dict[str,Path],out: Path,mode
             upstream_dir=Path(upstream['manifest_path']).parent
             accounts=_json(upstream_dir/'accounts.json')
             audits={name:audit_run(upstream_dir/name) for name in accounts}
+            if any(a.get('metrics_audit')!='passed' or a.get('audit_scope')!='full_persisted_metrics' for a in audits.values()):
+                raise ValueError('full persisted metrics audit required')
             atomic_json(attempt/'audits.json',audits)
         elif stage=='admit':
             loaded=_load(config,inputs,mode)
@@ -356,7 +358,7 @@ def freeze_run(development_root: Path,config_path: Path,output: Path) -> dict:
     if audit[1]['versions']!=dependency_versions(): raise ValueError('freeze dependency versions changed')
     accounts=_json(backtest[0].parent/'accounts.json'); audits=_json(audit[0].parent/'audits.json')
     expected={f'{a}__cost_{c}' for a in config['accounts'] for c in config['costs']}
-    if set(accounts)!=expected or set(audits)!=expected or any(v['status']!='passed' for v in audits.values()):
+    if set(accounts)!=expected or set(audits)!=expected or any(v['status']!='passed' or v.get('metrics_audit')!='passed' or v.get('audit_scope')!='full_persisted_metrics' for v in audits.values()):
         raise ValueError('freeze requires all six audited accounts')
     admission=_json(admit[0].parent/'admission.json')
     if admission['blocked']: raise ValueError('freeze blocked evidence')

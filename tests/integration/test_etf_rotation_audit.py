@@ -44,7 +44,11 @@ def test_audit_run_json_contract(tmp_path):
     (tmp_path/'account.json').write_text(json.dumps(r,default=encode))
     frozen=dict(days=[str(A),str(B),str(C)],initial_cash='100',cost='.0005',unit_step='1',market=[dict(date=d,quotes=q) for d,q in m.items()],schedule=s.to_dicts(),next_date=[dict(date=d,next_date=e) for d,e in n.items()])
     (tmp_path/'audit-inputs.json').write_text(json.dumps(frozen,default=encode))
-    assert audit_run(tmp_path)['status']=='passed'
+    from cvar_portfolio.etf_rotation.evaluation import evaluate_account
+    evaluate_account(pl.DataFrame(r['ledger']),100, fills=pl.DataFrame(r['fills']),
+        positions=pl.DataFrame(r['positions']),diagnostics=pl.DataFrame(r['diagnostics'])).write_parquet(tmp_path/'metrics.parquet')
+    result = audit_run(tmp_path)
+    assert result['status']=='passed' and result['metrics_audit']=='passed'
     r['fills'][0]['fee']='0'
     (tmp_path/'account.json').write_text(json.dumps(r,default=encode))
     with pytest.raises(ValueError): audit_run(tmp_path)
@@ -110,3 +114,41 @@ def test_complete_day_sequence_cannot_be_truncated():
     r['ledger']=r['ledger'][:-1]
     with pytest.raises(ValueError,match='day sequence'):
         replay_account(*(pl.DataFrame(r[k]) for k in ['orders','fills','positions','ledger']),D(100),D('.0005'),m,s,next_date=n,unit_step=D(1),days=[A,B,C])
+
+
+@pytest.mark.parametrize('values', [[100.,100.,100.], [100.,100.000000000001,100.000000000003], [100.,1e6,2e6]])
+def test_independent_persisted_metrics_multiyear_and_extreme_growth(values, monkeypatch):
+    from cvar_portfolio.etf_rotation import evaluation
+    from cvar_portfolio.etf_rotation.audit import audit_metrics
+    dates=[date(2020,12,31),date(2021,1,4),date(2021,1,5)]
+    ledger=[dict(date=d,nav=str(v),actual_cash=1.,target_equity=0.,target_treasury=0.,
+        target_unclassified=0.,actual_equity=0.,actual_treasury=0.,actual_unclassified=0.) for d,v in zip(dates,values)]
+    table=evaluation.evaluate_account(pl.DataFrame(ledger),100.,fills=pl.DataFrame(),positions=pl.DataFrame(),diagnostics=pl.DataFrame())
+    monkeypatch.setattr(evaluation,'evaluate_account',lambda *a,**k:pytest.fail('production oracle called'))
+    result=audit_metrics(table,ledger,[],[],[],D(100))
+    assert result['metrics_periods']==['all','2020','2021']
+    assert result['metrics_audit']=='passed'
+    if values[1]==1e6:
+        assert table.filter(pl.col('period')=='2021')['geometric_status'][0]=='overflow'
+        assert table.filter(pl.col('period')=='2021')['annualized_return'][0] is None
+    if values==[100.,100.,100.]:
+        assert table['sharpe'].null_count()==3
+
+
+def test_low_level_replay_does_not_authorize_report_metrics():
+    r,m,s,n=fixture()
+    result=replay(r,m,s,n)
+    assert result['audit_scope']=='ledger_only'
+    assert result['metrics_audit']=='not_performed'
+
+
+@pytest.mark.parametrize('field,value', [('geometric_status','ok'),('annualized_return',1.),('sharpe',0.)])
+def test_extreme_growth_status_and_other_metrics_are_still_checked(field,value):
+    from cvar_portfolio.etf_rotation.evaluation import evaluate_account
+    from cvar_portfolio.etf_rotation.audit import audit_metrics
+    ledger=[dict(date=A,nav='1000000'),dict(date=B,nav='2000000')]
+    table=evaluate_account(pl.DataFrame(ledger),100.,fills=pl.DataFrame(),positions=pl.DataFrame(),diagnostics=pl.DataFrame())
+    assert table['geometric_status'][0]=='overflow'
+    table=table.with_columns(pl.lit(value).alias(field))
+    with pytest.raises(ValueError,match='persisted metric mismatch: '+field):
+        audit_metrics(table,ledger,[],[],[],D(100))

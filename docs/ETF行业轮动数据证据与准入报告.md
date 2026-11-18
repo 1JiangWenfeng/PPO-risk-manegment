@@ -51,3 +51,12 @@ D:/python/python.exe scripts/report_etf_industry_rotation.py --mode development 
 日历方面：此前独立SSE公告重建的2016—2023共1945交易日与本地开发日一致，SZSE已有2019—2023交叉来源；2016—2018完整独立年度来源仍缺。局部线索有[深交所2017中秋国庆通知](https://www.szse.cn/disclosure/notice/general/t20170921_502167.html)、[深交所2018劳动节通知](https://www.szse.cn/disclosure/notice/general/t20180419_535000.html)，不能替代完整年度覆盖。2019劳动节调整和2020春节延长必须按发布时间版本使用，不能回填为年初已知。
 
 可继续逐产品收集合同、变更、上市终止与分红折算公告，核验本地成员/收益和逐期名册；先做小池也须披露覆盖与选择限制。现有CSV无法恢复未保存的历史交付/修订日志、无名册的遗漏产品或清算现金，这些仍需外部资料。本文保留这些不可认证结论，不靠创建空记录、填verified或研究时间假设解决。
+
+
+## 2026-11-19 持久证据入口与v4阻断复核
+
+configs/etf-industry-rotation.evidence.json的audit_reference已改为本文；本文件已入库，附录的来源说明与artifacts/etf-industry-rotation/source-evidence-20261118/evidence-audit.md保留方向不再依赖将清理的scratch。索引字节改变后使用全新运行t11-final-development-v4-20261119，未覆盖v1/v2/v3。
+
+当前真实准入仍blocked_evidence：records=0/calendar=0，raw reader探针调用0，真实账户/冻结0，无绩效图表；没有填充或认证新证据，也未读原始行情。当前工程报告为t11-final-synthetic-v4-20261119/report/attempt-0001/report.md，六个人工账户经过持久化metrics.parquet完整独立审计（full_persisted_metrics），八表五SVG/五PNG只属工程演示。
+
+验收记录t11-validation-v4-20261119/validation.json位于artifacts/etf-industry-rotation/；定向127项通过，无警告。本轮未跑全仓；此前失败、v1/v2/v3和诊断数字保留为历史。数据缺口、非盲评价、敞口差异与不晋升结论均维持。

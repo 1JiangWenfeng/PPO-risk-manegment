@@ -351,3 +351,10 @@ D01—D19已逐项确认，完整设计docs/superpowers/specs/2026-11-18-etf-ind
 - 仅人工六账户完成独立审计和八表五图，最终运行`t11-final-synthetic-v3-20261119`；真实开发与评价完整账户均0、冻结0，证据索引records/calendar仍为空，raw reader探针调用0。不得放宽条件或用简称代理填补身份/可得时点/退市覆盖/日历证据。
 - 报告必须读取审计依赖链绑定的产物并验哈希；blocked/failed只输出缺口或故障，不输出绩效图。报告图/指标带合成或非盲标签，不把合成账户计入12个真实账户目标。
 - 入口及运行/测试记录：`docs/ETF行业轮动实施进度.md`、`docs/ETF行业轮动数据证据与准入报告.md`、`docs/ETF行业轮动策略报告.md`。不修改主main/lock/旧ETF配置，不训练、不晋升。2024后仍非盲且不用于调参；旧本节以前的“计划”状态保留作历史。
+
+
+## 2026-11-19 ETF行业轮动最终审查修复（当前v4）
+
+当前工程入口更新为artifacts/etf-industry-rotation/t11-final-synthetic-v4-20261119/report/attempt-0001/report.md；v1/v2/v3与失败历史保留。六个人工账户各105日，六个实际metrics.parquet完整独立审计通过，八表五SVG/五PNG及同身份恢复通过。账本单独通过不再授权报告/冻结，必须full_persisted_metrics；收益、风险、费用/换手、暴露/偏离、行业/代理/陈旧估值/拒单汇总及全部唯一年度行均独立核验，保留零波动与年化overflow状态。
+
+真实当前入口t11-final-development-v4-20261119仍blocked_evidence，reader0/真实账户0/冻结0；证据索引指向已入库准入报告。127项定向回归通过（55.09秒、无警告），本轮未跑全仓，最终全仓验收待控制器执行。v3/v4六份account.json逐字节一致、六张指标表内容一致；未改策略、原数据、主配置/lock/旧ETF，不训练、不晋升。详细修复、运行身份与历史见docs/ETF行业轮动实施进度.md及docs/ETF行业轮动策略报告.md。

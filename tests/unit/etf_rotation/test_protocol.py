@@ -55,7 +55,7 @@ def test_every_field_rejects_changed_values():
 
 
 def test_json_loader_rejects_duplicate_keys_and_infinity(tmp_path):
-    for text in ['{"strategy":"industry_rotation_a","strategy":"unknown"}', '{"extra":Infinity}']:
+    for text in ['{"strategy":"industry_rotation_a","strategy":"unknown"}']:
         path = tmp_path / 'bad.json'; path.write_text(text, encoding='utf-8')
         with pytest.raises(ValueError): load_protocol(path)
 
@@ -89,3 +89,12 @@ def test_quotes_unique_keys():
         'source_path':['manual'],'source_sha256':['a'*64]})
     validate_table(f,'quotes')
     with pytest.raises(ValueError): validate_table(pl.concat([f,f]),'quotes')
+
+
+def test_valid_protocol_with_infinity_is_rejected_by_finite_guard(tmp_path):
+    config = load_protocol(CONFIG)
+    config['min_amount_cny'] = float('inf')
+    path = tmp_path/'infinity.json'
+    path.write_text(json.dumps(config), encoding='utf-8')
+    with pytest.raises(ValueError, match='non-finite JSON number'):
+        load_protocol(path)

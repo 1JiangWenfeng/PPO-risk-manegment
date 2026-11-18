@@ -186,3 +186,36 @@ def test_unpublished_calendar_blocks_with_diagnostics_before_raw_read(tmp_path,m
     assert retained['status']=='blocked_evidence' and retained['diagnostics']==result['diagnostics']
     assert reads==[] and not list(root.rglob('account.json'))
     assert not (root/'backtest').exists()
+
+
+@pytest.mark.parametrize('change', ['total_return','fees','annualized_turnover',
+    'mean_equity_exposure','mean_abs_cash_deviation','mean_industry_count',
+    'mean_stale_exposure','proxy_switches','execution_rejections',
+    'missing_year','duplicate_year','extra_year','days','status','start_date'])
+def test_production_metric_corruption_rebound_hashes_rejected(tmp_path,monkeypatch,change):
+    # Corrupt before serialization: normal pipeline writes and hashes the wrong
+    # table, so a content audit (not manifest mismatch) must reject it.
+    original=p.evaluate_account
+    def corrupt(*args,**kwargs):
+        table=original(*args,**kwargs)
+        if change=='missing_year': return table.filter(pl.col('period')=='all')
+        if change=='duplicate_year': return pl.concat([table,table.tail(1)])
+        if change=='extra_year': return pl.concat([table,table.tail(1).with_columns(pl.lit('1999').alias('period'))])
+        if change=='status': return table.with_columns(pl.lit('incomplete_account').alias(change))
+        if change=='start_date': return table.with_columns(pl.col(change)+pl.duration(days=1))
+        return table.with_columns((pl.col(change)+1).alias(change))
+    monkeypatch.setattr(p,'evaluate_account',corrupt)
+    root=tmp_path/'run'
+    back=p.run_stage('backtest',CONFIG,{},root,'synthetic')
+    from cvar_portfolio.etf.artifacts import validate_manifest
+    validate_manifest(root,back)  # hashes are legitimately bound to corrupt output
+    with pytest.raises(ValueError,match='metrics period|persisted metric'):
+        p.run_stage('audit',CONFIG,{},root,'synthetic')
+    assert json.loads((root/'audit/attempt-0001/manifest.json').read_text())['status']=='failed'
+    assert not list(root.rglob('audits.json'))
+
+
+def test_pipeline_rejects_low_level_only_audit(tmp_path,monkeypatch):
+    monkeypatch.setattr(p,'audit_run',lambda *a:dict(status='passed',audit_scope='ledger_only',metrics_audit='not_performed'))
+    with pytest.raises(ValueError,match='full persisted metrics audit required'):
+        p.run_stage('audit',CONFIG,{},tmp_path/'run','synthetic')

@@ -74,3 +74,22 @@ D:/python/python.exe -m pytest tests/unit/etf_rotation tests/integration/test_et
 全仓结束后自审只修正一个报告语义：真实账户程序failed应标“账户不完整，仅故障诊断”，只有blocked_evidence标证据缺口；用纯失败元数据测试，不伪造真实账户。最终报告专项**6 passed in 11.44s**，这是最终v3代码的验证；全仓数字属于修正前v2，未再运行全仓。
 
 代码身份改变后生成上述唯一v3运行并恢复成功，v1/v2全部保留。v3六合成账户、真实0、reader0、八表五图与验证资源均已重记；v2暴露/行业图经控制器目视检查，v3只改失败标签，成功图语义未变。提交前选择性diff检查，不纳入任何原始数据、忽略制品或用户在途文件。
+
+
+## 2026-11-19 最终审查集中修复：v4为当前行业轮动工程交付
+
+此前v1/v2/v3、失败运行及原测试记录全部保留；本追加条目取代此前“最终v3”的当前入口描述，不追改历史结果。真实证据继续blocked_evidence，真实开发/评价账户与冻结均为0，未训练、不晋升。
+
+本次闭合报告实际读取的metrics.parquet审计：完整审计用Decimal独立重放的NAV路径与已核验成交/持仓/诊断，独立计算收益、年化、波动、夏普、回撤、CVaR、费用、换手、股债现金暴露及目标偏离、行业数、代理切换、陈旧估值暴露和拒单数；要求all与全部年度行集合唯一且完整，并核对状态、起止日期和天数。拒单诊断还与已核验拒单回执逐项对齐。未调用生产evaluate_account作为预期值。零波动夏普为None，极小分母用缩放方差核验，年化对数超过浮点上限时保留geometric_status=overflow与年化None，继续检查其他指标。
+
+低层replay_account只核账本时返回audit_scope=ledger_only、metrics_audit=not_performed；audit_run读取实际持久化表后才返回full_persisted_metrics/passed。流水线、报告和冻结均要求完整指标审计，单独账本通过不能授权绩效。证据索引audit_reference现指向已入库的docs/ETF行业轮动数据证据与准入报告.md；该文附录继续保存来源和忽略制品方向，不依赖scratch。
+
+本轮定向回归最终**127 passed in 55.09s，无警告**（五个相关测试文件；与此前219项有重叠，不能相加）。包含15种生产表写盘前篡改、由正常流程绑定新哈希的拒绝用例，以及正确多年度/极端增长/零波动/极小分母表通过、完整审计授权闸门、有效配置Infinity专因拒绝和同日不同证券重复代理组拒绝。本轮未跑全仓，最终全仓验收由控制器另行执行；不提前声明全仓通过。
+
+当前权威运行（以下均在artifacts/etf-industry-rotation/下）：
+
+- t11-final-synthetic-v4-20261119：六个人工账户各105日，六个full_persisted_metrics审计passed；report/attempt-0001/有八CSV表、五SVG及五PNG，报告同身份resumed=true，合成freeze仍拒绝。
+- t11-final-development-v4-20261119：真实records=0/calendar=0，准入及报告blocked_evidence；raw reader探针调用0，真实账户0，无真实绩效图表。
+- t11-validation-v4-20261119/validation.json：实际步骤、实现/依赖身份和计数；4.605秒墙钟、6.531秒CPU、213.95MiB进程采样峰值（20ms采样，非硬上界）。同目录run_validation.py为忽略目录技术验收辅助。
+
+v3与v4的六份account.json逐字节一致，六张metrics.parquet表内容一致，说明本次审计接线修复没有改变已有策略输出；不是新的金融收益证据。主配置、锁文件、旧ETF配置/源码、批准策略与数据政策均未改，未解析原始价格或安装依赖。

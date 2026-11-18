@@ -107,3 +107,9 @@ def test_reject_mixed_dates_duplicate_groups_and_bad_schedule():
     schedule = pl.DataFrame({'signal_date': [DAY], 'execute_date': [DAY]})
     with pytest.raises(ValueError, match='execution'):
         build_targets(score, pool, schedule, 'bond', 'rotation')
+
+
+def test_same_day_different_codes_duplicate_proxy_group_is_rejected():
+    pool = eligible([('a', 'g', 20., .1, True), ('b', 'g', 30., .2, True)])
+    with pytest.raises(ValueError, match='duplicate proxy group'):
+        target_weights(scores([('g', .1, 1., True)]), pool, 'bond', 'rotation')
