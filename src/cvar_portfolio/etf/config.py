@@ -18,6 +18,13 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 MODES = frozenset({'synthetic', 'audit', 'real_train', 'real_backtest', 'final_score'})
 DECISION_GROUPS = ('pool_rules', 'feature_edges', 'split_edges', 'model_details',
                    'execution_rules', 'statistics_rules', 'resource_limits', 'output_contract')
+TRAIN_DECISION_GROUPS = ('pool_rules', 'feature_edges', 'split_edges',
+                         'model_details', 'resource_limits')
+MODE_DECISION_GROUPS = {
+    'real_train': TRAIN_DECISION_GROUPS,
+    'final_score': TRAIN_DECISION_GROUPS + ('output_contract',),
+    'real_backtest': DECISION_GROUPS,
+}
 
 _SCHEMA = {'schema_version': 'int',
  'mode': 'str',
@@ -336,7 +343,7 @@ def load_protocol(path: Path, mode: str) -> dict:
     if mode == 'synthetic' and config['input_kind'] != 'synthetic':
         raise InvalidData('synthetic mode requires synthetic input identity')
     if mode in {'real_train', 'real_backtest', 'final_score'}:
-        require_decisions(config, DECISION_GROUPS)
+        require_decisions(config, MODE_DECISION_GROUPS[mode])
         switch = {'real_train': 'real_training_enabled',
                   'real_backtest': 'real_backtest_enabled',
                   'final_score': 'final_evaluation_enabled'}[mode]

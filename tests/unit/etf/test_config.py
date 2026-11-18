@@ -123,3 +123,41 @@ def test_evidence_is_empty_unverified_template():
 def test_unknown_decision_group_rejected(protocol):
     with pytest.raises(ProtocolPending):
         require_decisions(protocol, ('typo',))
+
+TRAIN_GROUPS = ('pool_rules', 'feature_edges', 'split_edges', 'model_details', 'resource_limits')
+
+@pytest.mark.parametrize('mode,switch,groups', [
+    ('real_train', 'real_training_enabled', TRAIN_GROUPS),
+    ('final_score', 'final_evaluation_enabled', TRAIN_GROUPS + ('output_contract',)),
+])
+def test_stage_approval_does_not_require_execution_or_statistics(tmp_path, protocol, mode, switch, groups):
+    protocol['input_kind'] = 'real'
+    protocol[switch] = True
+    approve(protocol, groups)
+    loaded = load_protocol(save(tmp_path, protocol), mode)
+    assert loaded['decisions']['execution_rules']['status'] == 'pending'
+    assert loaded['decisions']['statistics_rules']['status'] == 'pending'
+
+@pytest.mark.parametrize('mode,switch,groups', [
+    ('real_train', 'real_training_enabled', TRAIN_GROUPS),
+    ('final_score', 'final_evaluation_enabled', TRAIN_GROUPS + ('output_contract',)),
+])
+def test_stage_approval_keeps_independent_false_switch(tmp_path, protocol, mode, switch, groups):
+    protocol['input_kind'] = 'real'
+    approve(protocol, groups)
+    with pytest.raises(ProtocolPending, match=switch):
+        load_protocol(save(tmp_path, protocol), mode)
+
+def test_final_score_requires_output_contract(tmp_path, protocol):
+    protocol['input_kind'] = 'real'
+    protocol['final_evaluation_enabled'] = True
+    approve(protocol, TRAIN_GROUPS)
+    with pytest.raises(ProtocolPending, match='output_contract'):
+        load_protocol(save(tmp_path, protocol), 'final_score')
+
+def test_real_backtest_still_requires_execution_and_statistics(tmp_path, protocol):
+    protocol['input_kind'] = 'real'
+    protocol['real_backtest_enabled'] = True
+    approve(protocol, TRAIN_GROUPS + ('output_contract',))
+    with pytest.raises(ProtocolPending, match='execution_rules,statistics_rules'):
+        load_protocol(save(tmp_path, protocol), 'real_backtest')
