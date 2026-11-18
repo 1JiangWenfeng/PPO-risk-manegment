@@ -132,3 +132,9 @@ github-project/
 
 配置configs/etf-q5-supervised.json；scripts/run_etf_q5_supervised.py需指定新的输出目录；scripts/audit_etf_q5_supervised.py进行独立核验。原只读Q5包与数据/历史训练制品须在本地存在，均不入Git。源包信号平滑、HMM/CVaR和PPO留待后续独立实验。
 <!-- ETF_Q5_SUPERVISED_20261118_END -->
+
+<!-- ETF_Q5_LOSS_DIAGNOSIS_20261118_START -->
+
+[ETF负收益原因排查](docs/ETF监督模型负收益原因排查.md)：冻结模型诊断和3个零费用反事实完成。主要证据为股票池下跌、高股票仓位、2023排序失效及换手费用；未发现标签错位或Q5选反。原模型和实验结果保留，无新训练或晋升。
+
+<!-- ETF_Q5_LOSS_DIAGNOSIS_20261118_END -->
