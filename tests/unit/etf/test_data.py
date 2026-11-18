@@ -74,3 +74,16 @@ def test_evidence_publication_delays_price_availability():
     row['signal_as_of']=later
     evidence=evidence.with_columns(pl.when(pl.col('requirement')=='corporate_actions').then(pl.lit(later)).otherwise(pl.col('known_at')).alias('known_at'))
     assert build_analysis_prices(pl.DataFrame([row]),evidence)['price_available_at'][0]==later
+
+
+def test_signal_availability_publication_delays_price():
+    from datetime import timezone
+    row,evidence=certified_fixture()
+    actual=row.pop('quote_available_at')
+    later=datetime(2020,1,2,11,tzinfo=timezone.utc)
+    row['signal_as_of']=later
+    records=evidence.to_dicts()
+    records.append(dict(records[0],requirement='signal_availability',known_at=later,value=actual.isoformat(),algorithm=None))
+    evidence=pl.DataFrame(records,infer_schema_length=None)
+    out=build_analysis_prices(pl.DataFrame([row]),evidence)
+    assert out['price_available_at'][0]==later

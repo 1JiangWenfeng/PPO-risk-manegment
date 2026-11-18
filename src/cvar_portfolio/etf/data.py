@@ -100,6 +100,7 @@ def build_analysis_prices(panel: pl.DataFrame, evidence: pl.DataFrame) -> pl.Dat
     if not {'trade_date','ts_code','close','adj_factor'} <= set(panel.columns): raise InvalidData('analysis panel lacks quote fields')
     result=[]
     for row in panel.to_dicts():
+        availability_known_at=[]
         day=_date(row['trade_date']); availability=row.get('quote_available_at')
         if availability is None:
             # A supplied historical signal cutoff is required to resolve evidence.
@@ -109,6 +110,7 @@ def build_analysis_prices(panel: pl.DataFrame, evidence: pl.DataFrame) -> pl.Dat
             checked=validate_evidence(evidence,req).row(0,named=True)
             if checked['status']!='verified' or not checked['value']: raise EvidenceMissing('historical price availability is unverified')
             availability=checked['value']
+            availability_known_at.append(_time(checked['known_at']))
         try:
             available=_time(availability)
             if available.tzinfo is None: raise ValueError('availability needs timezone')
@@ -121,7 +123,7 @@ def build_analysis_prices(panel: pl.DataFrame, evidence: pl.DataFrame) -> pl.Dat
         failed=checked.filter(pl.col('status')!='verified')
         if failed.height: raise EvidenceMissing('; '.join(f"{r['requirement']}: {r['reason']}" for r in failed.to_dicts()))
         try:
-            available=max([available] + [_time(v) for v in checked['known_at'].to_list()])
+            available=max([available] + availability_known_at + [_time(v) for v in checked['known_at'].to_list()])
         except (ValueError, TypeError) as exc:
             raise EvidenceMissing('certified availability requires compatible time zones') from exc
         adjustment=checked.filter(pl.col('requirement')=='adjustment').row(0,named=True)
