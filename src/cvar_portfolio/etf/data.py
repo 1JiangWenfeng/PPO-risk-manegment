@@ -133,7 +133,8 @@ def build_analysis_prices(panel: pl.DataFrame, evidence: pl.DataFrame) -> pl.Dat
         total_return_close=row['close']*row['adj_factor']
         if not math.isfinite(total_return_close): raise InvalidData('nonfinite certified analysis price')
         event_reason=row.get('event_invalid_reason')
-        result.append(dict(row,total_return_close=None if event_reason else total_return_close,price_available_at=available,return_valid=not bool(event_reason),return_invalid_reason=event_reason))
+        mapping_available=max(_time(v) for v in checked.filter(pl.col('requirement').is_in(['adjustment','corporate_actions']))['known_at'].to_list())
+        result.append(dict(row,total_return_close=None if event_reason else total_return_close,price_available_at=available,event_mapping_available_at=None if event_reason else mapping_available,return_valid=not bool(event_reason),return_invalid_reason=event_reason))
     if not result:
-        return panel.with_columns(pl.lit(None,dtype=pl.Float64).alias('total_return_close'),pl.lit(None,dtype=pl.Datetime('us','UTC')).alias('price_available_at'),pl.lit(False).alias('return_valid'),pl.lit(None,dtype=pl.String).alias('return_invalid_reason'))
+        return panel.with_columns(pl.lit(None,dtype=pl.Float64).alias('total_return_close'),pl.lit(None,dtype=pl.Datetime('us','UTC')).alias('price_available_at'),pl.lit(None,dtype=pl.Datetime('us','UTC')).alias('event_mapping_available_at'),pl.lit(False).alias('return_valid'),pl.lit(None,dtype=pl.String).alias('return_invalid_reason'))
     return pl.DataFrame(result,infer_schema_length=None)

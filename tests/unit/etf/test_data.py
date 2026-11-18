@@ -87,3 +87,11 @@ def test_signal_availability_publication_delays_price():
     evidence=pl.DataFrame(records,infer_schema_length=None)
     out=build_analysis_prices(pl.DataFrame([row]),evidence)
     assert out['price_available_at'][0]==later
+
+
+def test_event_mapping_timestamp_separate_from_quote():
+    row,evidence=certified_fixture()
+    out=build_analysis_prices(pl.DataFrame([row]),evidence)
+    assert out['event_mapping_available_at'][0] == evidence['known_at'][0]
+    row['event_invalid_reason']='unknown event'
+    assert build_analysis_prices(pl.DataFrame([row]),evidence)['event_mapping_available_at'][0] is None
