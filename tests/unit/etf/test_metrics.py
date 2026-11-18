@@ -34,10 +34,9 @@ def test_summary_initial_drawdown_and_ruin():
     assert s['max_drawdown'] == pytest.approx(-.1)
     assert s['annualized_return'] == pytest.approx(.99**126 - 1)
     assert s['geometric_status'] == 'ok'
-    for r in (-1., -1.1):
-        s = summarize_returns(np.array([r]), 100.)
-        assert s['annualized_return'] is None
-        assert s['geometric_status'] == 'ruin'
+    s = summarize_returns(np.array([-1.]), 100.)
+    assert s['annualized_return'] is None
+    assert s['geometric_status'] == 'ruin'
 
 
 def test_direction_by_cost_and_undefined():
@@ -63,3 +62,18 @@ def test_invalid_arguments():
     with pytest.raises(ValueError): daily_net_returns(1., np.array([0., 1.]))
     with pytest.raises(ValueError): direction(np.nan, 0., 0., 0.)
     with pytest.raises(ValueError): direction(0., 0., -1., 0.)
+
+
+def test_large_sharpe_and_independent_drawdown_status():
+    assert sharpe(np.array([1e200, 2e200])) == pytest.approx(np.sqrt(252) * 1.5 / np.sqrt(.5))
+    zero = summarize_returns(np.array([-.1, -1.]), 100.)
+    assert zero['geometric_status'] == 'ruin'
+    assert zero['max_drawdown'] == pytest.approx(-1.)
+    huge = summarize_returns(np.array([1000., -.5]), 100.)
+    assert huge['geometric_status'] == 'overflow'
+    assert huge['annualized_return'] is None
+    assert huge['max_drawdown'] == pytest.approx(-.5)
+    negative = summarize_returns(np.array([-.1, -1.1]), 100.)
+    assert negative['geometric_status'] == 'negative_wealth'
+    assert negative['max_drawdown'] is None
+

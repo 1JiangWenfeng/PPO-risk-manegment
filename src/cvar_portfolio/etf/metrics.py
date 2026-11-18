@@ -49,10 +49,14 @@ def sharpe(returns: np.ndarray) -> float | None:
     values = _vector(returns)
     if len(values) < 2:
         return None
-    std = float(np.std(values, ddof=1))
+    scale = float(np.max(np.abs(values)))
+    if scale == 0:
+        return None
+    scaled = values / scale
+    std = float(np.std(scaled, ddof=1))
     if std == 0:
         return None
-    result = math.sqrt(252) * float(np.mean(values)) / std
+    result = math.sqrt(252) * float(np.mean(scaled)) / std
     if not math.isfinite(result):
         raise ValueError("Sharpe exceeds floating-point range")
     return result
@@ -64,17 +68,22 @@ def summarize_returns(returns: np.ndarray, initial_nav: float) -> dict:
         raise ValueError("initial NAV must be finite and positive")
     result = {"sharpe": sharpe(values), "cvar_loss": cvar_loss(values),
               "annualized_return": None, "max_drawdown": None,
-              "geometric_status": "ruin" if np.any(values <= -1) else "ok"}
-    if result["geometric_status"] == "ruin":
+              "geometric_status": "ok"}
+    if np.any(values < -1):
+        result["geometric_status"] = "negative_wealth"
+        return result
+    if np.any(values == -1):
+        result["geometric_status"] = "ruin"
+        result["max_drawdown"] = -1.0
         return result
     log_wealth = np.cumsum(np.log1p(values))
+    log_path = np.concatenate(([0.], log_wealth))
+    result["max_drawdown"] = float(np.min(np.expm1(log_path - np.maximum.accumulate(log_path))))
     annual_log = float(log_wealth[-1]) * 252 / len(values)
     if annual_log > math.log(np.finfo(float).max):
         result["geometric_status"] = "overflow"
         return result
     result["annualized_return"] = float(np.expm1(annual_log))
-    log_path = np.concatenate(([0.], log_wealth))
-    result["max_drawdown"] = float(np.min(np.expm1(log_path - np.maximum.accumulate(log_path))))
     return result
 
 
