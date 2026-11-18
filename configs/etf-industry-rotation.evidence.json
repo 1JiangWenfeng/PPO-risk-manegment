@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "status": "blocked_evidence",
+  "records": [],
+  "calendar": [],
+  "closed_market_records": [],
+  "gaps": ["历史行业与底层身份及变更公开时间", "上市、终止与完整退市名册", "本地成交额单位来源绑定", "逐事件总回报与复权算法", "历史行情交付及修订时点", "深交所2016—2018完整公告及版本化日历"],
+  "audit_reference": ".superpowers/sdd/2026-11-18-etf-industry-rotation-implementation/evidence-audit.md",
+  "notes": "已有来源线索不等于严格证据通过；无名称代理；未解析2024及以后行情。"
+}
