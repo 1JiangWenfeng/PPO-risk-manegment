@@ -1,0 +1,245 @@
+# ETF独立协议；proposed仅供合成验收，不代表批准。
+schema_version: 1
+mode: synthetic
+input_kind: synthetic
+real_training_enabled: false
+real_backtest_enabled: false
+final_evaluation_enabled: false
+source_root: E:/AI+风险管理/数据/ETF数据
+evidence_path: configs/etf-ranking.evidence.json
+output_root: artifacts/etf-ranking
+calendar:
+  warmup_year: 2016
+  train_start: '2017-01-01'
+  cutoff_years:
+  - 2020
+  - 2021
+  - 2022
+  - 2023
+  development_years:
+  - 2021
+  - 2022
+  - 2023
+  final_start: '2024-01-01'
+  final_end: '2026-09-30'
+  earlystop_months: 6
+  retrain_frequency: annual
+  final_nonblind: true
+  refit_earlystop: false
+features:
+  numeric_count: 24
+  missing_count: 24
+  dimension: 48
+  minimum_valid: 22
+  fit_only_preprocessing: true
+  winsor_quantiles:
+  - 0.01
+  - 0.99
+labels:
+  entry_offset: 1
+  exit_offset: 6
+  price: total_return_close
+  strict_exit_before_cutoff: true
+models:
+  model_ids:
+  - huber
+  - mse
+  - lambdarank
+  num_leaves: 15
+  max_depth: 4
+  learning_rate: 0.03
+  max_rounds: 500
+  min_data_in_leaf: 100
+  feature_fraction: 1.0
+  bagging_fraction: 1.0
+  lambda_l1: 0.0
+  lambda_l2: 1.0
+  earlystop_rounds: 50
+  earlystop_metric: daily_mean_rank_ic
+  huber_floor: 0.0001
+  huber_multiplier: 1.345
+  mad_multiplier: 1.4826
+  rank_levels: 5
+  label_gain:
+  - 0
+  - 1
+  - 2
+  - 3
+  - 4
+  fit_tasks: 12
+portfolio:
+  costs:
+  - 0.0005
+  - 0.001
+  initial_cash: 1000000
+  cash_return: 0.0
+  q5_fraction: 0.2
+  buffer_fraction: 0.3
+  rebalance_days: 5
+  execution: next_close
+  candidate_rules:
+  - raw_q5
+  - buffered_q5
+  benchmarks:
+  - equal_weight
+  - momentum_20_q5
+  branches: 16
+  candidate_weighting: equal
+  fixed_cash_fraction: null
+metrics:
+  annualization: 252
+  risk_free: 0.0
+  std_ddof: 1
+  cvar_level: 0.95
+  cvar_fractional_tail: true
+  cvar_clip_negative: false
+  cross_cost_requires_both: true
+proposed:
+  pool_rules:
+    decision_group: pool_rules
+    status: pending
+    source: docs/superpowers/specs/2026-11-17-equity-etf-ranking-design.md#9
+    values:
+      minimum_pool: 10
+      q5_rounding: ceil
+      tie_break: code_ascending
+      common_pool: scoreable_with_raw_ret_20
+  feature_edges:
+    decision_group: feature_edges
+    status: pending
+    source: docs/superpowers/specs/2026-11-17-equity-etf-ranking-design.md#9
+    values:
+      minimum_observations:
+        '5': 4
+        '10': 8
+        '20': 18
+        '60': 54
+      std_ddof: 1
+      quantile_method: linear
+      scale_fallback:
+      - range
+      - one
+      drawdown_complete: true
+  split_edges:
+    decision_group: split_edges
+    status: pending
+    source: docs/superpowers/specs/2026-11-17-equity-etf-ranking-design.md#9
+    values:
+      earlystop_start_month: 7
+      minimum_fit_days: 252
+      minimum_fit_rows: 2520
+      minimum_earlystop_days: 60
+      minimum_earlystop_rows: 600
+      assumed_available_time: '18:00:00'
+      timezone: Asia/Shanghai
+  model_details:
+    decision_group: model_details
+    status: pending
+    source: docs/superpowers/specs/2026-11-17-equity-etf-ranking-design.md#9
+    values:
+      seed: 7
+      threads: 4
+      deterministic: true
+      force_col_wise: true
+      daily_equal_weight: true
+      lambdarank_truncation_level: 10
+      sigmoid: 1.0
+      lambdarank_norm: true
+      constant_prediction_ic: 0.0
+  execution_rules:
+    decision_group: execution_rules
+    status: pending
+    source: docs/superpowers/specs/2026-11-17-equity-etf-ranking-design.md#9
+    values:
+      reset_at_evaluation_boundary: true
+      fixed_requested_units: true
+      sell_before_buy: true
+      buy_order: code_ascending
+      insufficient_cash: reject_entire_order
+      missing_valuation: stop_account
+  statistics_rules:
+    decision_group: statistics_rules
+    status: pending
+    source: docs/superpowers/specs/2026-11-17-equity-etf-ranking-design.md#9
+    values:
+      minimum_days: 200
+      bootstrap_block: 20
+      bootstrap_repetitions: 1000
+      bootstrap_seed: 20240101
+      confidence: 0.95
+      sensitivity_blocks:
+      - 10
+      - 40
+      minimum_valid_repetitions: 950
+      sharpe_tolerance: 1.0e-08
+      cvar_tolerance: 1.0e-10
+      cash_absolute_tolerance: 1.0e-06
+      cash_relative_tolerance: 1.0e-10
+  resource_limits:
+    decision_group: resource_limits
+    status: pending
+    source: docs/superpowers/specs/2026-11-17-equity-etf-ranking-design.md#9
+    values:
+      fit_seconds: 900
+      total_seconds: 28800
+      memory_gib: 8
+      serial_models: true
+  output_contract:
+    decision_group: output_contract
+    status: pending
+    source: docs/superpowers/specs/2026-11-17-equity-etf-ranking-design.md#9
+    values:
+      schema_version: 1
+      labels_separate: true
+      forward_versions_only: true
+      source: docs/superpowers/specs/2026-11-17-equity-etf-ranking-design.md#10
+decisions:
+  pool_rules:
+    status: pending
+    source: null
+    decided_at: null
+    config_fingerprint: null
+  feature_edges:
+    status: pending
+    source: null
+    decided_at: null
+    config_fingerprint: null
+  split_edges:
+    status: pending
+    source: null
+    decided_at: null
+    config_fingerprint: null
+  model_details:
+    status: pending
+    source: null
+    decided_at: null
+    config_fingerprint: null
+  execution_rules:
+    status: pending
+    source: null
+    decided_at: null
+    config_fingerprint: null
+  statistics_rules:
+    status: pending
+    source: null
+    decided_at: null
+    config_fingerprint: null
+  resource_limits:
+    status: pending
+    source: null
+    decided_at: null
+    config_fingerprint: null
+  output_contract:
+    status: pending
+    source: null
+    decided_at: null
+    config_fingerprint: null
+pending_decisions:
+- pool_rules
+- feature_edges
+- split_edges
+- model_details
+- execution_rules
+- statistics_rules
+- resource_limits
+- output_contract
