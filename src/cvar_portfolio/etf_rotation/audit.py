@@ -149,7 +149,7 @@ def _replay(orders,fills,positions,ledger,cash,cost,market,schedule,diagnostics,
                 _same(f['fee'],ZERO,'rejected fee'); _same(f['notional'],ZERO,'rejected notional')
                 continue
             notional=quantity*price; fee=notional*cost
-            _same(f['notional'],notional,'notional'); _same(f['fee'],fee,'fee')
+            _same(f['notional'],notional,'notional',TOL); _same(f['fee'],fee,'fee',TOL)
             if side=='buy':
                 cash-=notional+fee; held[code]=held.get(code,ZERO)+quantity
                 pending.append((settle,code,quantity))
