@@ -19,7 +19,7 @@ from .config import (MODE_DECISION_GROUPS, MODES, REPOSITORY_ROOT, require_decis
                      research_semantics, _validate)
 from .contracts import EvidenceMissing, InvalidData, ProtocolPending
 from .candidates import common_pool, select_candidates
-from .data import read_quotes, build_analysis_prices
+from .data import read_quotes, build_analysis_prices, select_equity_scope
 from .evidence import TRAINING_REQUIREMENTS, ACCOUNT_REQUIREMENTS, validate_evidence
 from .features import compute_features
 from .labels import build_labels
@@ -221,6 +221,10 @@ def _data(config, inputs, work, mode):
         if timing.select(pl.struct(['trade_date','ts_code']).is_duplicated().any()).item():
             raise InvalidData('duplicate quote timing')
         panel=panel.join(timing,on=['trade_date','ts_code'],how='left',validate='1:1')
+        panel,scope=select_equity_scope(panel,entries)
+        scope.write_parquet(work/'scope-audit.parquet')
+        if not panel.height:
+            raise EvidenceMissing('no certified historical mainland equity identities; see scope-audit.parquet')
         provenance={'kind':'real','source_hashes':_inputs_hash(inputs)}
         source_hashes=_inputs_hash(inputs)
         cfg=config

@@ -91,6 +91,50 @@ def read_quotes(source: Path, manifest: Path, start: date, end: date) -> pl.Data
     return pl.DataFrame(result,schema=QUOTE_SCHEMA).sort(['trade_date','ts_code'])
 
 
+def select_equity_scope(panel: pl.DataFrame, evidence: pl.DataFrame):
+    """Select certified historical mainland equity identities before prices.
+
+    This is a scope filter, not training admission. Remaining price, event,
+    unit and calendar requirements still pass through build_analysis_prices.
+    Unknown identities are excluded by date, never inferred from display names.
+    """
+    required = {'trade_date', 'ts_code', 'signal_as_of'}
+    if not required <= set(panel.columns):
+        raise InvalidData('scope selection lacks keys or historical signal cutoff')
+    audit_schema = {'trade_date': pl.Date, 'ts_code': pl.String,
+                    'in_scope': pl.Boolean, 'reason': pl.String}
+    rows = []
+    for group in panel.partition_by('ts_code', maintain_order=True):
+        code = group['ts_code'][0]
+        entries = evidence.filter(pl.col('ts_code') == code) if 'ts_code' in evidence.columns else evidence
+        requests = []
+        for day, cutoff in group.select('trade_date', 'signal_as_of').iter_rows():
+            if cutoff is not None:
+                requests.extend(dict(ts_code=code, date=day, requirement=kind, signal_as_of=cutoff)
+                                for kind in ('classification', 'index_id'))
+        checked = validate_evidence(entries, pl.DataFrame(requests)) if requests else None
+        lookup = {(r['date'], r['requirement']): r for r in checked.to_dicts()} if checked is not None else {}
+        for day, cutoff in group.select('trade_date', 'signal_as_of').iter_rows():
+            reason = 'missing historical signal cutoff'
+            admitted = False
+            if cutoff is not None:
+                identity, index = lookup[(day, 'classification')], lookup[(day, 'index_id')]
+                if identity['status'] != 'verified':
+                    reason = 'classification: ' + identity['reason']
+                elif identity['value'] != 'ETF|equity|CN_A':
+                    reason = 'outside mainland equity ETF scope'
+                elif index['status'] != 'verified':
+                    reason = 'index_id: ' + index['reason']
+                elif not isinstance(index['value'], str) or not index['value'].strip():
+                    reason = 'index_id: empty certified identifier'
+                else:
+                    admitted, reason = True, 'historical identity admitted; other evidence still required'
+            rows.append(dict(trade_date=day, ts_code=code, in_scope=admitted, reason=reason))
+    audit = pl.DataFrame(rows, schema=audit_schema).sort(['trade_date', 'ts_code'])
+    keys = audit.filter(pl.col('in_scope')).select('trade_date', 'ts_code')
+    return panel.join(keys, on=['trade_date', 'ts_code'], how='semi'), audit
+
+
 def build_analysis_prices(panel: pl.DataFrame, evidence: pl.DataFrame) -> pl.DataFrame:
     """Materialize certified close*factor only, never choose a proxy algorithm.
 

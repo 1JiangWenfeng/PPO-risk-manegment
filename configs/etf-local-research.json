@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "mode": "local_research_unverified",
+  "data_certified": false,
+  "authorization": "2026-11-18 用户选择A：先做本地数据研究训练，保留未认证标记",
+  "base_protocol": "configs/etf-ranking.yaml",
+  "base_protocol_sha256": "7fb2e520f0f7b92345b54c27553de23bb207d151e7922bbba03f403afb25b72d",
+  "source_manifest": "artifacts/etf-audit/20261117-v2/source_manifest.csv",
+  "source_manifest_sha256": "fa47d9ef70e5acae2cfd116e0c064fac20eb468499c9e54f500d33b8e8b1e35f",
+  "assumptions": {
+    "classification": "same-row name keyword proxy; unknown and foreign/bond/commodity names excluded; no future backfill",
+    "index_deduplication": "same-row normalized short-name proxy, not a certified index identifier; residual duplicate indices possible",
+    "analysis_price": "close times provided factor, unverified total-return proxy",
+    "units": "CSV header claims yuan/lot/thousand yuan; amount multiplied by 1000",
+    "availability": "18:00 Asia/Shanghai on quote day, explicitly assumed",
+    "calendar": "manifest file dates; development crosschecked against SSE announcements; not full certification",
+    "event_isolation": "adjacent adjusted return versus pct_chg/100 difference above 0.005 invalidates event row and crossing labels"
+  },
+  "runtime_choices": "Use existing proposed training/feature/resource/output values for this expressly authorized research run; certified protocol decisions remain unchanged",
+  "read_price_end": "2023-12-31",
+  "fit_versions": [2020, 2021, 2022, 2023],
+  "score_years": [2021, 2022, 2023],
+  "final_evaluation": false,
+  "account_backtest": false,
+  "promotion_allowed": false
+}
