@@ -10,5 +10,6 @@ from cvar_portfolio.research_etf_backtest import run
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--output',required=True)
+    parser.add_argument('--config',default='configs/etf-research-backtest.json')
     args=parser.parse_args()
-    run(ROOT,ROOT/'configs/etf-research-backtest.json',ROOT/args.output)
+    run(ROOT,ROOT/args.config,ROOT/args.output)

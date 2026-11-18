@@ -75,3 +75,44 @@ def test_no_trade_on_last_signal_and_empty_candidates_hold():
     assert len(result['orders'])==1
     assert result['diagnostics'][0]['reason']=='invalid_or_empty_candidates'
     assert len(result['ledger'])==7
+
+
+def test_skip_missing_preserves_units_and_catches_up_on_return():
+    inputs=fixture([10,10,10,12,12])
+    inputs[2][inputs[0][2]]={}
+    result=simulate(*inputs,D(0),D(100),D('.00000001'),missing_policy='carry_last_observed_no_trading')
+    assert result['failure'] is None
+    assert [r['nav'] for r in result['ledger']]==[100,100,100,120,120]
+    assert result['stale_valuations'][0]['price_as_of']==inputs[0][1]
+    assert result['stale_valuations'][0]['stale_days']==1
+    assert D(result['positions'][1]['units'])==D(10)
+
+
+def test_skip_missing_rejects_pending_sale_and_retains_position():
+    inputs=fixture([10]*5)
+    for day in inputs[0]:
+        inputs[2][day]['b']=dict(price=D(10),valid=True,tradable=True)
+    inputs[3][inputs[0][2]]=['b']
+    inputs[2][inputs[0][3]].pop('a')
+    result=simulate(*inputs,D(0),D(100),D('.00000001'),1,'carry_last_observed_no_trading')
+    assert result['failure'] is None
+    sold=next(f for f in result['fills'] if f['side']=='sell')
+    assert sold['reason']=='trading_disabled'
+    assert result['ledger'][3]['nav']==100
+    assert result['ledger'][3]['stale_positions']==1
+
+
+def test_skip_missing_does_not_override_adjustment_anomaly():
+    inputs=fixture([10]*4)
+    inputs[2][inputs[0][2]]['a']['valid']=False
+    result=simulate(*inputs,D(0),D(100),D('.00000001'),missing_policy='carry_last_observed_no_trading')
+    assert result['failure']['date']==inputs[0][2].isoformat()
+
+
+def test_no_future_fill_and_multi_day_stale_age():
+    inputs=fixture([10,10,10,10,10,1000])
+    inputs[2][inputs[0][2]]={};inputs[2][inputs[0][3]]={}
+    result=simulate(*inputs,D(0),D(100),D('.00000001'),missing_policy='carry_last_observed_no_trading')
+    assert result['failure'] is None
+    assert [r['stale_days'] for r in result['stale_valuations']]==[1,2]
+    assert result['ledger'][3]['nav']==100

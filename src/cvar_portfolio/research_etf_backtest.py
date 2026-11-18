@@ -36,7 +36,8 @@ def proxy_rules(day, settlement, rows, lot):
             for c, r in rows.items()}
 
 
-def simulate(days, next_date, market, candidates, cost, initial_cash, lot, rebalance_days=5):
+def simulate(days, next_date, market, candidates, cost, initial_cash, lot, rebalance_days=5,
+             missing_policy='stop account and preserve partial output'):
     """Keep fixed units across dates; audit self-financing independently of Book."""
     book = Book(days[0], initial_cash, {}, {}, {}, (), {}, ())
     pending = ()
@@ -44,13 +45,29 @@ def simulate(days, next_date, market, candidates, cost, initial_cash, lot, rebal
     audit_cash, audit_units = initial_cash, defaultdict(lambda: D(0))
     max_error = D(0)
     failed = None
+    carry = missing_policy == 'carry_last_observed_no_trading'
+    if not carry and missing_policy != 'stop account and preserve partial output':
+        raise ValueError('unknown missing valuation policy')
+    last_quotes = {}
+    stale_rows = []
     for i, day in enumerate(days):
         try:
-            rows = market[day]
+            rows = dict(market[day])
+            # Update only observed, valid quotes. Present-but-invalid rows are
+            # still a hard failure; this opt-in applies only to absent rows.
+            for c, r in rows.items():
+                if r['valid']: last_quotes[c] = (r['price'], day, i)
+            stale = {}
+            if carry:
+                for c, q in book.shares.items():
+                    if c not in rows and q > 0 and c in last_quotes:
+                        p, as_of, previous_i = last_quotes[c]
+                        stale[c] = dict(price=p, price_as_of=as_of, stale_days=i-previous_i)
+                        rows[c] = dict(price=p, valid=True, tradable=False)
             prices = {c: r['price'] for c, r in rows.items() if r['valid']}
             rules = proxy_rules(day, next_date[day], rows, lot)
             book = apply_events(book, [], day)
-            # A held missing/anomalous price halts before sales can mask it.
+            # Strict mode or a present anomalous price still halts here.
             mark_nav(book, prices)
             book, traded = execute_orders(book, pending, prices, rules, cost, day)
             fills.extend(traded)
@@ -76,12 +93,22 @@ def simulate(days, next_date, market, candidates, cost, initial_cash, lot, rebal
                                fees=float(sum(f['fee'] for f in traded)),
                                traded_notional=float(sum(f['notional'] for f in traded)),
                                rejects=sum(f['status'] != 'filled' for f in traded),
-                               holdings=len(book.shares)))
+                               holdings=len(book.shares), stale_positions=len(stale),
+                               stale_weight=float(sum(book.shares[c]*v['price'] for c,v in stale.items())/nav),
+                               max_stale_days=max((v['stale_days'] for v in stale.values()),default=0)))
             positions.extend(dict(date=day, ts_code=c, units=str(q),
-                                  sellable=str(book.sellable.get(c,D(0))), price=str(prices[c]))
+                                  sellable=str(book.sellable.get(c,D(0))), price=str(prices[c]),
+                                  price_as_of=stale[c]['price_as_of'] if c in stale else day,
+                                  stale=c in stale)
                              for c,q in book.shares.items())
+            stale_rows.extend(dict(date=day, ts_code=c, units=str(book.shares[c]),
+                                   price=str(v['price']), price_as_of=v['price_as_of'],
+                                   stale_days=v['stale_days'], weight=float(book.shares[c]*v['price']/nav))
+                              for c,v in stale.items())
             if i % rebalance_days == 0 and i+1 < len(days):
-                selection = candidates[day]
+                # Skip unavailable candidates causally, never remove the ETF
+                # retroactively across history or discard its held units.
+                selection = [c for c in candidates[day] if c in market[day] and market[day][c]['valid']]
                 if not selection:
                     diagnostics.append(dict(date=day, reason='invalid_or_empty_candidates'))
                     continue
@@ -94,7 +121,8 @@ def simulate(days, next_date, market, candidates, cost, initial_cash, lot, rebal
             failed = dict(date=day.isoformat(), type=type(exc).__name__, message=str(exc))
             break
     return dict(ledger=ledger, positions=positions, orders=orders, fills=fills,
-                diagnostics=diagnostics, failure=failed, max_reconciliation_error=str(max_error))
+                diagnostics=diagnostics, stale_valuations=stale_rows, failure=failed,
+                max_reconciliation_error=str(max_error))
 
 
 def _frame(records):
@@ -194,8 +222,9 @@ def run(root: Path, config_path: Path, out: Path):
     for spec_account in build_accounts():
         aid=spec_account['account_id']; folder=out/aid; folder.mkdir()
         print('Account '+aid,flush=True)
-        result=simulate(days,next_date,market,candidates[spec_account['strategy']],D(str(spec_account['cost'])),D(spec['initial_cash']),D(spec['unit_lot']))
-        for key in ('ledger','positions','orders','fills','diagnostics'): _frame(result[key]).write_parquet(folder/(key+'.parquet'))
+        result=simulate(days,next_date,market,candidates[spec_account['strategy']],D(str(spec_account['cost'])),D(spec['initial_cash']),D(spec['unit_lot']),
+                        missing_policy=spec['missing_held_valuation'])
+        for key in ('ledger','positions','orders','fills','diagnostics','stale_valuations'): _frame(result[key]).write_parquet(folder/(key+'.parquet'))
         atomic_json(folder/'summary.json',dict(spec_account,failure=result['failure'],days=len(result['ledger']),
                     max_reconciliation_error=result['max_reconciliation_error'],data_certified=False))
         if result['failure']:
@@ -215,6 +244,9 @@ def run(root: Path, config_path: Path, out: Path):
                  annualized_volatility=float(np.std(r,ddof=1)*np.sqrt(252)),
                  total_return=float(np.expm1(np.log1p(r).sum())),mean_exposure=frame['exposure'].mean(),
                  fees=frame['fees'].sum(),rejects=frame['rejects'].sum(),
+                 stale_valuation_days=frame.filter(pl.col('stale_positions')>0).height,
+                 stale_position_days=frame['stale_positions'].sum(),
+                 max_stale_days=frame['max_stale_days'].max(),max_stale_weight=frame['stale_weight'].max(),
                  annualized_gross_turnover=float(np.sum(frame['traded_notional'].to_numpy()/nav_before)*252/len(r)),
                  data_certified=False))
         atomic_json(out/'status.json',dict(status='accounts_running',completed=completed,failures=failures,data_certified=False))
