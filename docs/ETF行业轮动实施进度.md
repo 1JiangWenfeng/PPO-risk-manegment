@@ -100,3 +100,13 @@ v3与v4的六份account.json逐字节一致，六张metrics.parquet表内容一�
 - 整分支审查发现的持久化指标审计接线问题及四项测试/路径问题已在`c5044c7`修复，限定复审全部通过，无新增阻断。完整审计独立核对实际保存的指标表，报告和冻结均要求`full_persisted_metrics`。
 - 修复后隔离工作目录全仓测试：**1320 passed、3 skipped、2 warnings，193.28秒，退出码0**。三项跳过因本地只读Q5参考包缺失；两项告警来自旧面板测试主动保留非正vwap的夹具。日志：`artifacts/etf-industry-rotation/final-full-worktree-20261119.log`。此前缺旧lock元数据的六项错误已通过复制SHA一致的原元数据解决，未修改旧源码。
 - 当前工程运行仍为v4：六个合成账户均通过完整持久化指标审计；账本及指标与v3一致，五张PNG逐字节相同。真实开发/评价账户仍0，证据门保持阻断，无金融模型晋升。正式目录集成验证另在实施进度记录。
+
+
+## 正式目录集成验收与交付（2026-11-19，最终）
+
+- 已将经审查的实现及文档合入正式`feat/cvar-ml-portfolio`，完整提交历史保留；原有22个在途文件内容逐字节保留（四维护文档仅在末尾追加），未提交用户原有改动。main.yaml、原lock.json及旧ETF配置SHA均未变。
+- **正式目录最终全仓：1323 passed、0 failed、2 warnings，205.06秒，退出码0**。隔离目录跳过的三项本地Q5参考检查在正式目录已执行；两条告警仍是旧面板测试保留非正vwap的预期诊断。完整日志：`artifacts/etf-industry-rotation/final-full-primary-v3-20261119.log`。
+- 正式目录第一次复验因既有`.pytest_tmp`权限报316个准备错误（1007通过）；第二次改用策略输出区下临时目录，导致一个“应拒绝越界路径”测试前提不成立（1322通过、1失败）。将临时目录移出策略输出区并单独配置缓存后，边界专项1项通过，最终全仓全部通过。未为通过测试更改策略代码；两次失败日志均保留，勿与策略运行v1/v2/v3编号混淆。
+- 最终验证命令：`D:/python/python.exe -m pytest -q --basetemp=artifacts/pytest-primary-final-20261119 -o cache_dir=artifacts/pytest-cache-primary-final-20261119`。后续复验使用新的测试目录，放在策略输出根`artifacts/etf-industry-rotation/`之外；避开旧临时目录/缓存权限问题。
+- v4合成报告在正式目录实际CLI运行返回`completed,resumed=true`，账本及指标未重算替换。六组合成账户完整审计、八表五图与真实阻断报告已逐文件复制校验；全部281份工作树策略制品保留。真实开发0、评价0、冻结0，数据缺口与不晋升结论保持。
+- 61份实施/审查记录已归档到`artifacts/etf-industry-rotation/implementation-review-20261119/`，附SHA清单；预存用户文件备份、集成校验位于`integration-snapshot-20261119/`。已安全移除本轮开发worktree及其已合入临时分支，正式目录是唯一交付入口；原始数据未修改。
