@@ -45,7 +45,9 @@ def check_admission(panel, exclusions, evidence, phase):
     checks['valid_observations'] = (panel.height > 0 and
         panel.filter(~panel['tradable'] | panel['unit_price'].is_null()).height == 0)
     checks['nonempty_panel'] = panel.height > 0
-    checks['no_exclusions'] = exclusions.height == 0
+    checks['no_unresolved_exclusions'] = (exclusions.height == 0 or all(
+        row['reason'] in ('outside_target_identity','unknown_identity','not_active')
+        for row in exclusions.to_dicts()))
     return dict(checks=checks, blocked=not all(checks.values()),
                 status='admitted' if all(checks.values()) else 'blocked_evidence',
                 phase=phase, exclusions=exclusions.to_dicts(),

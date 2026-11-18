@@ -104,11 +104,14 @@ def test_mixed_scope_before_financial_certificates(config,monkeypatch,tmp_path):
     _,x=data.admit_panel(q,e,c,config)
     assert set(x['reason'])=={'outside_target_identity'}
 
-def test_unknown_identity_still_blocks(config,monkeypatch,tmp_path):
+def test_unknown_identity_excluded_without_blocking_certified_targets(config,monkeypatch,tmp_path):
     q,e,c=fixtures(); e=[dict(r,ts_code='510001.SH') for r in e]
     q=pl.concat([q,q.with_columns(pl.lit('510999.SH').alias('ts_code'))])
     monkeypatch.setattr(data,'read_quotes',lambda *args:q)
-    with pytest.raises(data.EvidenceBlocked): data.load_panel(config,index_file(tmp_path,e,c),'development')
+    p,_=data.load_panel(config,index_file(tmp_path,e,c),'development')
+    assert p['ts_code'].unique().to_list()==['510001.SH']
+    _,x=data.admit_panel(q,e,c,config)
+    assert set(x['reason'])=={'unknown_identity'}
 
 def test_certified_gap_restores_units_without_daily_signal(config):
     q,e,c=fixtures(); q=q.filter(pl.col('trade_date')!=date(2021,1,5))
@@ -167,3 +170,20 @@ def test_gap_certificate_cannot_repair_observed_invalid(config):
     p,_=data.admit_panel(q,e+[gap_certificate()],c,config)
     assert p['unit_price'].to_list()==[1,None,None]
     assert p['invalid_reason'][-1]=='prior_invalid_observed_quote'
+
+
+def test_unknown_only_has_no_admissible_pool(config,monkeypatch,tmp_path):
+    q,e,c=fixtures(); e=[r for r in e if r['kind']!='identity']
+    monkeypatch.setattr(data,'read_quotes',lambda *args:q)
+    p,_=data.load_panel(config,index_file(tmp_path,e,c),'development')
+    _,x=data.admit_panel(q,e,c,config)
+    assert p.is_empty() and set(x['reason'])=={'unknown_identity'}
+    assert check_admission(p,x,e,'development')['blocked']
+
+def test_unknown_exclusion_does_not_waive_universe_coverage(config,monkeypatch,tmp_path):
+    q,e,c=fixtures(); e=[dict(r,ts_code='510001.SH') for r in e if r['kind']!='delisted_coverage']
+    q=pl.concat([q,q.with_columns(pl.lit('510999.SH').alias('ts_code'))])
+    monkeypatch.setattr(data,'read_quotes',lambda *args:q)
+    with pytest.raises(data.EvidenceBlocked) as caught:
+        data.load_panel(config,index_file(tmp_path,e,c),'development')
+    assert all('delisted_coverage' in reason for reason in caught.value.exclusions['reason'])

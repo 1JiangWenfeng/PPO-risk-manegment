@@ -34,7 +34,7 @@ def admit_panel(quotes, evidence, calendar, config):
         cutoff=time(f'{d}T{config["signal_time"]}')
         identity_record=evidence_at(evidence,code,'identity',cutoff)
         if identity_record is None:
-            excluded.append(dict(trade_date=d,ts_code=code,reason='missing:identity')); continue
+            excluded.append(dict(trade_date=d,ts_code=code,reason='unknown_identity')); continue
         asset=payload(identity_record).get('asset_type')
         if asset not in ('industry','treasury'):
             excluded.append(dict(trade_date=d,ts_code=code,reason='outside_target_identity')); continue
@@ -119,6 +119,6 @@ def load_panel(config, evidence_path, phase, freeze=None):
     end=day(config[phase][1]); start=day(config['warmup_start'])
     quotes=read_quotes(Path(config['source_root']),manifest,start,end)
     panel,exclusions=admit_panel(quotes,records,calendar,config)
-    unresolved=exclusions.filter(~pl.col('reason').is_in(['outside_target_identity','not_active']))
+    unresolved=exclusions.filter(~pl.col('reason').is_in(['outside_target_identity','unknown_identity','not_active']))
     if unresolved.height: raise EvidenceBlocked(unresolved)
     return panel,calendar.filter(pl.col('trade_date')<=end)
