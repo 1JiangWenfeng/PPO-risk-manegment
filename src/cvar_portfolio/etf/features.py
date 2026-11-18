@@ -35,8 +35,10 @@ def compute_features(panel: pl.DataFrame, universe: pl.DataFrame, calendar, poli
     ties and (rank-1)/(N-1) within the selected universe, before any S_t filter.
     Means need 4/18/54 observations in 5/20/60 calendar-day windows
     by default; policy.minimum_observations overrides those proposed thresholds.
-    Event-invalid observations break endpoint returns; a missing or late
-    quote alone does not. Late endpoints remain unavailable. All outputs retain missing values.
+    Event-invalid observations break endpoint returns. A late quote breaks
+    endpoint returns unless event_mapping_available_at explicitly proves the
+    event mapping was known by the cutoff. Missing quotes do not break them;
+    late endpoints remain unavailable. All outputs retain missing values.
     """
     required = {'trade_date','ts_code','signal_as_of','price_available_at','return_valid','total_return_close','high','low','close','amount_cny'}
     if not required <= set(panel.columns) or not {'trade_date','ts_code'} <= set(universe.columns):
@@ -88,7 +90,11 @@ def compute_features(panel: pl.DataFrame, universe: pl.DataFrame, calendar, poli
             event_invalid = (q['return_valid'] is not True or
                              bool(q.get('event_invalid_reason')) or bool(q.get('return_invalid_reason')))
             barrier[j] = event_invalid
-            if not available: continue
+            if not available:
+                try: mapping_known = _time(q['event_mapping_available_at']) <= cutoff
+                except (KeyError, ValueError, TypeError): mapping_known = False
+                barrier[j] = event_invalid or not mapping_known
+                continue
             if not event_invalid: p[j]=number(q['total_return_close'],positive=True)
             a[j]=number(q['amount_cny'],nonnegative=True)
             h=number(q['high'],positive=True); l=number(q['low'],positive=True); c=number(q['close'],positive=True)

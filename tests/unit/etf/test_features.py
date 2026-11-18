@@ -73,7 +73,7 @@ def test_future_changes_cannot_change_past_features():
     altered = panel.with_columns(pl.when(pl.col('trade_date')==days[-1]).then(9999.).otherwise(pl.col('total_return_close')).alias('total_return_close'))
     assert before.equals(compute_features(altered,earlier,days,{}))
     delayed = panel.with_columns(pl.when(pl.col('trade_date')==days[-10]).then(pl.lit(datetime(2030,1,1,tzinfo=timezone.utc))).otherwise(pl.col('price_available_at')).alias('price_available_at'))
-    assert compute_features(delayed,earlier,days,{})['ret_20'].null_count()==0
+    assert compute_features(delayed,earlier,days,{})['ret_20'].null_count()==2
 
 
 def test_explicit_event_reason_blocks_even_if_flag_inconsistent():
@@ -93,6 +93,15 @@ def test_event_keeps_available_raw_quote_factors():
 def test_late_middle_quote_does_not_break_endpoint_return():
     days, panel, universe = fixture()
     panel = panel.with_columns(pl.when(pl.col('trade_date')==days[-10]).then(pl.lit(datetime(2030,1,1,tzinfo=timezone.utc))).otherwise(pl.col('price_available_at')).alias('price_available_at'))
+    panel = panel.with_columns(pl.col('signal_as_of').alias('event_mapping_available_at'))
     row = compute_features(panel,universe,days,{}).row(0,named=True)
     assert row['ret_20'] == pytest.approx(164/144-1)
     assert row['mdd_20'] is None
+
+
+def test_late_quote_requires_known_event_mapping_to_cross():
+    days, panel, universe = fixture()
+    panel = panel.with_columns(pl.when(pl.col('trade_date')==days[-10]).then(pl.lit(datetime(2030,1,1,tzinfo=timezone.utc))).otherwise(pl.col('price_available_at')).alias('price_available_at'))
+    assert compute_features(panel,universe,days,{})['ret_20'].null_count()==2
+    panel = panel.with_columns(pl.col('signal_as_of').alias('event_mapping_available_at'))
+    assert compute_features(panel,universe,days,{})['ret_20'].null_count()==0
