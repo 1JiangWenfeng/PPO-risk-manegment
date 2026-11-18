@@ -109,4 +109,24 @@ T13初审发现非评价日事件静默漏记、跨日重复事件编号及真�
 D:/python/python.exe -m pytest tests/unit/etf tests/integration/test_etf_data.py tests/integration/test_etf_annual_training.py tests/integration/test_etf_accounting.py tests/integration/test_etf_pipeline_resume.py tests/integration/test_etf_report.py tests/unit/test_config.py tests/integration/test_experiment_matrix.py -q --basetemp=artifacts/etf-implementation-tests/final-01 -p no:cacheprovider
 ```
 
-最终报告依赖及输出清单递归校验通过。原 `configs/main.yaml` 与 `artifacts/runs/lock.json` 的SHA保持不变；验收摘要为 `artifacts/etf-ranking/implementation-verification/acceptance.json`。T14独立审查通过；最终全分支审查结论另行补入。
+最终报告依赖及输出清单递归校验通过。原 `configs/main.yaml` 与 `artifacts/runs/lock.json` 的SHA保持不变；验收摘要为 `artifacts/etf-ranking/implementation-verification/acceptance.json`。T14独立审查通过；最终全分支审查与修复后的验收见后节。
+
+## 最终跨阶段审查与修复
+
+最终审查发现三项需要修复的工程接口问题，默认合成结果未因此改写：
+
+1. 数据层支持证据补全报价可得时间，但未把补全结果传给账户层，合法输入会在账户首日失败。需规范化原始报价时点，并区分证据晚到与复权分析价格时点。
+2. 配置允许修改部分指标与执行口径，但计算仍固定使用既定规则。需在入口拒绝尚不支持的值，避免清单中的研究承诺与实际计算不一致。
+3. 上游特征、当前协议及冻结模型分别通过哈希验真后，仍可能属于不同研究定义。需增加研究语义兼容校验，同时保留正常的模式、运行开关和输出目录切换。
+
+三项问题在提交0bc741e中集中修复；唯一一次定向复核全部ADDRESSED并APPROVE，已通过更新后的验收，可交付合成工程。修复不修改已确认的默认研究方法，不新增模型实验，也不把生成的准入测试夹具当成真实业务认证。
+
+## 最终交付验收（0bc741e）
+
+- **修复结果**：原始报价时点规范化，fallback证明不能追溯用于较早成交；未实现的计算口径在入口明确拒绝；研究语义按阶段递归核对，冻结注册表及缓存不能混用不同特征/模型定义。模式、开关和输出位置的正常变化允许；冻结推理保持不读训练标签。
+- **实际测试**：主套件433 passed in 96.18s，加独立新增文件 `tests/integration/test_etf_final_fixes.py` 的53 passed in 3.33s，共486项（418 ETF＋68旧配置/矩阵）。两套测试范围不重叠，均在0bc741e上执行；不是将历次重叠测试数相加。主命令沿用前节，将basetemp改为final-02；新增文件单独使用final-02-extra。
+- **最新报告**：[研究报告](../artifacts/etf-ranking/implementation-final-20261118/report/研究报告.md)。新目录从头运行全部六阶段，各attempts=1；同命令resume保持身份且未重训。2020截止三模型/20人工日/16账户/320账户日/234订单结果（200成交）/0失败，6图10表。360统计区间均insufficient_sample，其余年度和最终期未执行。
+- **可复核身份**：report identity `7e8666fe3c35831535899ec50aa8b9201ff5a49dcfaceb895642569221d780bd`；根任务复核递归清单与全部六图，标注清晰，无明显重叠/裁切。原main/lock及ETF源配置指纹保持。
+- **交付记录**：[最终机器验收摘要](../artifacts/etf-ranking/implementation-verification/final-acceptance.json)；修复前431项摘要和全部旧运行保留。源码/测试和中文维护文档纳入当前Git分支，产物留本地忽略目录，未推送或合并。
+
+旧注册表缺少新研究语义绑定时明确拒绝，不能补写字段冒充重新认证。大规模历史资格扫描性能仍待验收；非交易日事件及部分跨期初权利保持保守拒绝。真实证据、八组提案和三个真实开关的状态未改变。下一阶段先闭合训练所需证据与细则，再运行单开发年度资源预检，成功后推进剩余年度；账户执行证据另行验收。CVaR当前仅是评价指标，ETF的PPO及组合风险约束层未在本轮实施。
