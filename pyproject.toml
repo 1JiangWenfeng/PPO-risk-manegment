@@ -25,6 +25,8 @@ dependencies = [
 ml = ["lightgbm>=4.0", "hmmlearn>=0.3"]
 optimizer = ["cvxpy>=1.4"]
 dev = ["pytest>=8.0"]
+# ETF工程已用本地环境验收；Huber原生行为只认证4.7.0。此声明不执行安装。
+etf = ["lightgbm==4.7.0", "scipy>=1.13", "psutil>=7.0", "matplotlib>=3.10"]
 
 [tool.setuptools]
 package-dir = { "" = "src" }
