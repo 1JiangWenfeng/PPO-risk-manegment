@@ -171,6 +171,7 @@ def plan_orders_with_diagnostics(book: Book, candidates: tuple[str, ...],
         upper, upper_cash = target_at(high)
         if upper_cash >= ZERO:
             targets, cash = upper, upper_cash
+            certified_budget = high
         else:
             steps = [count * prices[c] * available_rules[c]['buy_lot'] for c in candidates]
             for _ in range(64):
@@ -196,6 +197,7 @@ def plan_orders_with_diagnostics(book: Book, candidates: tuple[str, ...],
                     break
             else:
                 raise PlanningFailure('planning_failure: integer target not stable after 64 steps')
+            certified_budget = low
         # Independent final cash check from the actual fixed deltas.
         final_cash = book.cash
         orders = []
@@ -208,6 +210,21 @@ def plan_orders_with_diagnostics(book: Book, candidates: tuple[str, ...],
                 orders.append(Order(order_id, signal, execute, code, side, abs(delta)))
         if final_cash < ZERO or final_cash != cash:
             raise PlanningFailure('planning_failure: final target failed cash reconciliation')
+        # A full exit may permit an odd lot even though this final partial
+        # reduction cannot. Diagnose the actual certified target, not merely
+        # the minimum holding obtained by hypothetically exiting everything.
+        for code in codes:
+            held = book.shares.get(code, ZERO)
+            row = available_rules[code]
+            desired = (_floor_lot(certified_budget / count / prices[code], row['buy_lot'])
+                       if code in candidates else ZERO)
+            if desired < held and row['can_sell']:
+                available_sale = min(held - desired, book.sellable.get(code, ZERO))
+                retained_odd = available_sale - (held - targets[code])
+                if retained_odd > ZERO:
+                    diagnostics.append(dict(ts_code=code, reason='odd_lot_restriction',
+                                       quantity=retained_odd, desired_quantity=desired,
+                                       actual_quantity=targets[code]))
     orders.sort(key=lambda order: (order.side == 'buy', order.ts_code, order.order_id))
     return PlannedOrders(tuple(orders), tuple(diagnostics), targets, final_cash)
 

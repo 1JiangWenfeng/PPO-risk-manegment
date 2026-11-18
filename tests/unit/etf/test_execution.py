@@ -270,3 +270,14 @@ def test_effective_rule_intervals_use_exclusive_end_like_evidence_contract():
 def test_nonstrings_in_candidate_tuple_are_invalid_data():
     with pytest.raises(InvalidData):
         plan_orders(book(), ([],), {'A': D('5')}, {'A': rule()}, D('.001'), SIGNAL, DAY)
+
+
+def test_final_partial_sale_reports_odd_lot_deviation_even_when_full_exit_is_allowed():
+    before = book(cash=D('1500'), shares={'A': D('105')}, sellable={'A': D('105')})
+    result = plan_orders_with_diagnostics(before, ('A', 'B'), {'A': D('10'), 'B': D('10')},
+             {'A': rule(buy_lot=D('100')), 'B': rule(buy_lot=D('100'))},
+             D('.0005'), SIGNAL, DAY)
+    assert result.targets == {'A': D('105'), 'B': D('100')}
+    assert [(o.ts_code, o.side, o.quantity) for o in result.orders] == [('B', 'buy', D('100'))]
+    assert result.diagnostics == (dict(ts_code='A', reason='odd_lot_restriction',
+           quantity=D('5'), desired_quantity=D('100'), actual_quantity=D('105')),)
