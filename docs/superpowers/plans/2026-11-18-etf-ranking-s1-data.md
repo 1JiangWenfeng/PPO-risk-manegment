@@ -91,7 +91,7 @@ CSV头必须按既有审计13列完整核对，不凭名称猜供应商。读取
 
 **Files:** 新建etf/universe.py、tests/unit/etf/test_universe.py。
 
-**Interfaces:** eligibility(panel:pl.DataFrame,calendar:Sequence[date],master:pl.DataFrame,policy:dict)->pl.DataFrame；representative_step(rows:list[dict],state:dict,weekly_check:bool,signal_date:date,previous_market_date:date)->tuple[list[str],dict]。rows是同一信号日已通过资格产品，每行ts_code/index_id/avg_amt_20；state按index_id存incumbent、challenger、streak、last_date。输出每日U_t及全部排除原因。
+**Interfaces:** eligibility(panel:pl.DataFrame,calendar:Sequence[date],master:pl.DataFrame,policy:dict)->pl.DataFrame；representative_step(rows:list[dict],state:dict,weekly_check:bool,signal_date:date,previous_market_date:date)->tuple[list[str],dict]。rows是同一信号日已通过资格产品，每行ts_code/index_id/avg_amt_20；state按index_id存incumbent、challenger、streak、last_date及各挑战者的streaks；单个challenger/streak为诊断摘要。输出每日U_t及全部排除原因。
 
 - [ ] 写失败测试，初始化金额同分用代码解并列：
 
@@ -116,7 +116,7 @@ rows_sorted = sorted(rows, key=lambda x: (-x['avg_amt_20'], x['ts_code']))
 # 对每个index_id单独执行，不能全池只留一个代表。
 ```
 
-逐日更新同一挑战者连续5有效日≥1.2倍的计数，普通切换只在周末交易日；中断/换挑战者重置计数；state.last_date不等于previous_market_date时不能延续连续天数，previous_market_date由已核验日历提供。当前代表失格可日内规则检查后更换，无合格同指数产品则移除代表；不同基金历史不拼接。
+按已确认D04b，对每一个挑战者独立更新连续5有效日≥1.2倍的计数，普通切换只在周末交易日；该挑战者中断则重置其计数，多个达标者按当日均额及代码选取；代表更换后全部挑战计数重新开始；state.last_date不等于previous_market_date时不能延续连续天数，previous_market_date由已核验日历提供。当前代表失格可日内规则检查后更换，无合格同指数产品则移除代表；不同基金历史不拼接。
 
 - [ ] 补连续4/5日、周末/节假日、失格、历史名称泄漏与未来行情扰动测试。只比较不应变化的过去输出，必须包含本来可导致未来代表改变的扰动。通过后精确提交 `feat: build point-in-time ETF representative universe`。
 

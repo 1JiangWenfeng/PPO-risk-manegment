@@ -94,3 +94,13 @@ github-project/
 3. 实现 CVaR 的滚动窗口等于情景数，不同稳健性臂之间不可直接横比；
 4. 模型与账本未接入真实复权、停牌/涨跌停、行业、公司行为与历史费用；
 5. 未晋升任何模型，当前基线仍以设计文档与配置为准。
+
+<!-- ETF_IMPLEMENTATION_20261118_START -->
+## ETF年度排序模块（2026-11-18）
+
+已完成独立ETF排序模块的14项实现及逐项审查，统一测试431项通过；[实施进度与边界](docs/ETF年度排序实施进度.md)记录运行范围、修复、报告位置和实际验收。
+
+功能包含24因子＋24缺失标记、Huber/MSE/LambdaRank年度训练、Q5/缓冲候选、16条独立成本账户、Sharpe/CVaR与配对统计、六类图表及无标签评分接口。当前只完成合成技术验收；真实数据准入及剩余细则未通过，没有ETF真实绩效或正式晋升模型。
+
+合成报告入口：`D:/python/python.exe scripts/run_etf_ranking.py --config configs/etf-ranking.yaml --stage report --mode synthetic --output artifacts/etf-ranking/NEW_RUN`。已存在运行可用`--resume`校验恢复；不要用新源码覆盖旧业务身份的产物。
+<!-- ETF_IMPLEMENTATION_20261118_END -->

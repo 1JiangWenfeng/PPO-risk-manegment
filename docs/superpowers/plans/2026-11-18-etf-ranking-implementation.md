@@ -4,7 +4,7 @@
 
 **Goal:** 实现年度前向的股票ETF Huber/MSE/LambdaRank评分、候选与扣费评价，交付可追溯研究产物。
 
-**Architecture:** 在src/cvar_portfolio/etf内独立实现，按数据→特征/标签→年度拟合/评分→候选→账本→评价推进。训练数据与账户执行证据分别准入；旧股票主配置、月度入口和锁定结果保持不动。当前文件是代码实施计划，尚未创建这些模块或启动训练。
+**Architecture:** 在src/cvar_portfolio/etf内独立实现，按数据→特征/标签→年度拟合/评分→候选→账本→评价推进。训练数据与账户执行证据分别准入；旧股票主配置、月度入口和锁定结果保持不动。本文件保留实施计划与验收约定；截至2026-11-18已完成T01—T14代码及逐项复核，统一431项测试通过。当前状态与实际测试见[实施进度](../../ETF年度排序实施进度.md)，尚未启动真实ETF训练。
 
 **Tech Stack:** 已有Python3.12.4、Polars1.43.2、NumPy2.2.6、PyArrow25.0.0、LightGBM4.7.0、SciPy1.13.1、pytest9.1.1、PyYAML6.0.2；不安装依赖。
 
@@ -46,10 +46,10 @@
 | candidates.py | 原始/缓冲Q5及每日状态 | T09 |
 | ledger.py / execution.py | 不可变账户、事件及固定订单 | T10 |
 | metrics.py / statistics.py | ETF专用风险指标及配对区块统计 | T11/T12 |
-| pipeline.py / artifacts.py | 有限任务图、恢复、指纹与资源 | T13 |
+| pipeline.py / artifacts.py / account_runner.py / synthetic.py | 有限任务图、恢复、指纹、资源、逐日账户连接与显式合成夹具 | T13 |
 | report.py / export.py | 报告和禁止标签的下游接口 | T14 |
 
-新增configs/etf-ranking.yaml及configs/etf-ranking.evidence.json；首次落盘记录mode=synthetic、real_training_enabled=false、final_evaluation_enabled=false及pending_decisions。它们是运行控制，不是把提案伪装成正式批准。数据合成器放tests/unit/etf/conftest.py，不把fixture当真实业务来源。
+新增configs/etf-ranking.yaml及configs/etf-ranking.evidence.json；首次落盘记录mode=synthetic、real_training_enabled=false、final_evaluation_enabled=false及pending_decisions。它们是运行控制，不是把提案伪装成正式批准。测试夹具与CLI合成器明确标注generated_fixture，CLI合成器位于synthetic.py；不把fixture当真实业务来源。
 
 ## 3. 未确认细则如何进入计划
 
@@ -87,4 +87,14 @@ D01/02/04→T02/T03；D03/05/08/§13→T06/T08；D06→T04/T05；D07→T07；D09
 
 ## 6. 执行方式
 
-可选择在当前会话使用executing-plans按阶段执行，或按任务使用subagent-driven-development并逐项评审；本轮未派出代理、未实施源码。建议先在当前会话完成T01—T02，得到协议与证据诊断后再推进依赖阶段。任何未来委派都应以本计划中的输入输出契约交接，不共享写同一模块。
+2026-11-18用户授权“开始实施”后，按subagent-driven-development逐任务委派实施与独立审查；修复先复核，再推进依赖阶段。任务交接以实际输入输出契约和测试证据为准，不共享写同一模块。具体提交、缺陷与边界见实施进度。
+
+## 实施验收状态（2026-11-18）
+
+- [x] S1 T01—T06：实现、合成测试、独立审查。
+- [x] S2 T07—T09：实现、原生合成拟合、隔离/恢复测试、独立审查。
+- [x] S3 T10—T14：实现、16账户与报告合成闭环、六图目视验收、独立审查。
+- [x] 统一431项测试、原主配置/锁定结果保护、最终报告递归校验。
+- [ ] 最终全分支审查和维护文档收尾。
+
+原各任务详细checkbox与代码片段保留为初始验收约定，实际执行数量、修复和未准入事项以上述实施进度为准。
