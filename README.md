@@ -112,3 +112,9 @@ github-project/
 
 已在用户明确接受未认证研究口径后完成12个本地数据年度模型、232,764条开发前向评分及4,362条原始/缓冲Q5候选快照。[训练报告](docs/ETF本地年度研究训练报告.md)列出实际切分、Rank IC、代理分类/复权限制与交付路径。当前没有账户回测/Sharpe/CVaR改善结论，没有模型晋升；2024年以后价格本轮未读取。入口为`scripts/run_etf_local_research.py`，独立复核和候选导出为`scripts/verify_etf_local_research.py`，原认证协议保持。
 <!-- ETF_LOCAL_RESEARCH_20261118_END -->
+
+<!-- ETF_RESEARCH_BACKTEST_20261118_START -->
+## ETF组合回测（2026-11-18）
+
+已执行16账户研究回测，完整区间0/16，均因持有ETF原始行情缺行停止；27个候选代码共54条内部缺行。124项测试通过，停机前2,468条成交/拒单记录独立重放对账通过。当前没有完整2021—2023夏普/CVaR对比，不晋升模型；详见[ETF组合回测执行与缺口报告](docs/ETF组合回测执行与缺口报告.md)。
+<!-- ETF_RESEARCH_BACKTEST_20261118_END -->
