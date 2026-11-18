@@ -21,9 +21,10 @@ def forward_label(calendar, prices, signal):
 
 def build_labels(panel, calendar, evidence):
     cal = list(calendar)
-    if cal != sorted(set(cal)) or any(d > END for d in cal): raise InvalidData('invalid or out-of-scope calendar')
+    if cal != sorted(set(cal)): raise InvalidData('invalid calendar')
     if not {'ts_code','trade_date','total_return_close','price_available_at','return_valid'} <= set(panel.columns): raise InvalidData('missing price fields')
     rows = panel.to_dicts(); lookup = {(r['ts_code'], r['trade_date']): r for r in rows}
+    if any(r['trade_date'] > END for r in rows): raise InvalidData('out-of-scope price row')
     if len(lookup) != len(rows): raise InvalidData('duplicate price rows')
     records = evidence.to_dicts(); output = []
     for row in rows:

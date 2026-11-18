@@ -2,6 +2,8 @@ from datetime import date, datetime, timezone, timedelta
 import polars as pl
 import pytest
 from cvar_portfolio.etf.labels import forward_label, build_labels
+from cvar_portfolio.etf.splits import annual_schedule
+from cvar_portfolio.etf.contracts import InvalidData
 
 
 def test_forward_and_truncation():
@@ -29,3 +31,16 @@ def test_certified_events_set_actual_latest_availability():
     ev=pl.DataFrame([dict(ts_code='A',requirement=r,effective_from=cal[0],effective_to=date(2023,2,1),known_at=later,status='verified',source_ref='synthetic') for r in ('adjustment','corporate_actions')])
     result=build_labels(panel,cal,ev).filter(pl.col('signal_date')==cal[0]).row(0,named=True)
     assert result['label_valid'] and result['available_at']==later
+
+
+def test_extended_calendar_is_shared_but_october_quotes_are_rejected():
+    import pandas as pd
+    cal = pd.bdate_range('2016-01-01', '2026-10-05').date.tolist()
+    assert len(annual_schedule(cal)) == 4
+    t = datetime(2026, 9, 30, tzinfo=timezone.utc)
+    row = dict(ts_code='A', trade_date=date(2026,9,30), total_return_close=1.0, price_available_at=t, return_valid=True)
+    out = build_labels(pl.DataFrame([row]), cal, pl.DataFrame())
+    assert out['reason'][0] == 'horizon_truncated'
+    row['trade_date'] = date(2026,10,1)
+    with pytest.raises(InvalidData):
+        build_labels(pl.DataFrame([row]), cal, pl.DataFrame())
