@@ -52,6 +52,11 @@ def _digest(value):
     return hashlib.sha256(_json(value).encode('utf-8')).hexdigest()
 
 
+def _evidence_hash(admitted):
+    """Receipt location is audit metadata; its verified bytes define identity."""
+    return _digest({key:value for key,value in admitted.items() if key != 'manifest_path'})
+
+
 def _sha(path):
     digest = hashlib.sha256()
     with Path(path).open('rb') as handle:
@@ -516,7 +521,7 @@ def fit_annual(version: dict, features: pl.DataFrame, labels: pl.DataFrame,
         limits['total_seconds'] = min(limits['total_seconds'],requested_remaining)
     identity = dict(version={k:str(v) if isinstance(v,date) else v for k,v in version.items()},
                     feature_hash=feature_hash,label_hash=label_hash,calendar_hash=calendar_hash,
-                    config_hash=fingerprint,evidence_hash=_digest(admitted),source_hashes=admitted['source_hashes'],
+                    config_hash=fingerprint,evidence_hash=_evidence_hash(admitted),source_hashes=admitted['source_hashes'],
                     implementation_hash=_implementation_hash())
     out = Path(out).resolve()
     destination = out/f"version-{version['version_year']}"

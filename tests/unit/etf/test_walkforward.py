@@ -1,6 +1,7 @@
 from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
+from pathlib import Path
 
 import polars as pl
 import pytest
@@ -142,6 +143,22 @@ def test_receipt_checks_complete_independent_coverage(monkeypatch,tmp_path):
     admitted=module._admit_evidence(config,evidence,frame_hash(features),frame_hash(labels),evidence['calendar_hash'],required)
     assert admitted['required_coverage_hash']==frame_hash(required)
     assert admitted['input_kind']=='real'
+
+
+def test_receipt_relocation_keeps_business_identity_but_checks_new_file(monkeypatch,tmp_path):
+    module,features,labels,config,evidence,required=real_receipt(tmp_path)
+    monkeypatch.setattr(module,'require_decisions',lambda *_:None)
+    def admit():
+        return module._admit_evidence(config,evidence,frame_hash(features),frame_hash(labels),evidence['calendar_hash'],required)
+    first=admit()
+    moved=tmp_path/'same-content-new-location.json'
+    moved.write_bytes(Path(evidence['receipt']['manifest_path']).read_bytes())
+    evidence['receipt']['manifest_path']=str(moved)
+    second=admit()
+    assert first['manifest_path']!=second['manifest_path']
+    assert module._evidence_hash(first)==module._evidence_hash(second)
+    moved.write_text('{}',encoding='utf-8')
+    with pytest.raises(EvidenceMissing): admit()
 
 
 @pytest.mark.parametrize('mutation',['empty','missing','duplicate','future_stamp','future_evidence','source','feature','label','manifest','calendar','entries'])
