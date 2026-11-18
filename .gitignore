@@ -55,3 +55,6 @@ desktop.ini
 
 # superpowers SDD scratch
 .superpowers/
+
+# isolated implementation workspaces
+.worktrees/
