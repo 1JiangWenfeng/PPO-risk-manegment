@@ -82,3 +82,26 @@ def test_revision_missing_certified_interval_blocks():
     cal=calendar(['2021-01-04','2021-01-08','2021-01-11']).with_columns(pl.lit('r').alias('revision_id'),pl.lit(date(2021,1,4)).alias('coverage_start'),pl.lit(date(2021,1,17)).alias('coverage_end'))
     with pytest.raises(EvidenceMissing,match='calendar_unavailable'):
         weekly_schedule(cal,date(2021,1,1),date(2021,1,11))
+
+@pytest.mark.parametrize('missing', ['week_coverage','publication','next_publication'])
+def test_prestart_signal_with_missing_evidence_blocks(missing):
+    cal=calendar(['2021-01-08','2021-01-11','2021-01-15','2021-01-18'])
+    if missing=='week_coverage':
+        cal=cal.with_columns(pl.lit('r').alias('revision_id'),pl.lit(date(2021,1,8)).alias('coverage_start'),pl.lit(date(2021,1,24)).alias('coverage_end'))
+    elif missing=='publication':
+        cal=cal.with_columns(pl.lit('r').alias('revision_id'),pl.lit(date(2021,1,4)).alias('coverage_start'),pl.lit(date(2021,1,24)).alias('coverage_end'),pl.lit(datetime(2021,1,9,tzinfo=TZ)).alias('known_at'))
+    else:
+        cal=cal.with_columns(pl.when(pl.col('trade_date')==date(2021,1,11)).then(pl.lit(datetime(2021,1,9,tzinfo=TZ))).otherwise(pl.col('known_at')).alias('known_at'))
+    with pytest.raises(EvidenceMissing,match='calendar_unavailable'):
+        weekly_schedule(cal,date(2021,1,11),date(2021,1,11))
+
+
+def test_irrelevant_earlier_incomplete_week_does_not_block():
+    cal=calendar(['2020-12-31','2021-01-04','2021-01-08','2021-01-11','2021-01-15','2021-01-18']).with_columns(pl.lit('r').alias('revision_id'),pl.lit(date(2020,12,31)).alias('coverage_start'),pl.lit(date(2021,1,24)).alias('coverage_end'))
+    assert weekly_schedule(cal,date(2021,1,11),date(2021,1,11)).rows()==[(date(2021,1,8),date(2021,1,11))]
+
+def test_prestart_signal_without_then_known_next_open_blocks():
+    old=calendar(['2021-01-08']).with_columns(pl.lit('old').alias('revision_id'),pl.lit(date(2021,1,4)).alias('coverage_start'),pl.lit(date(2021,1,10)).alias('coverage_end'))
+    new=calendar(['2021-01-08','2021-01-11','2021-01-15','2021-01-18']).with_columns(pl.lit('new').alias('revision_id'),pl.lit(date(2021,1,4)).alias('coverage_start'),pl.lit(date(2021,1,24)).alias('coverage_end'),pl.lit(datetime(2021,1,9,tzinfo=TZ)).alias('known_at'))
+    with pytest.raises(EvidenceMissing,match='calendar_unavailable'):
+        weekly_schedule(pl.concat([old,new]),date(2021,1,11),date(2021,1,11))

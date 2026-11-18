@@ -82,28 +82,35 @@ def weekly_schedule(calendar: pl.DataFrame, start: date, end: date) -> pl.DataFr
         cutoff = datetime.combine(d, datetime.min.time().replace(hour=18), ZoneInfo('Asia/Shanghai'))
         available = [v for v in versions if v[0] is None or v[0] <= cutoff]
         if not available:
-            if d >= start: raise EvidenceMissing('calendar_unavailable')
-            continue
+            # An unpublished predecessor may still own the phase's first order.
+            # Ignore only snapshots whose next open is provably outside phase.
+            successors = [[r['trade_date'] for r in v[3] if r['trade_date'] > d]
+                          for v in versions if any(r['trade_date'] == d for r in v[3])]
+            if d < start and successors and all(
+                    dates and not start <= dates[0] <= end for dates in successors):
+                continue
+            raise EvidenceMissing('calendar_unavailable')
         chosen = max(available, key=lambda v: v[0]) if versioned else available[0]
         _, lo, hi, rows = chosen
         days = [r['trade_date'] for r in rows]
         if d not in days: continue
+        later = [r for r in rows if r['trade_date'] > d]
+        # Earlier dates cannot generate an in-phase order when their next open
+        # is already outside the phase. Validate the relevant predecessor fully.
+        if d < start and later and not start <= later[0]['trade_date'] <= end:
+            continue
         week = d.isocalendar()[:2]
         same = [r for r in rows if r['trade_date'].isocalendar()[:2] == week]
         monday = d - timedelta(days=d.weekday())
         complete = ((lo <= monday and hi >= monday + timedelta(days=6)) if versioned
                     else any(x.isocalendar()[:2] > week for x in days))
         if not complete:
-            if d >= start: raise EvidenceMissing('calendar_unavailable')
-            continue
+            raise EvidenceMissing('calendar_unavailable')
         if any(r['known_at'] > cutoff for r in same):
-            if d >= start: raise EvidenceMissing('calendar_unavailable')
-            continue
+            raise EvidenceMissing('calendar_unavailable')
         if d != max(r['trade_date'] for r in same): continue
-        later = [r for r in rows if r['trade_date'] > d]
         if not later or later[0]['known_at'] > cutoff:
-            if d >= start: raise EvidenceMissing('calendar_unavailable')
-            continue
+            raise EvidenceMissing('calendar_unavailable')
         execution = later[0]['trade_date']
         if start <= execution <= end:
             result.append((d, execution))
