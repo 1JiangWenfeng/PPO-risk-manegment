@@ -34,7 +34,8 @@ def normalize_quote(row: dict, column_map: dict) -> dict:
         raw_date = str(out['trade_date'])
         out['trade_date'] = datetime.strptime(raw_date,'%Y%m%d').date() if len(raw_date)==8 else _date(out['trade_date'])
         if not re.fullmatch(r'\d{6}\.(SH|SZ)',str(out['ts_code'])): raise ValueError('invalid security code')
-        if not out['name_snapshot']: raise ValueError('missing name snapshot')
+        # Display-only metadata may be absent. Never fill it from a future
+        # snapshot or use its presence/name as historical identity evidence.
         for c in QUOTE_COLUMNS[3:]:
             out[c]=float(out[c])
             if not math.isfinite(out[c]): raise ValueError('nonfinite quote')

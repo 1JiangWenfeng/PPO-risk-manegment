@@ -36,6 +36,19 @@ def test_uncertified_prices_fail():
     with pytest.raises(EvidenceMissing): build_analysis_prices(pl.DataFrame([row]),pl.DataFrame())
 
 
+@pytest.mark.parametrize('name', ['', None])
+def test_missing_display_name_preserved_but_evidence_still_required(name):
+    raw = quote()
+    raw[COLUMN_MAP['name_snapshot']] = name
+    row = normalize_quote(raw, COLUMN_MAP)
+    assert row['name_snapshot'] is name
+    assert row['ts_code'] == '510300.SH'
+    assert row['close'] == 1.1
+    row['quote_available_at'] = datetime.fromisoformat('2020-01-02T18:00:00+08:00')
+    with pytest.raises(EvidenceMissing):
+        build_analysis_prices(pl.DataFrame([row]), pl.DataFrame())
+
+
 def certified_fixture(algorithm='price_times_factor'):
     from datetime import timezone
     from cvar_portfolio.etf.evidence import TRAINING_REQUIREMENTS

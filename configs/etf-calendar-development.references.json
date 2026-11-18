@@ -1,0 +1,346 @@
+{
+  "schema_version": 1,
+  "status": "independent_calendar_crosscheck_only",
+  "scope": "SSE 2016-2023; SZSE annual notices corroborated 2019-2023 only",
+  "weekend_closed": true,
+  "records": [
+    {
+      "year": 2016,
+      "exchange": "SSE",
+      "published_date": "2015-12-24",
+      "source_ref": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20151224_4027676.shtml",
+      "closed_ranges": [
+        [
+          "2016-01-01",
+          "2016-01-03"
+        ],
+        [
+          "2016-02-07",
+          "2016-02-13"
+        ],
+        [
+          "2016-04-02",
+          "2016-04-04"
+        ],
+        [
+          "2016-04-30",
+          "2016-05-02"
+        ],
+        [
+          "2016-06-09",
+          "2016-06-11"
+        ],
+        [
+          "2016-09-15",
+          "2016-09-17"
+        ],
+        [
+          "2016-10-01",
+          "2016-10-07"
+        ]
+      ]
+    },
+    {
+      "year": 2017,
+      "exchange": "SSE",
+      "published_date": "2016-12-22",
+      "source_ref": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20161222_4218613.shtml",
+      "closed_ranges": [
+        [
+          "2017-01-01",
+          "2017-01-02"
+        ],
+        [
+          "2017-01-27",
+          "2017-02-02"
+        ],
+        [
+          "2017-04-02",
+          "2017-04-04"
+        ],
+        [
+          "2017-04-29",
+          "2017-05-01"
+        ],
+        [
+          "2017-05-28",
+          "2017-05-30"
+        ],
+        [
+          "2017-10-01",
+          "2017-10-08"
+        ]
+      ]
+    },
+    {
+      "year": 2018,
+      "exchange": "SSE",
+      "published_date": "2017-12-22",
+      "source_ref": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20171222_4438363.shtml",
+      "closed_ranges": [
+        [
+          "2018-01-01",
+          "2018-01-01"
+        ],
+        [
+          "2018-02-15",
+          "2018-02-21"
+        ],
+        [
+          "2018-04-05",
+          "2018-04-07"
+        ],
+        [
+          "2018-04-29",
+          "2018-05-01"
+        ],
+        [
+          "2018-06-16",
+          "2018-06-18"
+        ],
+        [
+          "2018-09-22",
+          "2018-09-24"
+        ],
+        [
+          "2018-10-01",
+          "2018-10-07"
+        ]
+      ]
+    },
+    {
+      "year": 2019,
+      "exchange": "SSE",
+      "published_date": "2018-12-20",
+      "source_ref": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20181220_4696473.shtml",
+      "closed_ranges": [
+        [
+          "2018-12-30",
+          "2019-01-01"
+        ],
+        [
+          "2019-02-04",
+          "2019-02-10"
+        ],
+        [
+          "2019-04-05",
+          "2019-04-07"
+        ],
+        [
+          "2019-05-01",
+          "2019-05-01"
+        ],
+        [
+          "2019-06-07",
+          "2019-06-09"
+        ],
+        [
+          "2019-09-13",
+          "2019-09-15"
+        ],
+        [
+          "2019-10-01",
+          "2019-10-07"
+        ]
+      ]
+    },
+    {
+      "year": 2020,
+      "exchange": "SSE",
+      "published_date": "2019-12-20",
+      "source_ref": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20191220_4969627.shtml",
+      "closed_ranges": [
+        [
+          "2020-01-01",
+          "2020-01-01"
+        ],
+        [
+          "2020-01-24",
+          "2020-01-30"
+        ],
+        [
+          "2020-04-04",
+          "2020-04-06"
+        ],
+        [
+          "2020-05-01",
+          "2020-05-05"
+        ],
+        [
+          "2020-06-25",
+          "2020-06-27"
+        ],
+        [
+          "2020-10-01",
+          "2020-10-08"
+        ]
+      ]
+    },
+    {
+      "year": 2021,
+      "exchange": "SSE",
+      "published_date": "2020-12-24",
+      "source_ref": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20201224_5286949.shtml",
+      "closed_ranges": [
+        [
+          "2021-01-01",
+          "2021-01-03"
+        ],
+        [
+          "2021-02-11",
+          "2021-02-17"
+        ],
+        [
+          "2021-04-03",
+          "2021-04-05"
+        ],
+        [
+          "2021-05-01",
+          "2021-05-05"
+        ],
+        [
+          "2021-06-12",
+          "2021-06-14"
+        ],
+        [
+          "2021-09-19",
+          "2021-09-21"
+        ],
+        [
+          "2021-10-01",
+          "2021-10-07"
+        ]
+      ]
+    },
+    {
+      "year": 2022,
+      "exchange": "SSE",
+      "published_date": "2021-12-20",
+      "source_ref": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20211220_5662606.shtml",
+      "closed_ranges": [
+        [
+          "2022-01-01",
+          "2022-01-03"
+        ],
+        [
+          "2022-01-31",
+          "2022-02-06"
+        ],
+        [
+          "2022-04-03",
+          "2022-04-05"
+        ],
+        [
+          "2022-04-30",
+          "2022-05-04"
+        ],
+        [
+          "2022-06-03",
+          "2022-06-05"
+        ],
+        [
+          "2022-09-10",
+          "2022-09-12"
+        ],
+        [
+          "2022-10-01",
+          "2022-10-07"
+        ]
+      ]
+    },
+    {
+      "year": 2023,
+      "exchange": "SSE",
+      "published_date": "2022-12-27",
+      "source_ref": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20221227_5714458.shtml",
+      "closed_ranges": [
+        [
+          "2023-01-01",
+          "2023-01-02"
+        ],
+        [
+          "2023-01-21",
+          "2023-01-27"
+        ],
+        [
+          "2023-04-05",
+          "2023-04-05"
+        ],
+        [
+          "2023-04-29",
+          "2023-05-03"
+        ],
+        [
+          "2023-06-22",
+          "2023-06-24"
+        ],
+        [
+          "2023-09-29",
+          "2023-10-06"
+        ]
+      ]
+    },
+    {
+      "year": 2019,
+      "exchange": "SSE",
+      "published_date": "2019-04-18",
+      "source_ref": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20190418_4771364.shtml",
+      "closed_ranges": [
+        [
+          "2019-05-02",
+          "2019-05-04"
+        ]
+      ],
+      "note": "Adds closure days to annual notice; never backdate this amendment."
+    },
+    {
+      "year": 2020,
+      "exchange": "SSE",
+      "published_date": "2020-01-27",
+      "source_ref": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20200127_4991582.shtml",
+      "closed_ranges": [
+        [
+          "2020-01-31",
+          "2020-02-02"
+        ]
+      ],
+      "note": "COVID extension; never backdate this amendment."
+    }
+  ],
+  "szse_corroboration": [
+    {
+      "period": "2019",
+      "source_ref": "https://www.szse.cn/aboutus/trends/news/t20190201_564645.html"
+    },
+    {
+      "period": "2019 amendment",
+      "source_ref": "https://www.szse.cn/disclosure/notice/general/t20190418_566376.html"
+    },
+    {
+      "period": "2020",
+      "source_ref": "https://www.szse.cn/disclosure/notice/general/t20191220_572766.html"
+    },
+    {
+      "period": "2020 amendment",
+      "source_ref": "https://www.szse.cn/disclosure/notice/t20200127_573917.html"
+    },
+    {
+      "period": "2021",
+      "source_ref": "https://www.szse.cn/disclosure/notice/general/t20201224_583950.html"
+    },
+    {
+      "period": "2022",
+      "source_ref": "https://www.szse.cn/disclosure/notice/general/t20211220_590321.html"
+    },
+    {
+      "period": "2023",
+      "source_ref": "https://www.szse.cn/disclosure/notice/general/t20221227_598022.html"
+    }
+  ],
+  "limitations": [
+    "Not a security-specific verified evidence ledger.",
+    "SZSE 2016-2018 independent annual source coverage remains incomplete.",
+    "Actual historical calendar reconstruction, not an ex-ante future-calendar feature.",
+    "Publication dates are dates, not proven intraday timestamps."
+  ]
+}
