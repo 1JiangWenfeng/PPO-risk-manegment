@@ -1,0 +1,59 @@
+# ETF行业轮动策略报告
+
+日期：2026-11-19。状态：**合成工程验收完成；真实严格评价被证据阻断**。本报告不作金融模型晋升或真实交易认证。
+
+## 已实现规则与边界
+
+独立配置`configs/etf-industry-rotation.json`冻结规则策略A：252累计有效收盘、20日完整均额至少1000万元；行业日收益使用前日已确定的合格成员且不按指数去重；60日收益与样本波动需61个端点。按正动量评分选最多3组，股票预算k/3、代理逆波动、单组最多50%、余下固定国债。按当时已公布周历收盘后信号，下一交易日收盘以冻结数量执行，100万元独立起账，买卖各5bp及10bp。
+
+缺行资产不交易，持仓可按过去有效价暂估且明确标记；暂估价格不用于信号。异常已观测价格仍阻断。研究单位及小数份额是工程假设，不能作真实ETF申赎或交易份额认证。没有训练、参数搜索或评价段选择。
+
+## 实际合成验收
+
+最终运行ID：`t11-final-synthetic-v3-20261119`。所有路径相对于仓库，运行根为`artifacts/etf-industry-rotation/`。人工420工作日用于预热和示范，独立账户段为2020-03-17至2020-08-10、每账户105日；它不是2021—2023真实开发，也不是2024后的真实评价。三策略×两成本共六账户均独立审计passed，报告同身份恢复resumed=true；合成运行不能生成真实评价freeze。前一套`t11-final-synthetic-20261119`保留为行业图修正前记录，最终展示以v3为准。
+
+下表全部为**人工公式行情的工程指标**，用于验证扣费路径和报告，不可解释为可投资收益。指标来源为每账户`backtest/attempt-0001/<账户>/metrics.parquet`的all行，没有将行业合成收益当作账户收益。
+
+| 合成策略 | 单边费用 | 总收益 | 扣费夏普 | 累计费用（研究元） |
+| --- | ---: | ---: | ---: | ---: |
+| rotation | 5bp | -1.8929% | -5.9369 | 3593.07 |
+| rotation | 10bp | -2.2507% | -6.6280 | 7170.70 |
+| all_industries | 5bp | 2.8244% | 13.5384 | 558.88 |
+| all_industries | 10bp | 2.7671% | 12.8432 | 1117.19 |
+| treasury_hold | 5bp | 1.0575% | 1.1441 | 499.74 |
+| treasury_hold | 10bp | 1.0070% | 1.0881 | 998.97 |
+
+合成曲线平滑导致极端夏普，不是实证证据。三策略仓位不同，夏普差异包含敞口影响，不能认定选股alpha改善。成员重复ETF造成隐含权重；行业信号与实际代理跟踪存在差异。
+
+## 八表五图与身份
+
+报告入口：`artifacts/etf-industry-rotation/t11-final-synthetic-v3-20261119/report/attempt-0001/report.md`，摘要为同目录`report-summary.json`，清单为`manifest.json`。
+
+| 表 | 文件（报告目录下） | 内容 |
+| --- | --- | --- |
+| 1 | tables/01-evidence.csv | 准入检查与证据记录 |
+| 2 | tables/02-coverage.csv | 逐日证券覆盖、资格与排除原因 |
+| 3 | tables/03-members-proxies.csv | 前日成员及代理选择、封顶分配 |
+| 4 | tables/04-exposures.csv | 目标与实际股债现金及行业敞口 |
+| 5 | tables/05-metrics.csv | 全期和逐年净收益指标 |
+| 6 | tables/06-trades-fees.csv | 订单、成交与费用 |
+| 7 | tables/07-missing-rejections.csv | 缺行暂估、拒单及诊断 |
+| 8 | tables/08-identities.csv | 协议、实现、输入数据身份与依赖版本 |
+
+五图为`plots/01-nav`、`02-drawdown`、`03-exposure`、`04-rolling-vol`、`05-industry-weights`，各有SVG与PNG。每图六面板，标明合成、费用及日期；滚动60日不足区间留空，空股票行业面板明确“无股票行业持仓”，国债不作为股票行业。账户完整日序列由独立审计核对，缺失指标点不连线；缺行暂估由表7披露。
+
+报告只沿audits清单的递归依赖读取已绑定产物，核对六个passed审计与传入audit完全一致；无audit、篡改账本/图表、未绑定文件均拒绝成功。失败和blocked只输出状态/缺口，不输出绩效表图。报告产物全部进入自身清单哈希，路径相对run root，源数据不提交Git。
+
+## 验证与使用
+
+219项受影响测试通过（29.66秒），含5项新增报告测试；行业图语义修正后报告专项5项通过（10.51秒）。覆盖审计缺失与篡改、六账户/八表/五图、恢复、真实阻断零读取、失败状态隔离。最终运行含合成全链路、恢复、合成freeze拒绝及真实准入阻断：4.518秒墙钟、6.641秒CPU、进程采样峰值213.30MiB；不是性能上限。证据为`artifacts/etf-industry-rotation/t11-validation-v3-20261119/validation.json`。
+
+```powershell
+D:/python/python.exe scripts/run_etf_industry_rotation.py backtest --mode synthetic --out artifacts/etf-industry-rotation/<新的唯一运行ID>
+D:/python/python.exe scripts/run_etf_industry_rotation.py audit --mode synthetic --out artifacts/etf-industry-rotation/<同一运行ID>
+D:/python/python.exe scripts/report_etf_industry_rotation.py --mode synthetic --out artifacts/etf-industry-rotation/<同一运行ID>
+```
+
+同身份重复报告命令会校验并恢复；代码或绑定更改应使用新运行ID，不覆盖旧目录。报告可使用当前环境已有matplotlib；未安装依赖。真实阻断与待补文件见`docs/ETF行业轮动数据证据与准入报告.md`，**真实开发0、评价0、冻结0，不晋升**。全仓诊断见实施进度最终追加记录。
+
+最终v3补充：failed诊断与blocked证据标签明确分开，新增纯失败元数据回归后报告专项6项通过（11.44秒）。v2一次全仓诊断为1287通过、3跳过、2警告、6个旧ETF fixture错误，原因是worktree缺少忽略的`artifacts/runs/lock.json`；完整日志保留，不宣称全仓通过。v3只作标签修正并重跑最终合成/阻断/恢复，v1/v2未删除。

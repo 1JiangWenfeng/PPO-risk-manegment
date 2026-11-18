@@ -152,3 +152,9 @@ github-project/
 
 完整设计已获用户批准。[11任务实施计划](docs/superpowers/plans/2026-11-18-etf-industry-rotation-implementation.md)覆盖点时证据、60日行业信号、逆波动配置、周频账本及独立审计。开发与冻结后评价各6账户；尚未实施，数据证据缺口仍需闭合。
 <!-- ETF_SECTOR_PLAN_20261118_END -->
+
+## ETF行业轮动工程交付（2026-11-19）
+
+本段更新上文“尚未实施”的历史状态：规则策略A的T01—T11工程已实现，合成六账户完成独立审计、八表五图与恢复；真实开发/评价均0账户，证据准入blocked_evidence，不晋升、不替换主工程。见[实施进度](docs/ETF行业轮动实施进度.md)、[证据准入](docs/ETF行业轮动数据证据与准入报告.md)、[策略报告](docs/ETF行业轮动策略报告.md)。
+
+可运行`D:/python/python.exe scripts/report_etf_industry_rotation.py --mode synthetic --out artifacts/etf-industry-rotation/<新的唯一运行ID>`完成全链路。已有最终合成产物在`artifacts/etf-industry-rotation/t11-final-synthetic-v3-20261119/`；development入口只生成真实证据缺口报告，不能把合成指标当实证。

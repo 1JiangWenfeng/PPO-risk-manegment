@@ -39,12 +39,12 @@ def protocol_hash(config):
 def implementation_hashes():
     files=list((ROOT/'src/cvar_portfolio/etf_rotation').glob('*.py'))
     files += list((ROOT/'src/cvar_portfolio/etf').glob('*.py'))
-    files += [ROOT/'scripts/run_etf_industry_rotation.py',DESIGN]
+    files += [ROOT/'scripts/run_etf_industry_rotation.py', ROOT/'scripts/report_etf_industry_rotation.py',DESIGN]
     return {str(p.relative_to(ROOT)):sha256(p) for p in sorted(files) if p.is_file()}
 
 
 def dependency_versions():
-    return dict(python=platform.python_version(),**{k:importlib.metadata.version(k) for k in ('numpy','polars')})
+    return dict(python=platform.python_version(),**{k:importlib.metadata.version(k) for k in ('numpy','polars','matplotlib')})
 
 
 def stage_identity(stage,mode,config_hash,input_hashes,implementation):
@@ -224,8 +224,19 @@ def run_stage(stage: str,config_path: Path,inputs: dict[str,Path],out: Path,mode
     previous={'signals':'admit','backtest':'signals','audit':'backtest','report':'audit'}.get(stage)
     deps={}
     if previous:
-        upstream=run_stage(previous,config_path,inputs,out,mode)
-        if upstream['status']!='completed': return upstream
+        prior_failures={p for s in ('admit','signals','backtest','audit') for p in (out/s).glob('attempt-*/manifest.json')
+                        if _json(p).get('status')=='failed'}
+        try:
+            upstream=run_stage(previous,config_path,inputs,out,mode)
+        except Exception:
+            # Report a persisted computation failure without inventing metrics.
+            # Admission/identity validation errors without an attempt still raise.
+            candidates=[p for s in ('admit','signals','backtest','audit') for p in (out/s).glob('attempt-*/manifest.json')
+                        if p not in prior_failures and _json(p).get('status')=='failed']
+            if stage!='report' or not candidates: raise
+            failed=max(candidates,key=lambda p:p.stat().st_mtime_ns)
+            upstream=dict(_json(failed),manifest_path=str(failed))
+        if upstream['status']!='completed' and stage!='report': return upstream
         deps[str(Path(upstream['manifest_path']).relative_to(out))]=sha256(upstream['manifest_path'])
     base=out/stage; base.mkdir(exist_ok=True)
     attempt=base/f'attempt-{len(list(base.glob("attempt-*")))+1:04d}'
@@ -237,7 +248,9 @@ def run_stage(stage: str,config_path: Path,inputs: dict[str,Path],out: Path,mode
     try:
         if stage=='report':
             from .report import build_report
-            build_report(out,_json(Path(upstream['manifest_path']).parent/'audits.json'))
+            audits=_json(Path(upstream['manifest_path']).parent/'audits.json') if upstream['status']=='completed' else {}
+            build_report(out,audits)
+            if upstream['status']!='completed': manifest['status']=upstream['status']
         elif stage=='audit':
             upstream_dir=Path(upstream['manifest_path']).parent
             accounts=_json(upstream_dir/'accounts.json')

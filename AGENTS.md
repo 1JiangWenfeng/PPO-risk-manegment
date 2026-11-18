@@ -344,3 +344,10 @@ D01—D19已逐项确认，完整设计docs/superpowers/specs/2026-11-18-etf-ind
 
 计划自审覆盖19决策，24个Python/JSON块可解析、文档数值例子通过、三份保护文件哈希不变；不是工程pytest验收。下一步按executing-plans或用户选择的subagent-driven-development逐任务实施；无新模型、训练、回测或晋升。
 <!-- ETF_SECTOR_PLAN_20261118_END -->
+
+## ETF行业轮动交付状态（2026-11-19）
+
+- 本段更新上一节“尚未创建”的计划状态。独立包`src/cvar_portfolio/etf_rotation/`、配置、admit→signals→backtest→audit→report、真实开发冻结/评价入口均已实现；规则A不接机器学习/PPO/HMM/CVaR层。
+- 仅人工六账户完成独立审计和八表五图，最终运行`t11-final-synthetic-v3-20261119`；真实开发与评价完整账户均0、冻结0，证据索引records/calendar仍为空，raw reader探针调用0。不得放宽条件或用简称代理填补身份/可得时点/退市覆盖/日历证据。
+- 报告必须读取审计依赖链绑定的产物并验哈希；blocked/failed只输出缺口或故障，不输出绩效图。报告图/指标带合成或非盲标签，不把合成账户计入12个真实账户目标。
+- 入口及运行/测试记录：`docs/ETF行业轮动实施进度.md`、`docs/ETF行业轮动数据证据与准入报告.md`、`docs/ETF行业轮动策略报告.md`。不修改主main/lock/旧ETF配置，不训练、不晋升。2024后仍非盲且不用于调参；旧本节以前的“计划”状态保留作历史。
