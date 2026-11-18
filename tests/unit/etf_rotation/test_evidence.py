@@ -15,3 +15,9 @@ def test_global_security_conflict():
 
 def test_naive_time_rejected():
     with pytest.raises(ValueError): evidence_at([], 'x','industry',datetime(2021,1,1))
+
+def test_future_record_does_not_change_past_evidence():
+    now=datetime.fromisoformat('2021-07-01T18:00:00+08:00')
+    current=record()
+    future=dict(current,published_at='2022-01-01T12:00:00+08:00',payload={'group_id':'G2'})
+    assert evidence_at([current,future],current['ts_code'],'industry',now)==current

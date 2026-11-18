@@ -43,7 +43,7 @@ def check_admission(panel, exclusions, evidence, phase):
                for kind in REQUIREMENTS + ('calendar',)):
             checks['point_in_time_support'] = False
     checks['valid_observations'] = (panel.height > 0 and
-        panel.filter(~panel['return_valid'] | ~panel['tradable']).height == 0)
+        panel.filter(~panel['tradable'] | panel['unit_price'].is_null()).height == 0)
     checks['nonempty_panel'] = panel.height > 0
     checks['no_exclusions'] = exclusions.height == 0
     return dict(checks=checks, blocked=not all(checks.values()),
