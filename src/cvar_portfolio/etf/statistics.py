@@ -15,6 +15,7 @@ import numpy as np
 import polars as pl
 
 from .metrics import cvar_loss, direction, sharpe
+from .config import validate_metric_semantics
 
 
 def _positive_integer(value, name):
@@ -76,6 +77,7 @@ def paired_intervals(aligned: pl.DataFrame, pairs: list[tuple[str, str]], config
     runtime settings may tighten that floor, never lower it. The standalone
     stationary_indices utility remains general for numerical diagnostics.
     """
+    validate_metric_semantics(config.get('metrics',{}))
     settings = config.get('proposed', {}).get('statistics_rules', {}).get('values', {})
     settings = {**settings, **{k: v for k, v in config.items() if k != 'proposed'}}
     minimum_days = _positive_integer(settings.get('minimum_days', 200), 'minimum_days')

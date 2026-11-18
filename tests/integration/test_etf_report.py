@@ -59,6 +59,25 @@ def fixture(root):
     return manifest
 
 
+@pytest.mark.parametrize('change',['operational','statistics'])
+def test_report_protocol_projection_ignores_only_operational_changes(tmp_path,monkeypatch,change):
+    from copy import deepcopy
+    import cvar_portfolio.etf.report as report
+    manifest=fixture(tmp_path)
+    config=manifest['runtime']['protocol']
+    manifest['business']={'config':deepcopy(config)}
+    if change=='statistics':
+        config['proposed']['statistics_rules']['values']['bootstrap_seed']+=1
+    else:
+        config['output_root']='artifacts/etf-ranking/relocated-report'
+    def admitted(*args):
+        raise RuntimeError('research protocol admitted')
+    monkeypatch.setattr(report,'_validate_periods',admitted)
+    expected=InvalidData if change=='statistics' else RuntimeError
+    message='protocol differs' if change=='statistics' else 'research protocol admitted'
+    with pytest.raises(expected,match=message): build_report(tmp_path,manifest)
+
+
 @pytest.fixture(scope='module')
 def generated(tmp_path_factory):
     root = tmp_path_factory.mktemp('audit')

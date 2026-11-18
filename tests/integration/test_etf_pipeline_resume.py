@@ -154,11 +154,11 @@ def test_final_score_native_reload_and_resume_never_open_training_labels(smoke,m
     atomic_json(target/'data/provenance.json',{'kind':'real','fixture_note':'generated test; admission mocked'})
     features.write_parquet(target/'features/features.parquet')
     features.with_columns(pl.lit(True).alias('in_c')).write_parquet(target/'features/coverage.parquet')
+    cfg=deepcopy(training); cfg.update(mode='final_score',input_kind='real',final_evaluation_enabled=True)
     for stage in ('data','features'):
         files={str(p.relative_to(target)).replace('\\','/'):sha256(p) for p in (target/stage).iterdir()}
-        atomic_json(target/f'{stage}.manifest.json',dict(status='completed',identity=fingerprint({'test':stage}),
-            mode='final_score',outputs=files,dependencies={},business={'config':{'input_kind':'real'}}))
-    cfg=deepcopy(cfg); cfg.update(mode='final_score',input_kind='real',final_evaluation_enabled=True)
+        atomic_json(target/f'{stage}.manifest.json',dict(stage=stage,status='completed',identity=fingerprint({'test':stage}),
+            mode='final_score',outputs=files,dependencies={},business={'config':cfg}))
     monkeypatch.setattr(pipeline,'require_decisions',lambda *a:None)
     # Only this isolation test bypasses native synthetic-vs-real admission.
     real_admission=pipeline._require_real_registry

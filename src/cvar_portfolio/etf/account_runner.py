@@ -8,6 +8,7 @@ import polars as pl
 
 from .artifacts import atomic_json, fingerprint, jsonable, read_json
 from .contracts import EvidenceMissing, InvalidData
+from .evidence import _time
 from .execution import Order, execute_orders, plan_orders_with_diagnostics
 from .ledger import Book, apply_events, mark_nav
 from .metrics import daily_net_returns, summarize_returns
@@ -160,7 +161,11 @@ def run_accounts(panel, candidates, accounts, periods, rules, events, out: Path,
                     for (quote_day,code),row in quote_rows.items():
                         if quote_day != day: continue
                         as_of = execution_rules.get(code,{}).get('execution_as_of')
-                        if as_of is None or row['quote_available_at'] > as_of:
+                        try:
+                            available=_time(row.get('quote_available_at'))
+                        except (ValueError,TypeError) as exc:
+                            raise EvidenceMissing('raw quote unavailable at execution close') from exc
+                        if as_of is None or available > as_of:
                             raise EvidenceMissing('raw quote unavailable at execution close')
                         quotes[code] = D(str(row['close']))
                     if any(account_id+'/'+o.order_id in state['consumed'] for o in pending):

@@ -8,6 +8,7 @@ from collections import defaultdict
 from datetime import date
 from decimal import Decimal as D
 from pathlib import Path
+from .config import research_semantics, validate_implemented_semantics
 import re
 
 import numpy as np
@@ -388,7 +389,8 @@ def build_report(run_root: Path, manifest: dict) -> Path:
     try:
         inputs = read_json(bound(runtime['report_inputs']))
         config = runtime['protocol']
-        if manifest.get('business',{}).get('config',config) != config:
+        validate_implemented_semantics(config)
+        if research_semantics(manifest.get('business',{}).get('config',config),'report') != research_semantics(config,'report'):
             raise InvalidData('report protocol differs from upstream business identity')
         if inputs['initial_nav'] != config['portfolio']['initial_cash']:
             raise InvalidData('initial NAV differs from frozen account protocol')

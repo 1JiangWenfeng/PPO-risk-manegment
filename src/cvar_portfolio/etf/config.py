@@ -258,9 +258,104 @@ def require_decisions(config: dict, groups: tuple[str, ...]) -> None:
         raise ProtocolPending(','.join(sorted(set(missing))))
 
 
+FIXED_METRICS = dict(annualization=252,risk_free=0.,std_ddof=1,cvar_level=.95,
+                    cvar_fractional_tail=True,cvar_clip_negative=False,cross_cost_requires_both=True)
+FIXED_FEATURE_EDGES = dict(std_ddof=1,quantile_method='linear',scale_fallback=['range','one'],drawdown_complete=True)
+
+
+def validate_metric_semantics(metrics):
+    """Partial low-level options may omit defaults, but never override them."""
+    for key,value in FIXED_METRICS.items():
+        if key in metrics and metrics[key]!=value:
+            raise InvalidData(f'metrics.{key}: unsupported implemented semantics')
+
+
+def validate_feature_semantics(policy):
+    for key,value in FIXED_FEATURE_EDGES.items():
+        if key in policy and policy[key]!=value:
+            raise InvalidData(f'feature_edges.{key}: unsupported implemented semantics')
+    windows=policy.get('minimum_observations',{})
+    if ('10' in windows and windows['10']!=8) or (10 in windows and windows[10]!=8):
+        raise InvalidData('minimum_observations.10: unsupported unused threshold')
+
+
+def validate_implemented_semantics(config):
+    """Reject advertised options whose alternative algorithms are not implemented.
+
+    Actual tuning inputs (window coverage, sample/resource limits and learner
+    parameters) remain configurable. This guard also serves direct stage APIs.
+    """
+    fixed = {
+        'metrics': FIXED_METRICS,
+        'features': dict(winsor_quantiles=[.01,.99]),
+        'portfolio': dict(candidate_weighting='equal',fixed_cash_fraction=None),
+        'models': dict(huber_floor=.0001,huber_multiplier=1.345,mad_multiplier=1.4826,
+                       rank_levels=5,label_gain=[0,1,2,3,4],earlystop_metric='daily_mean_rank_ic'),
+    }
+    proposals = {
+        'pool_rules': dict(q5_rounding='ceil',tie_break='code_ascending',common_pool='scoreable_with_raw_ret_20'),
+        'feature_edges': FIXED_FEATURE_EDGES,
+        'execution_rules': dict(reset_at_evaluation_boundary=True,fixed_requested_units=True,sell_before_buy=True,
+                                buy_order='code_ascending',insufficient_cash='reject_entire_order',missing_valuation='stop_account'),
+        'split_edges': dict(earlystop_start_month=7,assumed_available_time='18:00:00',timezone='Asia/Shanghai'),
+        'model_details': dict(daily_equal_weight=True,constant_prediction_ic=0.,
+                              lambdarank_truncation_level=10,sigmoid=1.,lambdarank_norm=True),
+        'statistics_rules': dict(cash_absolute_tolerance=1e-6,cash_relative_tolerance=1e-10),
+        'resource_limits': dict(serial_models=True),
+        'output_contract': dict(schema_version=1,labels_separate=True,forward_versions_only=True),
+    }
+    for section,fields in fixed.items():
+        for key,value in fields.items():
+            if config.get(section,{}).get(key) != value:
+                raise InvalidData(f'{section}.{key}: unsupported implemented semantics')
+    for group,fields in proposals.items():
+        for key,value in fields.items():
+            if config.get('proposed',{}).get(group,{}).get('values',{}).get(key) != value:
+                raise InvalidData(f'proposed.{group}.{key}: unsupported implemented semantics')
+    windows=config['proposed']['feature_edges']['values']['minimum_observations']
+    # ret_10 uses endpoints, not a rolling-mean coverage threshold.
+    if windows.get('10') != 8:
+        raise InvalidData('minimum_observations.10: unsupported unused threshold')
+    if any(type(windows.get(str(n))) is not int or not 1 <= windows[str(n)] <= n for n in (5,20,60)):
+        raise InvalidData('invalid feature minimum_observations')
+
+
+def research_semantics(config, stage):
+    """Stable, cumulative research definitions needed by a dependency stage.
+
+    Mode, switches, approvals, paths and resource limits are operational. Source
+    bytes and provenance are checked independently. Never compare full config
+    fingerprints across training, frozen inference and account evaluation.
+    """
+    stages=('data','features','train','candidates','backtest','report')
+    if stage not in stages: raise InvalidData('unknown research semantics stage')
+    sections=['calendar']; groups=[]
+    index=stages.index(stage)
+    if index>=1:
+        sections+=['features','labels']; groups+=['feature_edges','pool_rules']
+    if index>=2:
+        sections+=['models']; groups+=['split_edges','model_details']
+    if index>=3: sections+=['portfolio']; groups+=['output_contract']
+    if index>=4: sections+=['metrics']; groups+=['execution_rules']
+    if index>=5: groups+=['statistics_rules']
+    try:
+        payload=dict(schema_version=config['schema_version'],
+                     sections={name:config[name] for name in sections},
+                     proposed={name:config['proposed'][name]['values'] for name in groups})
+        payload=json.loads(json.dumps(payload,sort_keys=True,allow_nan=False))
+        if 'model_details' in payload['proposed']:
+            payload['proposed']['model_details'].pop('threads',None)
+        if 'output_contract' in payload['proposed']:
+            payload['proposed']['output_contract'].pop('source',None)
+        return payload
+    except (KeyError,TypeError,ValueError) as exc:
+        raise InvalidData('missing or invalid research semantics') from exc
+
+
 def _validate(config):
     _shape(config, _SCHEMA, 'protocol')
-    # Only core scope invariants are fixed here. YAML owns all other numeric values.
+    # Core scope and currently fixed algorithms must match executable semantics.
+    validate_implemented_semantics(config)
     invariants = {
         'calendar': {'warmup_year': 2016, 'train_start': '2017-01-01',
                      'cutoff_years': [2020, 2021, 2022, 2023],

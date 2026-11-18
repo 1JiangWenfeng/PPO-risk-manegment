@@ -28,7 +28,8 @@ import polars as pl
 import psutil
 from scipy.stats import rankdata
 
-from .config import MODE_DECISION_GROUPS, protocol_fingerprint, require_decisions
+from .config import (MODE_DECISION_GROUPS, protocol_fingerprint, require_decisions,
+                     research_semantics, validate_implemented_semantics)
 from .contracts import EvidenceMissing, FEATURE_NAMES, InvalidData, ProtocolPending
 from .evidence import TRAINING_REQUIREMENTS, _date, _time, validate_evidence
 from .models import fit_model, huber_delta, load_model, predict_model, save_model
@@ -419,7 +420,23 @@ def _registry_hash(registry):
     return _digest({key:value for key,value in registry.items() if key not in ('registry_hash','artifact_root')})
 
 
+def require_registry_semantics(registry, config=None):
+    """Verify bound training definitions using metadata only, before inference.
+
+    No training receipt, fit/earlystop rows or label files are reopened here.
+    Legacy registries without this binding require explicit regeneration.
+    """
+    semantics=registry.get('research_semantics')
+    if (not isinstance(semantics,dict)
+            or registry.get('identity',{}).get('research_semantics_hash')!=_digest(semantics)
+            or registry.get('registry_hash')!=_registry_hash(registry)):
+        raise InvalidData('registry research semantics binding missing or changed')
+    if config is not None and semantics!=research_semantics(config,'train'):
+        raise InvalidData('frozen registry: incompatible research semantics')
+
+
 def _validate_registry(registry, *, all_artifacts=True):
+    require_registry_semantics(registry)
     try:
         root = Path(registry['artifact_root']).resolve()
         stored = json.loads((root/'registry.json').read_text(encoding='utf-8'))
@@ -474,6 +491,7 @@ def fit_annual(version: dict, features: pl.DataFrame, labels: pl.DataFrame,
     started = datetime.now(timezone.utc)
     clock = time.monotonic()
     _check_protocol_semantics(config)
+    validate_implemented_semantics(config)
     # Protocol approval is checked before processing any real observations.
     if config.get('input_kind') == 'real':
         if config.get('mode') != 'real_train' or not config.get('real_training_enabled'):
@@ -522,7 +540,8 @@ def fit_annual(version: dict, features: pl.DataFrame, labels: pl.DataFrame,
     identity = dict(version={k:str(v) if isinstance(v,date) else v for k,v in version.items()},
                     feature_hash=feature_hash,label_hash=label_hash,calendar_hash=calendar_hash,
                     config_hash=fingerprint,evidence_hash=_evidence_hash(admitted),source_hashes=admitted['source_hashes'],
-                    implementation_hash=_implementation_hash())
+                    implementation_hash=_implementation_hash(),
+                    research_semantics_hash=_digest(research_semantics(config,'train')))
     out = Path(out).resolve()
     destination = out/f"version-{version['version_year']}"
     if destination.exists():
@@ -566,6 +585,7 @@ def fit_annual(version: dict, features: pl.DataFrame, labels: pl.DataFrame,
                 library_versions={'lightgbm':booster.etf_metadata['lightgbm_version']},
                 learner_metadata=booster.etf_metadata)
         registry = dict(schema_version=1,status='completed',**identity['version'],identity=identity,
+                        research_semantics=research_semantics(config,'train'),
                         artifact_root=str(destination),models=arm_metadata,processor_path='processor.json',
                         processor_hash=processor_hash,processor_fit_key_hash=processor['__meta__']['fit_key_hash'],
                         delta=delta,feature_names=list(INPUT_NAMES),fit_key_hash=fit_hash,earlystop_key_hash=early_hash,

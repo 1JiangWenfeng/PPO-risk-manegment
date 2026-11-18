@@ -15,7 +15,8 @@ import polars as pl
 import psutil
 
 from .artifacts import atomic_json, contained, fingerprint, jsonable, read_json, sha256, validate_manifest
-from .config import MODE_DECISION_GROUPS, MODES, REPOSITORY_ROOT, require_decisions
+from .config import (MODE_DECISION_GROUPS, MODES, REPOSITORY_ROOT, require_decisions,
+                     research_semantics, _validate)
 from .contracts import EvidenceMissing, InvalidData, ProtocolPending
 from .candidates import common_pool, select_candidates
 from .data import read_quotes, build_analysis_prices
@@ -24,7 +25,7 @@ from .features import compute_features
 from .labels import build_labels
 from .splits import annual_schedule
 from .universe import eligibility, representative_step
-from .walkforward import fit_annual, frame_hash, score_frozen, _evidence_hash
+from .walkforward import fit_annual, frame_hash, score_frozen, _evidence_hash, require_registry_semantics
 from .account_runner import run_accounts, save_checkpoint, load_checkpoint
 from . import synthetic
 
@@ -47,6 +48,7 @@ def build_accounts() -> list[dict]:
 
 
 def _gate(stage, config, mode, inputs):
+    _validate(config)
     if stage not in STAGES or mode not in MODES: raise InvalidData('unknown stage or mode')
     if mode=='synthetic':
         if inputs: raise InvalidData('synthetic generates its own fixtures; external inputs forbidden')
@@ -131,13 +133,43 @@ def _require_real_dependencies(root,manifest,stack=()):
             _require_real_registry(_registry(contained(root/'train',record['path'])))
 
 
-def _external_files(inputs, mode):
+def _require_dependency_semantics(root, manifest, config, stack=()):
+    """Check the entire dependency closure before artifact reads or cache return."""
+    stage=manifest.get('stage')
+    expected=research_semantics(config,stage)
+    actual=research_semantics(manifest.get('business',{}).get('config',{}),stage)
+    if actual!=expected:
+        raise InvalidData(f'{stage}: incompatible research semantics')
+    for name in manifest.get('dependencies',{}):
+        if name in stack: raise InvalidData('cyclic stage dependency')
+        _require_dependency_semantics(root,read_json(contained(root,name)),config,stack+(name,))
+    if stage=='train' and config.get('input_kind')=='real':
+        for record in read_json(root/'train/registries.json')['registries']:
+            require_registry_semantics(_registry(contained(root/'train',record['path'])),config)
+    if stage=='candidates' and manifest.get('mode')=='final_score':
+        # Preserve external model admission when a later backtest/report walks
+        # through a frozen-scoring manifest, including legacy cached stages.
+        models=manifest.get('model_registries',{})
+        if len(models)!=1: raise InvalidData('frozen dependency lacks bound model registry')
+        for name,digest in models.items():
+            if (manifest.get('external_files',{}).get(name)!=digest
+                    or manifest.get('input_hashes',{}).get('frozen_registry')!=digest
+                    or sha256(Path(name))!=digest):
+                raise InvalidData('frozen dependency model registry binding changed')
+            registry=_registry(Path(name))
+            _require_real_registry(registry)
+            require_registry_semantics(registry,config)
+
+
+def _external_files(inputs, mode, config=None):
     files={str(path.resolve()):sha256(path) for path in inputs.values()}
     if mode=='final_score' and 'frozen_registry' in inputs:
         path=inputs['frozen_registry']; registry=_registry(path)
         if registry.get('version_year')!=2023 or registry.get('kind')!='final_frozen':
             raise InvalidData('only frozen 2023 inference artifacts allowed')
         _require_real_registry(registry)
+        if config is None: raise InvalidData('frozen scoring requires current protocol semantics')
+        require_registry_semantics(registry,config)
         # The dedicated inference set deliberately excludes fit/earlystop,
         # workers, split diagnostics and training runtime files.
         names=['processor.json']+[name for arm in ('huber','mse','lambdarank')
@@ -285,7 +317,9 @@ def _candidates(root,config,inputs,work,mode,identity):
         registries=[_registry(root/'train'/r['path']) for r in read_json(root/'train/registries.json')['registries']]
         if mode!='synthetic': registries=[r for r in registries if r['kind']=='development']
     if mode!='synthetic':
-        for registry in registries: _require_real_registry(registry)
+        for registry in registries:
+            _require_real_registry(registry)
+            require_registry_semantics(registry,config)
     periods={'development':[d.isoformat() for d in cal if date(2021,1,1)<=d<date(2024,1,1)],
              'final':[d.isoformat() for d in cal if date(2024,1,1)<=d<=date(2026,9,30)]}
     if mode=='synthetic': periods={'development':provenance['evaluation_dates']}
@@ -425,6 +459,7 @@ def run_stage(stage: str, config: dict, input_paths: dict[str,Path], out: Path, 
         if not path.exists(): raise EvidenceMissing(f'missing prerequisite {dependency}')
         dependency_manifest=read_json(path)
         if mode not in ('synthetic','audit'): _require_real_dependencies(root,dependency_manifest)
+        _require_dependency_semantics(root,dependency_manifest,config)
         if mode=='final_score' and dependency_manifest['mode']!='final_score':
             raise InvalidData('final_score requires a separate label-free feature/data run')
         validate_manifest(root,dependency_manifest); dependencies[path.name]=sha256(path)
@@ -433,7 +468,7 @@ def run_stage(stage: str, config: dict, input_paths: dict[str,Path], out: Path, 
             raise EvidenceMissing('real stage cannot consume generated synthetic lineage')
     input_hashes=_inputs_hash(inputs)
     # Admission must run even when a completed stage is restored from cache.
-    external_files=_external_files(inputs,mode)
+    external_files=_external_files(inputs,mode,config)
     implementation=_implementation()
     if stage=='report':
         implementation['source'].update({name:sha256(Path(__file__).with_name(name+'.py'))
@@ -476,6 +511,8 @@ def run_stage(stage: str, config: dict, input_paths: dict[str,Path], out: Path, 
         business=business,input_hashes=input_hashes,dependencies=dependencies,outputs={},attempts=attempts,
         attempt_id=attempt_id,started_at=datetime.now(timezone.utc).isoformat(),errors=[],resources={})
     manifest['external_files']=external_files
+    if stage=='candidates' and mode=='final_score' and 'frozen_registry' in inputs:
+        manifest['model_registries']={str(inputs['frozen_registry'].resolve()):input_hashes['frozen_registry']}
     atomic_json(manifest_path,manifest); start=clock.monotonic()
     try:
         if stage=='audit':

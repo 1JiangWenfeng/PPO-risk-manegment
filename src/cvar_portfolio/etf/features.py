@@ -3,6 +3,7 @@ from math import isfinite
 import numpy as np
 import polars as pl
 from .contracts import FEATURE_NAMES, InvalidData
+from .config import validate_feature_semantics
 from .evidence import _date, _time
 
 
@@ -40,6 +41,7 @@ def compute_features(panel: pl.DataFrame, universe: pl.DataFrame, calendar, poli
     event mapping was known by the cutoff. Missing quotes do not break them;
     late endpoints remain unavailable. All outputs retain missing values.
     """
+    validate_feature_semantics(policy)
     required = {'trade_date','ts_code','signal_as_of','price_available_at','return_valid','total_return_close','high','low','close','amount_cny'}
     if not required <= set(panel.columns) or not {'trade_date','ts_code'} <= set(universe.columns):
         raise InvalidData('feature inputs lack required fields')

@@ -118,6 +118,10 @@ def build_analysis_prices(panel: pl.DataFrame, evidence: pl.DataFrame) -> pl.Dat
             as_of=_time(row.get('signal_as_of') or available)
             if available>as_of: raise ValueError('quote unavailable at signal cutoff')
         except (ValueError,TypeError) as exc: raise EvidenceMissing(str(exc)) from exc
+        # Raw execution prices need their own availability clock. A fallback
+        # certificate cannot make a quote usable before the certificate was known;
+        # adjustment/identity evidence delays only the analysis price below.
+        raw_available=max([available] + availability_known_at)
         req=pl.DataFrame([dict(ts_code=row['ts_code'],date=day,requirement=r,signal_as_of=as_of) for r in TRAINING_REQUIREMENTS])
         checked=validate_evidence(evidence,req)
         failed=checked.filter(pl.col('status')!='verified')
@@ -134,7 +138,7 @@ def build_analysis_prices(panel: pl.DataFrame, evidence: pl.DataFrame) -> pl.Dat
         if not math.isfinite(total_return_close): raise InvalidData('nonfinite certified analysis price')
         event_reason=row.get('event_invalid_reason')
         mapping_available=max(_time(v) for v in checked.filter(pl.col('requirement').is_in(['adjustment','corporate_actions']))['known_at'].to_list())
-        result.append(dict(row,total_return_close=None if event_reason else total_return_close,price_available_at=available,event_mapping_available_at=None if event_reason else mapping_available,return_valid=not bool(event_reason),return_invalid_reason=event_reason))
+        result.append(dict(row,quote_available_at=raw_available,total_return_close=None if event_reason else total_return_close,price_available_at=available,event_mapping_available_at=None if event_reason else mapping_available,return_valid=not bool(event_reason),return_invalid_reason=event_reason))
     if not result:
-        return panel.with_columns(pl.lit(None,dtype=pl.Float64).alias('total_return_close'),pl.lit(None,dtype=pl.Datetime('us','UTC')).alias('price_available_at'),pl.lit(None,dtype=pl.Datetime('us','UTC')).alias('event_mapping_available_at'),pl.lit(False).alias('return_valid'),pl.lit(None,dtype=pl.String).alias('return_invalid_reason'))
+        return panel.with_columns(pl.lit(None,dtype=pl.Datetime('us','UTC')).alias('quote_available_at'),pl.lit(None,dtype=pl.Float64).alias('total_return_close'),pl.lit(None,dtype=pl.Datetime('us','UTC')).alias('price_available_at'),pl.lit(None,dtype=pl.Datetime('us','UTC')).alias('event_mapping_available_at'),pl.lit(False).alias('return_valid'),pl.lit(None,dtype=pl.String).alias('return_invalid_reason'))
     return pl.DataFrame(result,infer_schema_length=None)
