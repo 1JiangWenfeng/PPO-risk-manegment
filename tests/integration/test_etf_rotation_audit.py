@@ -53,6 +53,34 @@ def test_audit_run_json_contract(tmp_path):
     (tmp_path/'account.json').write_text(json.dumps(r,default=encode))
     with pytest.raises(ValueError): audit_run(tmp_path)
 
+
+def test_disk_audit_retains_groups_first_observed_after_row100(tmp_path):
+    from datetime import timedelta
+    from cvar_portfolio.etf.artifacts import atomic_json
+    from cvar_portfolio.etf_rotation.evaluation import evaluate_account
+    days=[A+timedelta(days=i) for i in range(130)]
+    m={S:{'a':dict(price=D(10),observed=True,valid=True,tradable=True,asset_type='equity',group_id='old')}}
+    for i,d in enumerate(days):
+        m[d]={'a':dict(price=D(9),observed=True,valid=True,tradable=True,asset_type='equity',
+                      group_id='old' if i<105 else 'late_group')}
+    s=pl.DataFrame({'signal_date':[S],'execute_date':[A]})
+    n={S:A,**{d:d+timedelta(days=1) for d in days}}
+    r=simulate_rotation(days,s,m,{S:{'a':D(1)}},D(100),D('.0005'),D('1'),n)
+    assert r['failure'] is None
+    atomic_json(tmp_path/'account.json',r)
+    atomic_json(tmp_path/'audit-inputs.json',dict(initial_cash='100',cost='.0005',unit_step='1',days=days,
+        market=[dict(date=d,quotes=q) for d,q in m.items()],schedule=s.to_dicts(),
+        next_date=[dict(date=d,next_date=e) for d,e in n.items()]))
+    evaluate_account(pl.DataFrame(r['ledger'],infer_schema_length=None),100,
+        fills=pl.DataFrame(r['fills']),positions=pl.DataFrame(r['positions']),
+        diagnostics=pl.DataFrame(r['diagnostics'])).write_parquet(tmp_path/'metrics.parquet')
+    assert audit_run(tmp_path)['metrics_audit']=='passed'
+    # Complete schema inference must not weaken rejection of a real missing group.
+    r['ledger'][110]['actual_groups']={}
+    atomic_json(tmp_path/'account.json',r)
+    with pytest.raises(ValueError,match='held groups'):
+        audit_run(tmp_path)
+
 def test_cash_shortage_priority_and_deleted_rejection():
     market={S:{c:dict(price=D(10),observed=True,valid=True,tradable=True,asset_type='equity',group_id=c) for c in ['a','b']},A:{c:dict(price=D(20),observed=True,valid=True,tradable=True,asset_type='equity',group_id=c) for c in ['a','b']}}
     s=pl.DataFrame({'signal_date':[S],'execute_date':[A]}); nxt={S:A,A:B}

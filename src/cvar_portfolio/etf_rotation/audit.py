@@ -304,10 +304,12 @@ def audit_run(run_root: Path) -> dict:
     if account.get('failure') is not None: raise ValueError('incomplete account cannot pass audit')
     market={date.fromisoformat(r['date']):{c:dict(q,price=_decimal(q['price']) if q.get('price') is not None else None) for c,q in r['quotes'].items()} for r in frozen['market']}
     tables={k:[_dates(r) for r in account[k]] for k in ('orders','fills','positions','ledger','diagnostics')}
-    result=replay_account(*(pl.DataFrame(tables[k]) for k in ('orders','fills','positions','ledger')),
+    # Dynamic nested group/target keys may first occur after row 100. A sampled
+    # schema silently drops those keys, so infer across the complete account.
+    result=replay_account(*(pl.DataFrame(tables[k],infer_schema_length=None) for k in ('orders','fills','positions','ledger')),
         _decimal(frozen['initial_cash']),_decimal(frozen['cost']),market,
         pl.DataFrame([_dates(r) for r in frozen['schedule']]),
-        diagnostics=pl.DataFrame([_dates(r) for r in account['diagnostics']]),
+        diagnostics=pl.DataFrame([_dates(r) for r in account['diagnostics']],infer_schema_length=None),
         next_date={date.fromisoformat(r['date']):date.fromisoformat(r['next_date']) for r in frozen['next_date']},
         unit_step=_decimal(frozen['unit_step']),days=[date.fromisoformat(d) for d in frozen['days']],
         metrics=pl.read_parquet(root/'metrics.parquet'))
