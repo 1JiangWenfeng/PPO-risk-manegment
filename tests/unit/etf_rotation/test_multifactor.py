@@ -62,3 +62,35 @@ def test_training_maturity_and_future_label_invariance(kind):
     _,a=fit_predict(train,prediction,kind,CONFIG)
     _,b=fit_predict(changed,prediction,kind,CONFIG)
     np.testing.assert_array_equal(a,b)
+
+
+def test_first_prediction_year_includes_previous_december_signal(tmp_path):
+    from cvar_portfolio.etf_rotation.multifactor_run import annual_predictions
+    start=date(2019,1,1)
+    dates=[start+timedelta(days=i*7) for i in range(40)]+[date(2020,12,28),date(2020,12,31),date(2021,1,8)]
+    rows=[]
+    for i,d in enumerate(dates):
+        for g in range(3):
+            rows.append(dict(signal_date=d,execute_date=(date(2021,1,4) if d==date(2020,12,31) else d+timedelta(days=1)),
+                label_exit=d+timedelta(days=7),group_id=str(g),label=(i+g)%7/100,
+                **{f:(i+g+j)%11/20-.25 for j,f in enumerate(FEATURES)}))
+    table=pl.DataFrame(rows)
+    config=dict(CONFIG,prediction_years=[2021])
+    pred,fits=annual_predictions(table,config,tmp_path)
+    assert len(fits)==2
+    assert all(r['fit_as_of']==date(2020,12,31) and r['last_label_exit']<date(2020,12,31) for r in fits)
+    assert pred['signal_date'].min()==date(2020,12,31)
+    assert pred.height==18  # Two dates, three groups, three methods.
+
+
+def test_model_scores_preserve_the_original_positive_momentum_filter():
+    from cvar_portfolio.etf_rotation.multifactor_run import score_table
+    from cvar_portfolio.etf_rotation.signals import SCORE_SCHEMA
+    d=date(2021,1,8)
+    base=pl.DataFrame([dict(date=d,group_id=g,return60=r,vol60=.01,score=0.,valid=True,reason='valid')
+        for g,r in [('positive',.1),('negative',-.1)]],schema=SCORE_SCHEMA)
+    prediction=pl.DataFrame([dict(signal_date=d,group_id=g,prediction=p,method='ridge')
+        for g,p in [('positive',-100.),('negative',100.)]])
+    actual=score_table(base,prediction,'ridge')
+    assert actual['return60'].to_list()==base['return60'].to_list()
+    assert actual['score'].to_list()==[-100.,100.]
