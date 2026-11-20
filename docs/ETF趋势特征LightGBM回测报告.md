@@ -80,7 +80,7 @@ M0相对B4有456个交易日的股票目标代码集合不同；M1与M0的股票
 **目标历史情景CVaR**：M1按各调仓信号可用252日历史收益计算，年度预算2021/2022/2023分别为2.028510%/1.980647%/1.905881%。152次调仓中8次缩放，s最小0.821040，四分位数/中位数/上四分位数/最大值均为1；目标超限0/152。
 **成交后历史情景CVaR**：用实际成交后持仓对同组历史情景复核，超限0/152。跨期最大目标CVaR为2.028510%，最大成交后CVaR为1.927613%；每次仍逐日与自己的年度预算比较，不能用跨期最大值代替逐次验收。
 **实现日收益CVaR**：M0/M1分别为1.301848%/1.292355%，是727日实际净收益序列的事后尾部指标；与调仓历史情景估计及预算不是同一统计对象。零目标/成交后超限不保证未来或所有持有日风险。
-独立审计重建152组场景、152个账户前缀及152次最大缩放证书；两账户各727日、771笔订单/成交，全期及逐年持久化绩效重算通过。数量/现金/净值账本最大对账误差约1.05e−21与1.49e−21，属于十进制数值尾差。
+独立审计重建152组场景、152个账户前缀及152次最大缩放证书；两账户各727日、771条订单及对应执行回执（708条成交、63条拒单），全期及逐年持久化绩效重算通过。数量/现金/净值账本最大对账误差约1.05e−21与1.49e−21，属于十进制数值尾差。
 
 ## 7. 工程验收与证据
 
@@ -91,7 +91,7 @@ M0相对B4有456个交易日的股票目标代码集合不同；M1与M0的股票
 
 - [B冻结设计](superpowers/specs/2026-11-20-etf-trend-ml-design.md) 与 [固定配置](../configs/etf-rotation-trend-ml.json)。
 - [生产根清单](../artifacts/etf-industry-rotation/trend-ml-v1/manifest.json)、[原始完整报告](../artifacts/etf-industry-rotation/trend-ml-v1/report.md)、[汇总](../artifacts/etf-industry-rotation/trend-ml-v1/summary.json)、[训练证据](../artifacts/etf-industry-rotation/trend-ml-v1/training/fits.json)。
-- [预检冻结](../artifacts/etf-industry-rotation/trend-ml-preflight-v1/freeze.json)、[生产前独立审计](../artifacts/etf-industry-rotation/trend-ml-v1/independent-audit.json)。
+- [预检冻结](../artifacts/etf-industry-rotation/trend-ml-preflight-v1/freeze.json)、[封存前独立审计](../artifacts/etf-industry-rotation/trend-ml-v1/independent-audit.json)。
 - [完成态独立CLI日志](../artifacts/etf-industry-rotation/trend-ml-engineering-evidence-v1/task-3-independent-audit.log)、[本轮工程交付记录](../artifacts/etf-industry-rotation/trend-ml-engineering-evidence-v1/task-3-report.md)。工程证据由控制器完整归档；本地忽略产物不随Git提交。
 
 ## 8. 图表与局限
