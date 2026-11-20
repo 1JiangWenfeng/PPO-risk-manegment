@@ -51,11 +51,11 @@ D:/python/python.exe scripts/run_etf_rotation_cluster.py --config configs/etf-ro
 D:/python/python.exe scripts/audit_etf_rotation_cluster.py --run artifacts/etf-industry-rotation/cluster-v1
 ```
 - [x] 有限两个真实账户、0训练；真实失败先保留报告，技术修复审查后新目录同配置重试。独立完成态CLI只读，日志在工程记录目录。
-- [ ] 读取实际绩效、聚类诊断和风险，检查图；写中文报告并审查。披露净夏普与CVaR共同改善/取舍、置信区间、拒单、仓位、数据口径。不得预设改善或追加候选。
-- [ ] 同步知识方法版本及README，核对本轮追加与原dirty字节；工程证据整树SHA核验归档至artifacts/etf-industry-rotation/cluster-engineering-evidence-v1/，完整保留；核验链接、保留现有分支，不推送合并。
+- [x] 读取实际绩效、聚类诊断和风险，检查图；写中文报告并审查。披露净夏普与CVaR共同改善/取舍、置信区间、拒单、仓位、数据口径。不得预设改善或追加候选。
+- [x] 同步知识方法版本及README，核对本轮追加与原dirty字节；工程证据整树SHA核验归档至artifacts/etf-industry-rotation/cluster-engineering-evidence-v1/，完整保留；核验链接、保留现有分支，不推送合并。
 
 ## 验收记录
-计划自查完成：输入、集合、失败边界、风险、3固定比较与交付覆盖齐全。任务1/2及Task3真实运行完成；维护/交付审查与完整归档收尾中。用户执行授权已在本轮给出。
+计划自查完成：输入、集合、失败边界、风险、3固定比较与交付覆盖齐全。任务1—3、维护/交付审查及完整归档全部完成。用户执行授权已在本轮给出。
 
 
 
@@ -66,4 +66,4 @@ D:/python/python.exe scripts/audit_etf_rotation_cluster.py --run artifacts/etf-i
 - 一次正式预检通过：727日、152信号、5560报价核对。一次固定生产两账户完成、0拟合，封存193项输出；完成态只读CLI再次通过，未修改封存目录。生产无失败或技术重试。
 - G0/G1夏普0.03989/−0.10272，实现日CVaR95为1.27296%/1.27366%，三固定比较均未共同改善，配对区间均含0。4/152期选券改变；不改阈值、不追加候选。
 - G1降仓6次，最小s=0.852408，目标/成交后历史情景超限均0/152；保留实际拒单、未知分类、已看开发期及未认证标记。三张图已查看；详细结果见../../ETF滚动聚类去重回测报告.md。
-- 交付维护审查、原dirty字节检查及工程证据整树归档按最后清单执行；不推送或合并。
+- 最终交付审查通过，无Critical/Important/Minor发现；44个工程文件整树SHA核验迁移归档、零删除。归档后18个链接、193项封存输出和84个实现文件哈希再次核验通过；五个维护文件的原working/HEAD字节及仅追加提交均验证保持。完整证据与最终检查见artifacts/etf-industry-rotation/cluster-engineering-evidence-v1/archive-manifest.json。保留现有分支，不推送或合并。
