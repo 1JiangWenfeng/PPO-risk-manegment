@@ -130,3 +130,61 @@ def test_rejects_short_legacy_reference_even_with_matching_manifest(sample):
     atomic_json(roots['b4']/'manifest.json',manifest)
     cfg['sources']['b4']['manifest_sha256']=sha256(roots['b4']/'manifest.json')
     with pytest.raises(ValueError,match='account_dates'): report(out,cfg,roots)
+
+
+def _windows_reference(sample, arm):
+    from cvar_portfolio.etf.artifacts import read_json
+    out,cfg,roots,paths=sample
+    root=roots[arm.lower()]
+    manifest=read_json(root/'manifest.json')
+    manifest['outputs']={k.replace('/','\\'):v for k,v in manifest['outputs'].items()}
+    atomic_json(root/'manifest.json',manifest)
+    cfg['sources'][arm.lower()]['manifest_sha256']=sha256(root/'manifest.json')
+    return root,manifest
+
+
+@pytest.mark.parametrize('arm',['B4','B6'])
+def test_windows_manifest_output_keys_load(sample,arm):
+    from cvar_portfolio.etf_rotation.trend_report import _load
+    out,cfg,roots,paths=sample
+    root,_=_windows_reference(sample,arm)
+    account,frozen,metrics=_load(root,arm,cfg,True)
+    assert len(account['ledger'])==4 and frozen['days'][0]==cfg['start']
+    assert metrics.height==2
+
+
+@pytest.mark.parametrize('arm',['B4','B6'])
+@pytest.mark.parametrize('name',['account.json','metrics.parquet','audit-inputs.json'])
+def test_windows_manifest_still_rejects_changed_output(sample,arm,name):
+    from cvar_portfolio.etf_rotation.trend_report import _load
+    out,cfg,roots,paths=sample
+    root,_=_windows_reference(sample,arm)
+    target=paths[arm]/name
+    target.write_bytes(target.read_bytes()+b' ')
+    with pytest.raises(ValueError,match='reference_output_changed'):
+        _load(root,arm,cfg,True)
+
+
+def test_mixed_separator_manifest_conflict_is_rejected(sample):
+    from cvar_portfolio.etf_rotation.trend_report import _load
+    out,cfg,roots,paths=sample
+    root,manifest=_windows_reference(sample,'B4')
+    key=paths['B4'].name+'/account.json'
+    manifest['outputs'][key]=sha256(paths['B4']/'account.json')
+    atomic_json(root/'manifest.json',manifest)
+    cfg['sources']['b4']['manifest_sha256']=sha256(root/'manifest.json')
+    with pytest.raises(ValueError,match='reference_output_duplicate'):
+        _load(root,'B4',cfg,True)
+
+
+@pytest.mark.parametrize('key',['','.',r'..\outside',r'C:\outside',r'C:outside',r'\outside','/outside'])
+def test_illegal_reference_output_key_is_rejected(sample,key):
+    from cvar_portfolio.etf_rotation.trend_report import _load
+    from cvar_portfolio.etf.artifacts import read_json
+    out,cfg,roots,paths=sample
+    root=roots['b4']; manifest=read_json(root/'manifest.json')
+    manifest['outputs'][key]='0'*64
+    atomic_json(root/'manifest.json',manifest)
+    cfg['sources']['b4']['manifest_sha256']=sha256(root/'manifest.json')
+    with pytest.raises(ValueError,match='reference_output_key'):
+        _load(root,'B4',cfg,True)

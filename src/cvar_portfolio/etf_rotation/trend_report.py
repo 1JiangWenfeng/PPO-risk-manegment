@@ -1,12 +1,12 @@
 """Fixed, descriptive trend comparisons from completed persisted accounts only."""
 from datetime import date
 from decimal import Decimal
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import json
 import warnings
 import numpy as np
 import polars as pl
-from ..etf.artifacts import read_json, atomic_json, sha256
+from ..etf.artifacts import read_json, atomic_json, sha256, contained
 from .risk_report import paired_intervals
 
 PAIRS = [('T0', 'B4'), ('T1', 'T0'), ('T1', 'B6')]
@@ -35,6 +35,23 @@ def _clean(x):
     return x
 
 
+def _reference_outputs(root, outputs):
+    """Normalize historical Windows/POSIX keys without accepting aliases."""
+    normalized = {}
+    for relative, expected in outputs.items():
+        if not isinstance(relative, str):
+            raise ValueError('reference_output_key')
+        path = PureWindowsPath(relative)
+        if not path.parts or path.root or path.drive or '..' in path.parts:
+            raise ValueError('reference_output_key:'+relative)
+        contained(root, relative)
+        key = path.as_posix()
+        if key in normalized:
+            raise ValueError('reference_output_duplicate:'+key)
+        normalized[key] = expected
+    return normalized
+
+
 def _load(root, arm, cfg, legacy):
     dest = root / (arm+'__cost_0.0005')
     if legacy:
@@ -44,9 +61,10 @@ def _load(root, arm, cfg, legacy):
         binding = cfg['sources'][arm.lower()]['manifest_sha256']
         if sha256(root/'manifest.json') != binding:
             raise ValueError('manifest_changed')
+        outputs = _reference_outputs(root, manifest['outputs'])
         for name in ['account.json', 'metrics.parquet', 'audit-inputs.json']:
             rel = dest.name+'/'+name
-            if manifest['outputs'].get(rel) != sha256(dest/name):
+            if outputs.get(rel) != sha256(dest/name):
                 raise ValueError('reference_output_changed:'+rel)
     else:
         state = read_json(dest/'status.json')
