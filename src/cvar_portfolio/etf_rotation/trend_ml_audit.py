@@ -7,7 +7,6 @@ import pandas as pd
 import polars as pl
 from ..etf.artifacts import read_json, sha256
 from . import trend_ml
-from .multifactor import training_rows
 from .trend_audit import (_require, _close, _signal_rebuild, _check_table,
                           _price_window, _weights, _compare_weights, audit_accounts)
 
@@ -41,7 +40,14 @@ def audit_training(out, cfg, samples):
     for i,year in enumerate(cfg['prediction_years']):
         live=samples.filter(pl.col('execute_date').dt.year()==year)
         asof=live['signal_date'].min()
-        train=training_rows(samples,asof,date.fromisoformat(cfg['training_start']))
+        # Independent row-wise frozen predicates, preserving original ordered rows.
+        start=date.fromisoformat(cfg['training_start'])
+        expected_indices=[i for i,r in enumerate(samples.to_dicts()) if r['signal_date']>=start
+                  and r['signal_date']<asof and r['label_exit'] is not None
+                  and r['label_exit']<asof and r['label'] is not None]
+        train=samples[expected_indices]
+        persisted=pl.read_parquet(folder/f'train-{year}.parquet')
+        _require(persisted.select(trend_ml.KEYS).equals(train.select(trend_ml.KEYS)), 'train_ordered_keys')
         _require(train['label_exit'].max()<asof,'matured_boundary')
         _require(pl.read_parquet(folder/f'train-{year}.parquet').equals(train),'train_slice')
         _require(pl.read_parquet(folder/f'predict-{year}.parquet').equals(live),'prediction_keys')

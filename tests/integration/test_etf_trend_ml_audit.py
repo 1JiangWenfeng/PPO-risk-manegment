@@ -93,3 +93,38 @@ def test_full_independent_score_target_and_account_audit(tmp_path,monkeypatch):
     path=out/'scores-ml.parquet'
     pl.read_parquet(path).with_columns(pl.lit(99.).alias('score')).write_parquet(path)
     with pytest.raises(ValueError,match='scores'): audit.audit_ml_run(out,cfg,out)
+
+
+def test_faulty_production_training_selector_is_independently_rejected(tmp_path,monkeypatch):
+    cfg=json.loads(model._FIXED_JSON); table=samples()
+    correct=model.training_rows
+    # A plausible production bug silently drops an otherwise mature row.
+    monkeypatch.setattr(model,'training_rows',lambda *a:correct(*a).slice(1))
+    model.fit_annual(table,cfg,tmp_path/'training')
+    with pytest.raises(ValueError,match='train_ordered_keys'):
+        audit.audit_training(tmp_path,cfg,table)
+
+
+def test_report_reuses_frozen_validation_boundary_without_legacy_report(tmp_path,monkeypatch):
+    from test_etf_trend_report import sample
+    from cvar_portfolio.etf_rotation import trend_ml_report as current, trend_report as frozen
+    import copy
+    out,cfg,roots,_=sample.__wrapped__(tmp_path)
+    cfg.update(arms=['M0','M1'],execution_slots={'T0':'M0','T1':'M1'})
+    (out/'training').mkdir()
+    pl.DataFrame(dict(signal_date=[date(2021,1,1)]*2,prediction=[.1,.2],label=[.2,.1])).write_parquet(out/'training/forward-predictions.parquet')
+    assert current._load is frozen._load
+    assert current._clean is frozen._clean and current.classify_delta is frozen.classify_delta
+    snapshot=copy.deepcopy(frozen.PAIRS)
+    original=current._load; calls=[]
+    def record(root,arm,*args):
+        calls.append(arm)
+        return original(root,arm,*args)
+    monkeypatch.setattr(current,'_load',record)
+    monkeypatch.setattr(frozen,'report',lambda *a:pytest.fail('legacy rule report called'))
+    result=current.report(out,cfg,roots)
+    assert calls==['T0','T1','B4','B6'] and frozen.PAIRS==snapshot
+    assert [r['new'] for r in result['comparisons']]==['M0','M1','M1']
+    # Changed source is still rejected by the shared frozen validator.
+    (roots['b4']/'B4__cost_0.0005/account.json').write_text('{}')
+    with pytest.raises(ValueError,match='reference_output_changed'): current.report(out,cfg,roots)

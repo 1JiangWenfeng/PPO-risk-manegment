@@ -7,6 +7,7 @@ import traceback
 from decimal import Decimal
 from ..etf.artifacts import atomic_json, read_json, sha256, fingerprint, contained
 from . import trend_contract
+from .trend_run import verify_freeze, _outputs, _save_failure
 from .trend_ml import load_config, load_data, augment_samples, fit_annual
 from .multifactor_run import score_table
 from .trend_features import build_trend_features
@@ -60,13 +61,8 @@ def identity(config_path,cfg):
         environment=dict(python=platform.python_version(),packages={p:importlib.metadata.version(p) for p in ['numpy','polars','scipy','matplotlib','pandas','joblib','lightgbm']}))
 
 
-def verify_freeze(frozen,current):
-    if (frozen.get('status')!='preflight_passed' or frozen.get('identity_sha256')!=fingerprint(frozen.get('identity',{}))
-        or frozen.get('identity')!=current):
-        raise ValueError('freeze_identity_changed')
-
-
 def _new_output(out):
+    # ROOT belongs to this entry; the legacy helper binds its own module ROOT.
     out=Path(out).resolve(); parent=(ROOT/'artifacts/etf-industry-rotation').resolve()
     if not parent.is_relative_to(ROOT.resolve()) or out==parent or not out.is_relative_to(parent) or out.exists():
         raise ValueError('new_isolated_output required')
@@ -91,35 +87,6 @@ def required_outputs(out):
     names = ['fits.json','forward-predictions.parquet'] + [f'{kind}-{year}.{ext}' for year in [2021,2022,2023] for kind,ext in [('lightgbm','joblib'),('train','parquet'),('predict','parquet'),('weights','parquet')]]
     if any(not (training/name).is_file() for name in names): raise ValueError('required_training_outputs')
     if any(not (out/name).is_file() for name in shared): raise ValueError('required_outputs_missing')
-
-
-def _outputs(out):
-    return {p.relative_to(out).as_posix():sha256(p) for p in sorted(out.rglob('*')) if p.is_file() and p!=out/'manifest.json'}
-
-
-def _save_failure(out, state, original):
-    """Keep the initiating error and every readable hash despite secondary failures."""
-    errors=[]; hashes={}
-    try:
-        for p in sorted(out.rglob('*')):
-            if p==out/'manifest.json': continue
-            try:
-                if p.is_file(): hashes[p.relative_to(out).as_posix()]=sha256(p)
-            except Exception as exc:
-                errors.append(f'hash {p.relative_to(out).as_posix()}: {exc}')
-    except Exception as exc:
-        errors.append(f'output enumeration: {exc}')
-    state.update(outputs=hashes, evidence_errors=errors)
-    try:
-        atomic_json(out/'manifest.json',state)
-    except Exception as exc:
-        errors.append(f'failed manifest persistence: {exc}')
-        # A separately named failure record can survive a manifest-specific error.
-        try:
-            atomic_json(out/'failure.json',state)
-        except Exception as fallback:
-            errors.append(f'failure record persistence: {fallback}')
-    for error in errors: original.add_note(error)
 
 
 def _entry(config_path,out,freeze_path=None):

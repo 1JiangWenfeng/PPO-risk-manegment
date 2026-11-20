@@ -162,14 +162,14 @@ def test_partial_training_failure_preserves_completed_fold(entry_case,monkeypatc
 @pytest.mark.parametrize('fault',['hash','seal'])
 def test_seal_failure_keeps_three_fits_and_two_accounts(entry_case,monkeypatch,fault):
     from cvar_portfolio.etf.artifacts import read_json
-    out,freeze=entry_case; original_sha=m.sha256; original_write=m.atomic_json
+    out,freeze=entry_case; original_outputs=m._outputs; original_write=m.atomic_json
     def fail_hash(path):
-        if fault=='hash' and path.name=='independent-audit.json': raise OSError('injected hash')
-        return original_sha(path)
+        if fault=='hash': raise OSError('injected hash')
+        return original_outputs(path)
     def fail_write(path,value):
         if fault=='seal' and path.name=='manifest.json' and value.get('status')=='completed': raise OSError('injected seal')
         return original_write(path,value)
-    monkeypatch.setattr(m,'sha256',fail_hash);monkeypatch.setattr(m,'atomic_json',fail_write)
+    monkeypatch.setattr(m,'_outputs',fail_hash);monkeypatch.setattr(m,'atomic_json',fail_write)
     with pytest.raises(OSError,match='injected'): m.run(Path('cfg'),out,freeze)
     state=read_json(out/'manifest.json')
     assert state['status']=='failed' and state['completed_fits']==3 and state['completed_accounts']==2
