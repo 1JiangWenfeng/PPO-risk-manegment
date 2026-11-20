@@ -1,0 +1,123 @@
+{
+  "version": "etf_trend_ml_pair_v1",
+  "mode": "local_research_unverified",
+  "arms": [
+    "M0",
+    "M1"
+  ],
+  "costs": [
+    "0.0005"
+  ],
+  "ma_periods": [
+    5,
+    10,
+    20,
+    60
+  ],
+  "ma_kind": "sma",
+  "direction_lag": 1,
+  "rank_method": "average",
+  "component_weights": [
+    1,
+    1,
+    1
+  ],
+  "start": "2021-01-04",
+  "end": "2023-12-29",
+  "expected_days": 727,
+  "expected_signals": 152,
+  "vol_window": 60,
+  "annual_vol_target": 0.1,
+  "risk_window": 252,
+  "min_joint_scenarios": 180,
+  "alpha": 0.95,
+  "group_cap": 0.5,
+  "tolerance": 1e-06,
+  "turnover_penalty": 0.0,
+  "bootstrap": {
+    "replicates": 1000,
+    "block": 20,
+    "seed": 20261119
+  },
+  "search": false,
+  "retrain": true,
+  "buffer": false,
+  "data_certified": false,
+  "promotion_allowed": false,
+  "sources": {
+    "source": {
+      "path": "artifacts/etf-industry-rotation/local-research-20261119-r2",
+      "manifest_sha256": "7900b4af3b59225ae93746d13735428a216fb2ff30b522064645bb3432f7c1d6"
+    },
+    "scores": {
+      "path": "artifacts/etf-industry-rotation/multifactor-20261119-r1",
+      "manifest_sha256": "a40046ff1b3bd93538862e3bf2d797f50c341f2c42851f74f3f08e9457a2ed4c"
+    },
+    "risk": {
+      "path": "artifacts/etf-industry-rotation/risk-ablation-20261119-r1",
+      "manifest_sha256": "3f0ec51b8111c96881475252b70296b98f2cebffd407d93ed50e56d76f05e44e"
+    },
+    "b4": {
+      "path": "artifacts/etf-industry-rotation/vol-only-20261119-r1",
+      "manifest_sha256": "70ec2bab366ef3201c25f345c0bc61472545a2093d6fef88108b5ab054285014"
+    },
+    "b6": {
+      "path": "artifacts/etf-industry-rotation/radial-cvar-20261120-r1",
+      "manifest_sha256": "0b49ec28c9dee946e978e685cc569b45f317ad73e4a4c968a15e39d7173cfd71"
+    }
+  },
+  "execution_slots": {
+    "T0": "M0",
+    "T1": "M1"
+  },
+  "training_start": "2017-01-01",
+  "prediction_years": [
+    2021,
+    2022,
+    2023
+  ],
+  "expected_samples": 3485,
+  "expected_training_rows": [
+    846,
+    1399,
+    2278
+  ],
+  "expected_prediction_rows": [
+    555,
+    889,
+    1184
+  ],
+  "expected_first_signals": [
+    "2020-12-31",
+    "2021-12-31",
+    "2022-12-30"
+  ],
+  "features": [
+    "momentum5",
+    "momentum20",
+    "momentum60",
+    "volatility20",
+    "volatility60",
+    "downside20",
+    "drawdown60",
+    "trend20",
+    "trend60",
+    "order_rank",
+    "gap_rank",
+    "direction_rank"
+  ],
+  "lightgbm": {
+    "objective": "regression",
+    "n_estimators": 200,
+    "learning_rate": 0.03,
+    "num_leaves": 7,
+    "max_depth": 3,
+    "min_child_samples": 40,
+    "reg_lambda": 5.0,
+    "random_state": 7,
+    "n_jobs": 2,
+    "verbosity": -1,
+    "deterministic": true,
+    "force_col_wise": true
+  }
+}
