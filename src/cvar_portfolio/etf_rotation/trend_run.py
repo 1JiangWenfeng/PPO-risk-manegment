@@ -1,0 +1,168 @@
+"""Frozen, finite production entry for the independent T0/T1 experiment."""
+from pathlib import Path
+import importlib.metadata
+import platform
+import polars as pl
+import traceback
+from decimal import Decimal
+from ..etf.artifacts import atomic_json, read_json, sha256, fingerprint, contained
+from .trend_contract import load_config, load_inputs, verify_sources
+from .trend_features import build_trend_features
+from .trend_scores import build_trend_scores
+from .trend_targets import build_reference_targets
+from .trend_accounts import run_accounts
+from .trend_audit import audit_trend_run
+from .trend_report import report
+from .risk_policy import PriceHistory
+
+ROOT = Path(__file__).resolve().parents[3]
+DESIGN = 'docs/superpowers/specs/2026-11-20-etf-rule-trend-design.md'
+SCRIPTS = ('scripts/run_etf_rotation_rule_trend.py','scripts/audit_etf_rotation_rule_trend.py')
+
+
+def production_counts(frozen, cfg):
+    days=frozen['days']; signals=frozen['schedule']
+    if (len(days)!=cfg['expected_days'] or len(set(days))!=len(days)
+        or len(signals)!=cfg['expected_signals'] or len({r['signal_date'] for r in signals})!=len(signals)):
+        raise ValueError('production_counts: 727 days / 152 signals required')
+    return dict(status='passed',days=len(days),signals=len(signals))
+
+
+def quote_coverage(data, details):
+    """Require every common candidate, and treasury, at signal and execution."""
+    market={r['date']:r['quotes'] for r in data['frozen']['market']}
+    checked=0
+    for row in data['schedule'].to_dicts():
+        day=row['signal_date']
+        codes=set(details.filter((pl.col('date')==day)&pl.col('eligible'))['ts_code'])|{data['treasury']}
+        for when in [day,row['execute_date']]:
+            for code in codes:
+                q=market.get(when.isoformat(),{}).get(code)
+                if q is None or not Decimal(str(q['price'])).is_finite() or Decimal(str(q['price']))<=0:
+                    raise ValueError(f'candidate_quote_coverage:{when}/{code}')
+                checked+=1
+    return dict(status='passed',quotes_checked=checked)
+
+
+def identity(config_path,cfg):
+    files=[p for folder in ['etf_rotation','etf'] for p in (ROOT/'src/cvar_portfolio'/folder).glob('*.py')]
+    files += [ROOT/p for p in SCRIPTS]
+    return dict(version=cfg['version'],config_sha256=fingerprint(cfg),design_sha256=sha256(ROOT/DESIGN),
+        implementation={p.relative_to(ROOT).as_posix():sha256(p) for p in sorted(files)},
+        sources={k:sha256(contained(ROOT,v['path'])/'manifest.json') for k,v in cfg['sources'].items()},
+        environment=dict(python=platform.python_version(),packages={p:importlib.metadata.version(p) for p in ['numpy','polars','scipy','matplotlib']}))
+
+
+def verify_freeze(frozen,current):
+    if (frozen.get('status')!='preflight_passed' or frozen.get('identity_sha256')!=fingerprint(frozen.get('identity',{}))
+        or frozen.get('identity')!=current):
+        raise ValueError('freeze_identity_changed')
+
+
+def _new_output(out):
+    out=Path(out).resolve(); parent=(ROOT/'artifacts/etf-industry-rotation').resolve()
+    if not parent.is_relative_to(ROOT.resolve()) or out==parent or not out.is_relative_to(parent) or out.exists():
+        raise ValueError('new_isolated_output required')
+    out.mkdir(parents=True)
+    return out
+
+
+def required_outputs(out):
+    shared = ['config.json','progress.log','source-verification.json','trend-features.parquet',
+        'trend-candidates.parquet','scores-trend.parquet','candidate-audit.json','allocation.parquet',
+        'base-targets.json','vol-targets.json','vol-decisions.json','budgets.json','independent-audit.json',
+        'metrics.parquet','comparison.csv','paired-bootstrap.json','summary.json','report.md']
+    shared += [name+'.'+ext for name in ['comparison','exposure','risk'] for ext in ['png','svg']]
+    for arm in ['T0','T1']:
+        dest=out/(arm+'__cost_0.0005')
+        names=['status.json','account.json','audit-inputs.json','targets.json','metrics.parquet','audit.json']
+        if arm=='T1': names += ['decisions.json','states.json','risk-contracts.json','risk-audit.json']
+        if any(not (dest/name).is_file() for name in names): raise ValueError('required_account_outputs:'+arm)
+        if read_json(dest/'status.json').get('status')!='completed': raise ValueError('account_not_completed:'+arm)
+        if arm=='T1' and not list(dest.glob('risk-*.npz')): raise ValueError('missing_risk_scenarios')
+    if any(not (out/name).is_file() for name in shared): raise ValueError('required_outputs_missing')
+
+
+def _outputs(out):
+    return {p.relative_to(out).as_posix():sha256(p) for p in sorted(out.rglob('*')) if p.is_file() and p!=out/'manifest.json'}
+
+
+def _entry(config_path,out,freeze_path=None):
+    out=_new_output(out)
+    state=dict(status='running',stage='initializing',arm=None,mode='local_research_unverified',data_certified=False,promotion_allowed=False,completed_accounts=0,completed_fits=0)
+    atomic_json(out/'manifest.json',state)
+    def progress(stage,arm=None,completed_accounts=None):
+        state.update(stage=stage,arm=arm)
+        if completed_accounts is not None: state['completed_accounts']=completed_accounts
+        with (out/'progress.log').open('a',encoding='utf-8') as stream:
+            stream.write(f'{stage} arm={arm} completed_accounts={state["completed_accounts"]} completed_fits=0\n')
+        atomic_json(out/'manifest.json',state)
+    try:
+        progress('config')
+        cfg=load_config(Path(config_path)); atomic_json(out/'config.json',cfg)
+        current=identity(Path(config_path),cfg)
+        state.update(identity=current,identity_sha256=fingerprint(current))
+        if freeze_path is not None: verify_freeze(read_json(freeze_path),current)
+        progress('source_verification')
+        sources=verify_sources(cfg,ROOT)
+        source_counts={k:dict(completed_accounts=v.get('completed_accounts'),outputs=len(v['outputs'])) for k,v in sources.items()}
+        expected={'source':6,'scores':6,'risk':10,'b4':2,'b6':2}
+        if any(source_counts[k]['completed_accounts']!=n for k,n in expected.items()): raise ValueError('source_account_counts')
+        atomic_json(out/'source-verification.json',dict(status='passed',sources=source_counts))
+        data=load_inputs(cfg,ROOT); counts=production_counts(data['frozen'],cfg)
+        progress('features_candidates')
+        features=build_trend_features(data['returns'],data['calendar'])
+        scores,details,candidates=build_trend_scores(features,data['base_scores'],data['eligible'],data['schedule'],data['reference_scores'])
+        coverage=quote_coverage(data,details)
+        if freeze_path is None:
+            snapshot=dict(status='preflight_passed',identity=current,identity_sha256=fingerprint(current))
+            atomic_json(out/'freeze.json',snapshot)
+            atomic_json(out/'preflight.json',dict(snapshot,production_counts=counts,quote_coverage=coverage,candidate_audit=candidates))
+            state['status']='preflight_passed'; progress('preflight_passed')
+        else:
+            progress('targets')
+            history=PriceHistory(data['prices'],data['calendar']['trade_date'].sort().to_list())
+            raw,sized,allocation,vol=build_reference_targets(scores,data['eligible'],data['schedule'],history,data['treasury'],cfg)
+            for name,table in [('trend-features',features),('trend-candidates',details),('scores-trend',scores),('allocation',allocation)]: table.write_parquet(out/(name+'.parquet'))
+            for name,targets in [('base-targets',raw),('vol-targets',sized)]: atomic_json(out/(name+'.json'),[dict(signal_date=d,weights=w) for d,w in sorted(targets.items())])
+            atomic_json(out/'candidate-audit.json',candidates); atomic_json(out/'vol-decisions.json',vol)
+            atomic_json(out/'budgets.json',data['budgets'])
+            accounts=run_accounts(out,cfg,sized,history,data['treasury'],data['budgets'],data['frozen'],progress=progress)
+            if accounts['completed_accounts']!=2: raise ValueError('incomplete_accounts')
+            progress('independent_audit',completed_accounts=2)
+            audit=audit_trend_run(out,cfg,ROOT); audit['production_counts']=counts
+            if audit['status']!='passed': raise ValueError('independent_audit_failed')
+            atomic_json(out/'independent-audit.json',audit)
+            progress('report'); report(out,cfg,data['roots'])
+            required_outputs(out)
+            state['status']='completed'; progress('completed',completed_accounts=2)
+    except Exception as exc:
+        state.update(status='failed',error=str(exc),traceback=traceback.format_exc())
+        raise
+    finally:
+        state['outputs']=_outputs(out); atomic_json(out/'manifest.json',state)
+    return state
+
+
+def preflight(config_path: Path,out: Path)->dict:
+    return _entry(config_path,out)
+
+
+def run(config_path: Path,out: Path,freeze_path: Path)->dict:
+    if freeze_path is None: raise ValueError('freeze required')
+    return _entry(config_path,out,freeze_path)
+
+
+def audit_completed(out: Path)->dict:
+    """Read-only post-seal validation; never rewrite the completed directory."""
+    out=Path(out).resolve(); manifest=read_json(out/'manifest.json')
+    if manifest.get('status')!='completed' or manifest.get('completed_accounts')!=2 or manifest.get('completed_fits')!=0:
+        raise ValueError('completed_manifest_required')
+    if manifest.get('outputs')!=_outputs(out): raise ValueError('outputs_changed')
+    required_outputs(out)
+    cfg=load_config(out/'config.json'); current=identity(out/'config.json',cfg)
+    if current!=manifest['identity'] or fingerprint(current)!=manifest['identity_sha256']: raise ValueError('identity_changed')
+    counts=production_counts(read_json(out/'T0__cost_0.0005/audit-inputs.json'),cfg)
+    production_counts(read_json(out/'T1__cost_0.0005/audit-inputs.json'),cfg)
+    result=audit_trend_run(out,cfg,ROOT); result['production_counts']=counts
+    return result

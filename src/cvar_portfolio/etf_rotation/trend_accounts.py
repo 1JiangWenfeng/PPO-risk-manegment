@@ -44,7 +44,7 @@ def _save_policy(dest, policy):
 
 
 def run_accounts(out: Path, cfg: dict, base: dict, history, treasury: str,
-                 budgets: dict, frozen: dict) -> dict:
+                 budgets: dict, frozen: dict, *, progress=None) -> dict:
     """Execute only T0/T1; never overwrite an earlier attempt or mark a run complete."""
     if cfg['arms'] != ['T0', 'T1'] or cfg['costs'] != ['0.0005'] or frozen['cost'] != '0.0005':
         raise ValueError('fixed T0/T1 single-cost accounts required')
@@ -63,6 +63,7 @@ def run_accounts(out: Path, cfg: dict, base: dict, history, treasury: str,
         if arm == 'T1':
             state['risk_engine'] = 'radial_cvar.B6'
         atomic_json(dest/'status.json', state)
+        if progress: progress('accounts', arm, summary['completed_accounts'])
         atomic_json(dest/'audit-inputs.json', frozen)
         policy = {}
         try:
@@ -87,6 +88,8 @@ def run_accounts(out: Path, cfg: dict, base: dict, history, treasury: str,
                 raise ValueError('persisted_audit_failed')
             audit['prefix_states_verified'] = states
             atomic_json(dest/'audit.json', audit)
+            # Completion is granted only after final policy evidence is durable.
+            _save_policy(dest, policy)
             state['status'] = 'completed'
             summary['completed_accounts'] += 1
         except Exception as exc:
@@ -97,8 +100,14 @@ def run_accounts(out: Path, cfg: dict, base: dict, history, treasury: str,
             decisions = getattr(policy, 'decisions', [])
             state['last_decision'] = decisions[-1] if decisions else None
             try:
-                _save_policy(dest, policy)
+                if state['status'] != 'completed':
+                    _save_policy(dest, policy)
+            except Exception as exc:
+                state.update(status='failed', error=str(exc), error_type=type(exc).__name__,
+                             traceback=traceback.format_exc())
+                raise
             finally:
                 atomic_json(dest/'status.json', state)
+                if progress: progress('accounts', arm, summary['completed_accounts'])
             summary['accounts'][name] = state
     return summary
