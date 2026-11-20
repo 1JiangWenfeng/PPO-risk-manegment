@@ -47,7 +47,7 @@ assert list(FEATURES[-3:]) == ['order_rank','gap_rank','direction_rank']
 - [ ] 预检验证样本补充/候选/训练切片一致、来源SHA和报价覆盖；冻结完整身份与环境。生产阶段调用Task1三次拟合，将预测转为与旧base_scores同schema的评分。
 
 ```python
-scores = score_table(data['base_scores'], predictions, 'lightgbm_trend')
+scores = score_table(data['base_scores'], predictions, 'lightgbm')
 raw, sized, allocation, vol = build_reference_targets(scores, data['eligible'], data['schedule'], history, data['treasury'], account_cfg)
 accounts = run_accounts(out, account_cfg, sized, history, data['treasury'], data['budgets'], data['frozen'])
 ```
