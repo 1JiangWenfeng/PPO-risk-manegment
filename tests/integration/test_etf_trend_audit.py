@@ -99,3 +99,100 @@ def test_persisted_tamper_detected(bundle,kind):
     with pytest.raises((ValueError,AssertionError)):
         audit_trend_run(out,cfg,out)
 
+
+def _feature_case(histories, length):
+    from datetime import date, timedelta
+    import polars as pl
+    from cvar_portfolio.etf_rotation.signals import RETURN_SCHEMA, SCORE_SCHEMA
+    from cvar_portfolio.etf_rotation.universe import SCHEMA
+    days=[date(2020,1,1)+timedelta(days=i) for i in range(length)]
+    returns=pl.DataFrame([dict(date=days[i],group_id=g,daily_return=v,valid=True,reason='valid')
+        for g,values in histories.items() for i,v in values.items()],schema=RETURN_SCHEMA)
+    base=pl.DataFrame([dict(date=days[-1],group_id=g,score=0.,return60=.1,vol60=.1,valid=True,reason='valid')
+        for g in histories],schema=SCORE_SCHEMA)
+    eligible=pl.DataFrame([dict(date=days[-1],ts_code=g,group_id=g,asset_type='industry',
+        history_count=length,amount20=100.,vol60=.1,member_eligible=True,proxy_eligible=True,reason='valid')
+        for g in histories],schema=SCHEMA)
+    calendar=pl.DataFrame({'trade_date':days}).with_columns(
+        pl.lit(None,dtype=pl.Datetime('us','Asia/Shanghai')).alias('known_at'),
+        pl.lit('synthetic').alias('source_sha256'))
+    return dict(returns=returns,calendar=calendar,base_scores=base,
+        reference_scores=base,eligible=eligible,schedule=pl.DataFrame({
+            'signal_date':[days[-1]],'execute_date':[days[-1]+timedelta(days=1)]}))
+
+
+def _assert_feature_score_parity(data, tmp_path):
+    from polars.testing import assert_frame_equal
+    from cvar_portfolio.etf_rotation.trend_features import build_trend_features
+    from cvar_portfolio.etf_rotation.trend_scores import build_trend_scores
+    from cvar_portfolio.etf_rotation.trend_audit import _signal_rebuild, _check_table
+    raw=build_trend_features(data['returns'],data['calendar'])
+    scores,detail,_=build_trend_scores(raw,data['base_scores'],data['eligible'],data['schedule'],data['reference_scores'])
+    rebuilt,rebuilt_scores,rebuilt_detail=_signal_rebuild(data)
+    # Exact discrete signs AND floating values: a tolerant table check alone is insufficient.
+    assert raw.to_dicts()==rebuilt
+    assert_frame_equal(scores.sort('date','group_id'),rebuilt_scores.sort('date','group_id'),check_exact=True)
+    for name,table,expected in [('features',raw,rebuilt),('candidates',detail,rebuilt_detail)]:
+        path=tmp_path/(name+'.parquet'); table.write_parquet(path)
+        _check_table(path,expected,[k for k in expected[0] if k not in ['date','group_id']],name)
+    return raw
+
+
+def test_late_group_whole_table_warmup_and_missing_calendar(tmp_path):
+    data=_feature_case({'early':{i:.001 for i in range(120)},
+                        'late':{i:.01 for i in range(20,120) if i!=35}},120)
+    raw=_assert_feature_score_parity(data,tmp_path)
+    late=[r for r in raw.to_dicts() if r['group_id']=='late']
+    assert len(late)==100
+    assert all(r['reason']=='insufficient_history' for r in late[:59])
+    assert all(r['reason']=='invalid_window' for r in late[59:75])
+    assert all(r['valid'] for r in late[75:])
+
+
+@pytest.mark.parametrize('flat_days,perturbation',[(10,0.),(20,0.),(60,0.),(20,1e-16),(20,-1e-16)])
+def test_flat_and_near_equal_windows_preserve_exact_signs_and_ranks(tmp_path,flat_days,perturbation):
+    values=[.001]*(60-flat_days)+[0.]*flat_days
+    near=list(values); near[-1]=perturbation
+    _assert_feature_score_parity(_feature_case({
+        'a':dict(enumerate(values)), 'b':dict(enumerate(values)),
+        'near':dict(enumerate(near))},60),tmp_path)
+
+
+def test_fractional_cross_section_ranks_preserve_numpy_score_mean(tmp_path):
+    # Non-binary fractions expose Python/NumPy reduction differences in final scores.
+    rng=np.random.default_rng(20261120)
+    data=_feature_case({str(g):dict(enumerate(rng.normal(0,.01,60))) for g in range(23)},60)
+    _assert_feature_score_parity(data,tmp_path)
+
+
+@pytest.mark.parametrize('excess',[0.,5e-7,1e-6*(1-1e-8),1e-6*(1+1e-8),2e-6])
+def test_identity_tolerance_uses_constraint_units_and_projected_lp(monkeypatch,excess):
+    from cvar_portfolio.etf_rotation import trend_audit as audit
+    from cvar_portfolio.etf_rotation.radial_cvar import radial_projection
+    R=np.tile([-(.02+excess),0.],(200,1)); base=np.array([1.,0.])
+    args=(R,base,1,np.array([1,0]),np.zeros(2),np.ones(2),{},.02,.95)
+    target,detail=radial_projection(*args,tolerance=1e-6)
+    calls=[]; independent=audit.maximum_scale
+    def tracked(*params):
+        calls.append(params[-2]); return independent(*params)
+    monkeypatch.setattr(audit,'maximum_scale',tracked)
+    residual=max(0.,audit.empirical_cvar(-R@target,.95)-.02)
+    audit._certify_scale(detail['scale'],detail['identity'],residual,1e-6,*args)
+    assert detail['identity']==(excess<1e-6)
+    assert calls==([] if detail['identity'] else [.02])
+    if excess==5e-7:
+        assert 1-independent(*args)>1e-6  # Original false rejection in scale units.
+
+
+def test_scale_certificate_rejects_infeasibility_and_false_maximum():
+    from cvar_portfolio.etf_rotation.trend_audit import _certify_scale
+    _certify_scale(1.,True,1e-6,1e-6)
+    with pytest.raises(ValueError,match='target_constraints'):
+        _certify_scale(1.,True,np.nextafter(1e-6,np.inf),1e-6)
+    with pytest.raises(ValueError,match='identity_scale'):
+        _certify_scale(.9,True,0.,1e-6)
+    R=np.tile([-.04,0.],(200,1))
+    with pytest.raises(ValueError,match='maximum_scale'):
+        _certify_scale(.4,False,0.,1e-6,R,np.array([1.,0.]),1,np.array([1,0]),
+                       np.zeros(2),np.ones(2),{},.02,.95)
+

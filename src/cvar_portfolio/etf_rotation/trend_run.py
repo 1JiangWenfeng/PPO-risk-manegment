@@ -87,10 +87,34 @@ def _outputs(out):
     return {p.relative_to(out).as_posix():sha256(p) for p in sorted(out.rglob('*')) if p.is_file() and p!=out/'manifest.json'}
 
 
+def _save_failure(out, state, original):
+    """Keep the initiating error and every readable hash despite secondary failures."""
+    errors=[]; hashes={}
+    try:
+        for p in sorted(out.rglob('*')):
+            if p==out/'manifest.json': continue
+            try:
+                if p.is_file(): hashes[p.relative_to(out).as_posix()]=sha256(p)
+            except Exception as exc:
+                errors.append(f'hash {p.relative_to(out).as_posix()}: {exc}')
+    except Exception as exc:
+        errors.append(f'output enumeration: {exc}')
+    state.update(outputs=hashes, evidence_errors=errors)
+    try:
+        atomic_json(out/'manifest.json',state)
+    except Exception as exc:
+        errors.append(f'failed manifest persistence: {exc}')
+        # A separately named failure record can survive a manifest-specific error.
+        try:
+            atomic_json(out/'failure.json',state)
+        except Exception as fallback:
+            errors.append(f'failure record persistence: {fallback}')
+    for error in errors: original.add_note(error)
+
+
 def _entry(config_path,out,freeze_path=None):
     out=_new_output(out)
     state=dict(status='running',stage='initializing',arm=None,mode='local_research_unverified',data_certified=False,promotion_allowed=False,completed_accounts=0,completed_fits=0)
-    atomic_json(out/'manifest.json',state)
     def progress(stage,arm=None,completed_accounts=None):
         state.update(stage=stage,arm=arm)
         if completed_accounts is not None: state['completed_accounts']=completed_accounts
@@ -98,6 +122,7 @@ def _entry(config_path,out,freeze_path=None):
             stream.write(f'{stage} arm={arm} completed_accounts={state["completed_accounts"]} completed_fits=0\n')
         atomic_json(out/'manifest.json',state)
     try:
+        atomic_json(out/'manifest.json',state)
         progress('config')
         cfg=load_config(Path(config_path)); atomic_json(out/'config.json',cfg)
         current=identity(Path(config_path),cfg)
@@ -118,7 +143,7 @@ def _entry(config_path,out,freeze_path=None):
             snapshot=dict(status='preflight_passed',identity=current,identity_sha256=fingerprint(current))
             atomic_json(out/'freeze.json',snapshot)
             atomic_json(out/'preflight.json',dict(snapshot,production_counts=counts,quote_coverage=coverage,candidate_audit=candidates))
-            state['status']='preflight_passed'; progress('preflight_passed')
+            final_status='preflight_passed'
         else:
             progress('targets')
             history=PriceHistory(data['prices'],data['calendar']['trade_date'].sort().to_list())
@@ -135,12 +160,16 @@ def _entry(config_path,out,freeze_path=None):
             atomic_json(out/'independent-audit.json',audit)
             progress('report'); report(out,cfg,data['roots'])
             required_outputs(out)
-            state['status']='completed'; progress('completed',completed_accounts=2)
+            final_status='completed'
+        # No completed state is visible until both hashing and the atomic seal pass.
+        progress('sealing')
+        sealed=dict(state,status=final_status,stage=final_status,outputs=_outputs(out))
+        atomic_json(out/'manifest.json',sealed)
+        state=sealed
     except Exception as exc:
         state.update(status='failed',error=str(exc),traceback=traceback.format_exc())
+        _save_failure(out,state,exc)
         raise
-    finally:
-        state['outputs']=_outputs(out); atomic_json(out/'manifest.json',state)
     return state
 
 

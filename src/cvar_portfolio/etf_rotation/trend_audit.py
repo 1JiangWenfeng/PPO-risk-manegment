@@ -51,6 +51,17 @@ def maximum_scale(R, base, bond_index, equity_mask, lower, upper, groups, budget
     return float(fit.x[0])
 
 
+def _certify_scale(scale, identity, residual, tolerance, *lp_args):
+    """Feasibility is in constraint units; identity has the global s <= 1 bound."""
+    _require(0 <= scale <= 1, 'scale_range')
+    _require(residual <= tolerance, 'target_constraints')
+    if identity:
+        _require(scale == 1., 'identity_scale')
+        return
+    # Projected targets still require the independent strict-budget LP optimum.
+    _require(abs(scale-maximum_scale(*lp_args)) <= tolerance, 'maximum_scale')
+
+
 def _price_window(data, codes, day, length, joint=False):
     dates=sorted(data['calendar']['trade_date'].to_list()); end=bisect_right(dates,day)
     prices={(r['trade_date'],r['ts_code']):r['unit_price'] for r in data['prices'].to_dicts()}
@@ -165,25 +176,28 @@ def audit_accounts(out, cfg, inputs, base):
                        [detail['cvar'],detail['budget'],detail['target_distance'],detail['equity_cap']],'decision_evidence')
                 _require(detail['selected_codes']==sorted(selected-{bond}),'selected_codes')
                 _require(detail['identity']==(detail['solver_status']=='identity_feasible'),'identity_status')
-                if detail['identity']: _require(scale==1.,'identity_scale')
-                optimum=maximum_scale(R,b,codes.index(bond),eq,z['lower'],z['upper'],contract['groups'],budget,cfg['alpha'])
-                # Identity shortcut permits the frozen risk tolerance, not a changed budget.
-                _require(abs(scale-optimum)<=tol,'maximum_scale')
+                _certify_scale(scale,detail['identity'],residual,tol,
+                    R,b,codes.index(bond),eq,z['lower'],z['upper'],contract['groups'],budget,cfg['alpha'])
                 _require(record['execute_date']==execution and record['latest_scenario']==dates[-1] and record['scenarios']==len(R),'risk_metadata')
         checks[arm]=dict(account=audit,scenarios_rebuilt=len(expected),maximum_scale_checks=len(expected),prefix_states=len(states))
     return checks
 
 
 def _signal_rebuild(data):
-    """Direct interval means and pairwise average ranks, with source-only keys."""
+    """Independent windows/NAV/ranks; NumPy float64 means fix exact sign semantics.
+
+    The frozen environment also binds the reduction implementation. Sequential
+    Python sums are not interchangeable at equal SMAs: no epsilon is applied.
+    """
     from .signals import SCORE_SCHEMA
     days=sorted(data['calendar']['trade_date'].to_list()); raw=[]; scores=[]; details=[]
     source={(r['date'],r['group_id']):r for r in data['returns'].to_dicts()}
     for group in sorted(data['returns']['group_id'].unique().to_list()):
         first=min(d for d,g in source if g==group)
+        first_index=bisect_right(days,first)-1
         for day in days:
             if day<first: continue
-            end=bisect_right(days,day); window=days[max(0,end-60):end]
+            end=bisect_right(days,day); window=days[max(first_index,end-60):end]
             values=[source.get((d,group),{}) for d in window]
             valid=len(window)==60 and all(r.get('valid') is True and r.get('daily_return') is not None and np.isfinite(r['daily_return']) and r['daily_return']>-1 for r in values)
             numeric={k:None for k in ['order_raw','gap_raw','direction_raw',*[f'ma{n}' for n in [5,10,20,60]],*[f'prev_ma{n}' for n in [5,10,20,60]]]}
@@ -191,9 +205,11 @@ def _signal_rebuild(data):
             if valid:
                 p=[1.]
                 for r in values: p.append(p[-1]*(1+r['daily_return']))
-                now={n:sum(p[len(p)-n:])/n for n in [5,10,20,60]}; prev={n:sum(p[len(p)-n-1:-1])/n for n in [5,10,20,60]}
+                prices=np.asarray(p,dtype=np.float64)
+                now={n:float(prices[len(p)-n:].mean()) for n in [5,10,20,60]}
+                prev={n:float(prices[len(p)-n-1:-1].mean()) for n in [5,10,20,60]}
                 numeric.update({f'ma{n}':v for n,v in now.items()}); numeric.update({f'prev_ma{n}':v for n,v in prev.items()})
-                numeric.update(order_raw=float(sum(np.sign(now[a]-now[b]) for a,b in combinations(now,2))),gap_raw=float(sum(now[a]/now[b]-1 for a,b in [(5,10),(10,20),(20,60)])/3),direction_raw=float(sum(np.sign(now[n]-prev[n]) for n in now)))
+                numeric.update(order_raw=float(sum(np.sign(now[a]-now[b]) for a,b in combinations(now,2))),gap_raw=float(np.asarray([now[a]/now[b]-1 for a,b in [(5,10),(10,20),(20,60)]],dtype=np.float64).mean()),direction_raw=float(sum(np.sign(now[n]-prev[n]) for n in now)))
                 valid=all(np.isfinite(v) for v in numeric.values()); reason='valid' if valid else 'nonfinite_feature'
             raw.append(dict(date=day,group_id=group,**numeric,valid=valid,reason=reason))
     features={(r['date'],r['group_id']):r for r in raw}
@@ -213,7 +229,7 @@ def _signal_rebuild(data):
                 x=row[field+'_raw']; vals=[features[(day,h)][field+'_raw'] for h in candidate]
                 rank=1+sum(v<x for v in vals)+.5*(sum(v==x for v in vals)-1)
                 ranks[field+'_rank']=(rank-1)/(len(vals)-1)-.5 if len(vals)>1 else 0.
-            ranked[g]=dict(ranks,score=sum(ranks.values())/3)
+            ranked[g]=dict(ranks,score=float(np.asarray(list(ranks.values()),dtype=np.float64).mean()))
         for g,r in sorted(base.items()):
             scores.append(dict(r,score=ranked[g]['score'] if g in candidate else None,valid=g in candidate,reason='valid' if g in candidate else 'no_eligible_proxy' if g not in proxies else 'base_invalid'))
         for g in set(base)|{g for d,g in features if d==day}|set(proxies)|reference:

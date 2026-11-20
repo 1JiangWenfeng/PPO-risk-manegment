@@ -145,3 +145,106 @@ def test_future_changes_preserve_scores_targets_and_account_prefix(tmp_path):
             return {k:[r for r in account[k] if r['date']<days[-1].isoformat()] for k in ['ledger','positions','fills']}
         assert prefix('original')['ledger']
         assert prefix('original')==prefix('changed')
+
+
+@pytest.fixture
+def sealing_entry(tmp_path,monkeypatch):
+    """Exercise the real entry/seal with synthetic stage stubs, never source accounts."""
+    import polars as pl
+    from cvar_portfolio.etf.artifacts import atomic_json,fingerprint
+    monkeypatch.setattr(m,'ROOT',tmp_path)
+    monkeypatch.setattr(m,'load_config',lambda p:{})
+    monkeypatch.setattr(m,'identity',lambda *a:{})
+    counts={'source':6,'scores':6,'risk':10,'b4':2,'b6':2}
+    monkeypatch.setattr(m,'verify_sources',lambda *a:{
+        k:{'completed_accounts':n,'outputs':{}} for k,n in counts.items()})
+    table=pl.DataFrame({'synthetic':[1]})
+    data=dict(frozen={},returns=table,calendar=pl.DataFrame({'trade_date':[]}),
+        base_scores=table,eligible=table,schedule=table,reference_scores=table,
+        prices=table,treasury='bond',budgets={},roots={})
+    monkeypatch.setattr(m,'load_inputs',lambda *a:data)
+    monkeypatch.setattr(m,'production_counts',lambda *a:{'status':'passed'})
+    monkeypatch.setattr(m,'build_trend_features',lambda *a:table)
+    monkeypatch.setattr(m,'build_trend_scores',lambda *a:(table,table,{}))
+    monkeypatch.setattr(m,'quote_coverage',lambda *a:{'status':'passed'})
+    monkeypatch.setattr(m,'PriceHistory',lambda *a:None)
+    monkeypatch.setattr(m,'build_reference_targets',lambda *a:({},{},table,{}))
+    def accounts(out,*args,progress):
+        (out/'account-evidence.txt').write_text('synthetic evidence',encoding='utf-8')
+        progress('accounts','T1',2)
+        return {'completed_accounts':2}
+    monkeypatch.setattr(m,'run_accounts',accounts)
+    monkeypatch.setattr(m,'audit_trend_run',lambda *a:{'status':'passed'})
+    monkeypatch.setattr(m,'report',lambda out,*a:(out/'report.md').write_text('synthetic report',encoding='utf-8'))
+    monkeypatch.setattr(m,'required_outputs',lambda *a:None)
+    freeze=tmp_path/'freeze.json'
+    atomic_json(freeze,dict(status='preflight_passed',identity={},identity_sha256=fingerprint({})))
+    return tmp_path/'artifacts/etf-industry-rotation/seal-test',freeze
+
+
+@pytest.mark.parametrize('fault',['hash','final_manifest'])
+def test_sealing_failures_never_publish_completed(sealing_entry,monkeypatch,fault):
+    from cvar_portfolio.etf.artifacts import read_json
+    out,freeze=sealing_entry; original_sha=m.sha256; original_write=m.atomic_json
+    failure=OSError('injected '+fault); published=[]
+    def checked_hash(path):
+        assert read_json(out/'manifest.json')['status']!='completed'
+        if fault=='hash' and path.name=='report.md': raise failure
+        return original_sha(path)
+    def checked_write(path,payload):
+        if path.name=='manifest.json' and payload['status']=='completed':
+            assert read_json(path)['status']=='running'
+            assert payload['outputs']['account-evidence.txt']==original_sha(out/'account-evidence.txt')
+            if fault=='final_manifest': raise failure
+        original_write(path,payload)
+        if path.name=='manifest.json': published.append(payload['status'])
+    monkeypatch.setattr(m,'sha256',checked_hash)
+    monkeypatch.setattr(m,'atomic_json',checked_write)
+    with pytest.raises(OSError) as caught: m.run(Path('synthetic-config'),out,freeze)
+    assert caught.value is failure
+    state=read_json(out/'manifest.json')
+    assert state['status']=='failed' and 'completed' not in published
+    assert state['error']==str(failure) and str(failure) in state['traceback']
+    assert state['completed_accounts']==2 and state['completed_fits']==0
+    assert state['outputs']['account-evidence.txt']==original_sha(out/'account-evidence.txt')
+    if fault=='hash':
+        assert 'report.md' not in state['outputs']
+        assert any('report.md' in error for error in state['evidence_errors'])
+    else:
+        assert state['outputs']['report.md']==original_sha(out/'report.md')
+
+
+def test_secondary_failure_does_not_mask_original_and_saves_fallback(sealing_entry,monkeypatch):
+    from cvar_portfolio.etf.artifacts import read_json
+    out,freeze=sealing_entry; original=m.atomic_json
+    failure=OSError('original seal failure')
+    def fail(path,payload):
+        if path.name=='manifest.json':
+            if payload['status']=='completed': raise failure
+            if payload['status']=='failed': raise OSError('secondary manifest failure')
+        original(path,payload)
+    monkeypatch.setattr(m,'atomic_json',fail)
+    with pytest.raises(OSError) as caught: m.run(Path('synthetic-config'),out,freeze)
+    assert caught.value is failure
+    assert read_json(out/'manifest.json')['status']=='running'
+    state=read_json(out/'failure.json')
+    assert state['status']=='failed' and state['error']==str(failure)
+    assert state['outputs']['account-evidence.txt']
+    assert any('secondary manifest failure' in e for e in state['evidence_errors'])
+    assert any('secondary manifest failure' in e for e in failure.__notes__)
+
+
+def test_success_publishes_completed_only_with_complete_hash_map(sealing_entry,monkeypatch):
+    from cvar_portfolio.etf.artifacts import read_json
+    out,freeze=sealing_entry; original=m.atomic_json; published=[]
+    def checked_write(path,payload):
+        if path.name=='manifest.json' and payload['status']=='completed':
+            assert read_json(path)['status']=='running'
+            assert payload['outputs']==m._outputs(out)
+        original(path,payload)
+        if path.name=='manifest.json': published.append(payload['status'])
+    monkeypatch.setattr(m,'atomic_json',checked_write)
+    result=m.run(Path('synthetic-config'),out,freeze)
+    assert result==read_json(out/'manifest.json')
+    assert result['status']=='completed' and result['outputs']==m._outputs(out)
+    assert published[-1]=='completed' and set(published[:-1])=={'running'}
