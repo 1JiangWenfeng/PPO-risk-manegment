@@ -99,7 +99,13 @@ def audit_accounts(out, cfg, inputs, base):
         states=read_json(dest/'states.json'); state_dates=[]
         for state in states:
             day=state['signal_date']; state_dates.append(day)
-            if day not in ledger: continue
+            if day not in ledger:
+                predecessors=[r['date'] for r in frozen['next_date'] if r['next_date']==frozen['days'][0]]
+                _require(predecessors==[day] and day==min(expected) and day<frozen['days'][0], 'missing_prefix_ledger')
+                _require(Decimal(state['nav'])==Decimal(frozen['initial_cash']), 'initial_prefix_nav')
+                _require(state['weights']=={'__cash__':1.}, 'initial_prefix_weights')
+                _require(not any(p['date']==day for p in account['positions']), 'initial_prefix_positions')
+                continue
             row=ledger[day]; _require(Decimal(state['nav'])==Decimal(row['nav']),'prefix_nav')
             w={p['ts_code']:float(p['value'])/float(row['nav']) for p in account['positions'] if p['date']==day}
             w['__cash__']=float(row['actual_cash'])
@@ -121,6 +127,8 @@ def audit_accounts(out, cfg, inputs, base):
                 _close(z['actual'],[actual.get(c,0) for c in codes],'actual_weights')
                 budget=inputs['budgets'][int(execution[:4])]
                 _close([budget],[contract['budget']],'source_budget')
+                _close([budget],[record['budget']],'risk_record_budget')
+                _require(record['codes']==codes,'risk_record_codes')
                 eq=np.array(contract['equity_mask']); b=np.array([float(base[day].get(c,0)) for c in codes]); b[-1]=1-b[:-1].sum()
                 # Rebuild the bound contract from source quotes and final prefix holdings.
                 quotes=next(r['quotes'] for r in frozen['market'] if r['date']==day)

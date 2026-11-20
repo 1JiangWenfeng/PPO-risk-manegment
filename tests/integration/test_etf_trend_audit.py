@@ -62,7 +62,8 @@ def test_complete_preseal_bundle(bundle):
     result=audit_trend_run(out,cfg,out)
     assert result['status']=='passed' and result['volatility_targets_rebuilt']==2
 
-@pytest.mark.parametrize('kind',['rank','candidate','target','bond','scenario','actual','future','cost'])
+@pytest.mark.parametrize('kind',['rank','candidate','target','bond','scenario','actual','future','cost',
+                                 'initial_nav','initial_cash','record_budget','record_codes'])
 def test_persisted_tamper_detected(bundle,kind):
     import polars as pl
     from cvar_portfolio.etf.artifacts import read_json,atomic_json
@@ -80,6 +81,16 @@ def test_persisted_tamper_detected(bundle,kind):
         rows[0]['weights']['bond']=str(float(rows[0]['weights']['bond'])+.01); atomic_json(p,rows)
     elif kind=='cost':
         p=dest/'audit-inputs.json'; value=read_json(p); value['cost']='0.001'; atomic_json(p,value)
+    elif kind in ['initial_nav','initial_cash']:
+        p=dest/'states.json'; rows=read_json(p)
+        if kind=='initial_nav': rows[0]['nav']='999999'
+        else: rows[0]['weights']['__cash__']=.9
+        atomic_json(p,rows)
+    elif kind in ['record_budget','record_codes']:
+        p=dest/'risk-audit.json'; rows=read_json(p)
+        if kind=='record_budget': rows[0]['budget']+=.01
+        else: rows[0]['codes'][0]='wrong'
+        atomic_json(p,rows)
     else:
         p=next(dest.glob('risk-*.npz'))
         with np.load(p) as z: values={k:z[k].copy() for k in z.files}
