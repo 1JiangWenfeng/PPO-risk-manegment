@@ -217,3 +217,8 @@ github-project/
 ### 2026-11-20：规则趋势 ETF 设计待审阅
 
 已汇总 [A 阶段设计稿](docs/superpowers/specs/2026-11-20-etf-rule-trend-design.md)及 [D01—D13 决策记录](docs/superpowers/specs/2026-11-20-etf-huaxi-discussion.md)：规则趋势评分配对有无等比例 CVaR，两账户均每边 5bp；先开发期分层比较，再冻结前向。后续顺序 A→B→C，B7 暂缓。本轮仅设计，未实施或回测。
+
+
+### ETF规则趋势A阶段实施入口（2026-11-20）
+
+已完成[代码实施计划](docs/superpowers/plans/2026-11-20-etf-rule-trend-implementation.md)：8项任务实现趋势评分、总仓位T0和等比例CVaR T1，并分层比较既有B4/B6。仅每边5bp、2021—2023已看开发区间，0训练，独立审计后交付。当前状态为**计划完成、代码与新回测尚未执行**；后续B/C与真实前向另行推进。
