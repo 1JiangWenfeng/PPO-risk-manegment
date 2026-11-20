@@ -1,6 +1,6 @@
 # ETF 规则趋势与配对 CVaR Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** 实现已确认的规则趋势评分，在原执行口径下运行 T0/T1 两个每边 5bp 账户，并分别评价评分、CVaR 增量与整套方案。
 
@@ -10,7 +10,7 @@
 
 ## Global Constraints
 
-- 上游：[已批准 A 阶段设计](../specs/2026-11-20-etf-rule-trend-design.md)，用户于 2026-11-20 要求“进入代码实施计划”。本次交付是计划，不表示代码或回测已完成。
+- 上游：[已批准 A 阶段设计](../specs/2026-11-20-etf-rule-trend-design.md)，用户于 2026-11-20 要求“进入代码实施计划”。本文件保留批准的实施要求并追踪完成状态；最终证据见末尾验收记录。
 - 新账户仅 `T0__cost_0.0005`、`T1__cost_0.0005`；买卖各 5bp，初始资金 100 万元。
 - 开发区间 `2021-01-04` 至 `2023-12-29`，727 日、152 个既有周信号；保留前一年末的首个信号，不按信号年份删行。
 - 仅绑定的历史派生数据及必要预热；不新增读取原始行情或 2024 年后价格。
@@ -113,7 +113,7 @@
 - `verify_sources(cfg: dict, repo_root: Path) -> dict[str, dict]`：核验五组及 source/scores/risk/b4/b6 身份链；读取预算校准端点严格早于 fit_as_of；检验旧配置除历史 costs 外的风险、波动与 Bootstrap 口径一致。
 - `load_inputs(cfg: dict, repo_root: Path) -> dict`：返回 `returns, calendar, eligible, base_scores, reference_scores, schedule, prices` 七个 Polars 表，以及 `treasury: str, budgets: dict[int,float], frozen: dict, roots: dict[str,Path]`。
 
-- [ ] **1. 写失败测试：固定费用与来源篡改。**
+- [x] **1. 写失败测试：固定费用与来源篡改。**
 
 ```python
 import json
@@ -137,8 +137,8 @@ def test_changed_output_rejected(tmp_path):
         verify_bound_manifest(r, digest, tmp_path)
 ```
 
-- [ ] **2. 确认失败。** `D:/python/python.exe -m pytest tests/unit/etf_rotation/test_trend_contract.py -q`，初始应因新增模块缺失失败，而非真实行情或权限失败。
-- [ ] **3. 实现严格配置及来源验签。** 校验核心如下；配置要求逐字段精确核对上述固定值，来源路径通过 `contained`。
+- [x] **2. 确认失败。** `D:/python/python.exe -m pytest tests/unit/etf_rotation/test_trend_contract.py -q`，初始应因新增模块缺失失败，而非真实行情或权限失败。
+- [x] **3. 实现严格配置及来源验签。** 校验核心如下；配置要求逐字段精确核对上述固定值，来源路径通过 `contained`。
 
 ```python
 def verify_bound_manifest(run_root, digest, repo_root):
@@ -158,8 +158,8 @@ def verify_bound_manifest(run_root, digest, repo_root):
 
 `source` 读 `returns/calendar/eligible/scores/schedule/prices.parquet`、`treasury.json`；`scores` 只读 `scores-lightgbm.parquet`，不读取训练标签/权重；`risk` 读 `budgets.json`；`b4/B4__cost_0.0005/audit-inputs.json` 为交易输入。所有行情日期≤2023-12-31；frozen 的费用、100万元、日程与日期逐位核对源文件。读日期上界用全表断言，不能用 `filter` 隐藏越界数据。新候选若不在 frozen 的市场报价集合中，报错而不偷偷补数据。
 
-- [ ] **4. 验证边界。** 补充 `../` 路径逃逸、清单未完成、预算泄漏、未来行情、错误日程、来源链断裂测试。保持 T01 单元测试用临时小文件，不能调用真实数据流水线补缺文件。
-- [ ] **5. 提交独立交付。**
+- [x] **4. 验证边界。** 补充 `../` 路径逃逸、清单未完成、预算泄漏、未来行情、错误日程、来源链断裂测试。保持 T01 单元测试用临时小文件，不能调用真实数据流水线补缺文件。
+- [x] **5. 提交独立交付。**
 
 ```powershell
 git add -- configs/etf-rotation-rule-trend.json src/cvar_portfolio/etf_rotation/trend_contract.py tests/unit/etf_rotation/test_trend_contract.py
@@ -172,7 +172,7 @@ git commit -m 'feat: 固定趋势实验成本与历史来源契约'
 
 **Interfaces:** `trend_window(history: list[float | None]) -> dict | None`；`build_trend_features(returns: pl.DataFrame, calendar: pl.DataFrame) -> pl.DataFrame`。输出键为 `date, group_id, order_raw, gap_raw, direction_raw, ma5, ma10, ma20, ma60, prev_ma5, prev_ma10, prev_ma20, prev_ma60, valid, reason`，数值列 Float64、valid Boolean、其余按 date/String。每个日历位置保留，无效特征为 null。
 
-- [ ] **1. 写手算失败测试。**
+- [x] **1. 写手算失败测试。**
 
 ```python
 import numpy as np
@@ -195,8 +195,8 @@ def test_flat_and_missing_are_distinct():
     assert trend_window([None]+[0.]*59) is None
 ```
 
-- [ ] **2. 运行确认失败。** `D:/python/python.exe -m pytest tests/unit/etf_rotation/test_trend_features.py -q`。
-- [ ] **3. 实现纯窗口内核，日历迭代时用 None 保留缺日。**
+- [x] **2. 运行确认失败。** `D:/python/python.exe -m pytest tests/unit/etf_rotation/test_trend_features.py -q`。
+- [x] **3. 实现纯窗口内核，日历迭代时用 None 保留缺日。**
 
 ```python
 from itertools import combinations
@@ -222,8 +222,8 @@ def trend_window(history):
 
 `build_trend_features` 按组、完整有序日历取当日 valid 行，否则 history.append(None)；长度不足 reason=`insufficient_history`，有无效日=`invalid_window`，数值异常=`nonfinite_feature`，成功=`valid`。拒绝重复(date,group_id)、日历重复和收益日期不在日历。不丢失中间缺日，不把未来 group 的首次出现以前计作已上市候选。
 
-- [ ] **4. 验证未来扰动与截断一致。** 构造90日单组 `.01,-.004` 交替收益，把第76日之后改成5，比较前75日输出；再截断日历与输入比较同段。补下降、混合排列、−100%收益、重复键及缺日重获60日预热的用例。
-- [ ] **5. 提交。**
+- [x] **4. 验证未来扰动与截断一致。** 构造90日单组 `.01,-.004` 交替收益，把第76日之后改成5，比较前75日输出；再截断日历与输入比较同段。补下降、混合排列、−100%收益、重复键及缺日重获60日预热的用例。
+- [x] **5. 提交。**
 
 ```powershell
 git add -- src/cvar_portfolio/etf_rotation/trend_features.py tests/unit/etf_rotation/test_trend_features.py
@@ -236,7 +236,7 @@ git commit -m 'feat: 实现仅依赖历史窗口的三维趋势特征'
 
 **Interfaces:** `rank_components(raw_day: pl.DataFrame) -> pl.DataFrame` 增加 `order_rank,gap_rank,direction_rank,score`；`build_trend_scores(raw, base_scores, eligible, schedule, reference_scores) -> tuple[pl.DataFrame,pl.DataFrame,dict]` 返回兼容 SCORE_SCHEMA 的评分表、候选逐项明细、候选审计摘要。
 
-- [ ] **1. 写并列与单成员失败测试。**
+- [x] **1. 写并列与单成员失败测试。**
 
 ```python
 import polars as pl
@@ -251,8 +251,8 @@ def test_average_ranks_and_single_member():
     assert rank_components(rows.head(0)).height == 0
 ```
 
-- [ ] **2. 确认失败。** `D:/python/python.exe -m pytest tests/unit/etf_rotation/test_trend_scores.py -q`。
-- [ ] **3. 实现同日候选和秩转换。**
+- [x] **2. 确认失败。** `D:/python/python.exe -m pytest tests/unit/etf_rotation/test_trend_scores.py -q`。
+- [x] **3. 实现同日候选和秩转换。**
 
 ```python
 from scipy.stats import rankdata
@@ -272,8 +272,8 @@ def rank_components(raw_day):
 
 每个 schedule.signal_date：`choose_proxies` 的 group 与原 base_scores.valid 的交集是 expected；与该日 reference_scores.valid 的键集合比较，禁止用标签或未来可交易性筛选。expected 中任何 raw 缺失/无效均报 `candidate_drift`，不删行。转换后保留原 return60、vol60，仅替换 score/valid/reason；不在共同候选的行 score=null、valid=false。共同候选内有负60日收益的组仍参加秩转换；正动量过滤留给 allocation。输出原始特征、排名、代理代码和 eligible/excluded 原因。
 
-- [ ] **4. 验证过滤顺序。** 使用 `tests/unit/etf_rotation/test_multifactor.py` 中的 Polars SCHEMA 构造方式，建立两个组：负动量组获得最高新分、正动量组较低；断言负动量参加标准化但不会进入 `build_targets(...,'rotation')`。另测并列按 group_id、无代理、缺特征报错、前一年末信号和不依赖参考预测数值（仅键/有效性一致性审计）。
-- [ ] **5. 提交。**
+- [x] **4. 验证过滤顺序。** 使用 `tests/unit/etf_rotation/test_multifactor.py` 中的 Polars SCHEMA 构造方式，建立两个组：负动量组获得最高新分、正动量组较低；断言负动量参加标准化但不会进入 `build_targets(...,'rotation')`。另测并列按 group_id、无代理、缺特征报错、前一年末信号和不依赖参考预测数值（仅键/有效性一致性审计）。
+- [x] **5. 提交。**
 
 ```powershell
 git add -- src/cvar_portfolio/etf_rotation/trend_scores.py tests/unit/etf_rotation/test_trend_scores.py
@@ -286,7 +286,7 @@ git commit -m 'feat: 保持共同候选和过滤顺序接入趋势评分'
 
 **Interfaces:** `build_reference_targets(scores, eligible, schedule, history, treasury, cfg) -> tuple[dict,dict,pl.DataFrame,list]` 返回原始 Decimal 目标、T0 波动目标、配置明细、波动明细。`make_t1_targets(base,cfg,history,treasury,budgets,days,schedule,market,initial,cost,step,next_date,account_id) -> RadialTargets`。
 
-- [ ] **1. 写等比例风险与预算转移失败测试。**
+- [x] **1. 写等比例风险与预算转移失败测试。**
 
 ```python
 import numpy as np
@@ -329,8 +329,8 @@ def test_new_policy_has_own_identity_and_preserves_feasible_target():
     assert policy[signal]==base[signal]
 ```
 
-- [ ] **2. 确认新增接口测试失败。** `D:/python/python.exe -m pytest tests/unit/etf_rotation/test_trend_targets.py -q`。
-- [ ] **3. 用薄适配层复用，不修改旧源码。**
+- [x] **2. 确认新增接口测试失败。** `D:/python/python.exe -m pytest tests/unit/etf_rotation/test_trend_targets.py -q`。
+- [x] **3. 用薄适配层复用，不修改旧源码。**
 
 ```python
 from .allocation import build_targets
@@ -353,8 +353,8 @@ def make_t1_targets(base,cfg,history,treasury,budgets,days,schedule,market,initi
 
 内部 B6 只表示复用已有引擎契约，清单写 `risk_engine=radial_cvar.B6` 与 `arm=T1`，不可将 T1 标为旧 B6 结果。每次创建独立 policy，无外部账户持仓注入。
 
-- [ ] **4. 验证不偷换风险处理。** 运行新增目标测试及 `test_vol_only.py/test_radial_cvar.py/test_cvar_only.py`；覆盖全债、保持比例、s=1恒等、不可卖旧持仓无解、缺场景停止、国债也有风险及非单调情形。比较原模块 SHA 未改变。
-- [ ] **5. 提交。**
+- [x] **4. 验证不偷换风险处理。** 运行新增目标测试及 `test_vol_only.py/test_radial_cvar.py/test_cvar_only.py`；覆盖全债、保持比例、s=1恒等、不可卖旧持仓无解、缺场景停止、国债也有风险及非单调情形。比较原模块 SHA 未改变。
+- [x] **5. 提交。**
 
 ```powershell
 git add -- src/cvar_portfolio/etf_rotation/trend_targets.py tests/unit/etf_rotation/test_trend_targets.py
@@ -367,7 +367,7 @@ git commit -m 'feat: 用独立账户适配已有等比例CVaR引擎'
 
 **Interfaces:** `decode_frozen(frozen: dict) -> dict` 返回 `days,schedule,market,next_date,initial,cost,step`（日期转 date，资金/价格转 Decimal）；`run_accounts(out: Path, cfg: dict, base: dict, history: PriceHistory, treasury: str, budgets: dict, frozen: dict) -> dict`，返回 accounts 状态映射、completed_accounts 和 completed_fits=0。失败抛错前持久化对应账户状态，不写全实验 completed。
 
-- [ ] **1. 写最小合成集成测试。** 新测试中定义 `make_case()`：300个连续测试日期从2020-01-01开始，a/b/bond价格分别为 `exp(.001*i)`、`exp(.0005*i)`、`exp(.0001*i)`，全部 observed/valid/tradable；a/b 的 group_id 各自独立，asset_type=equity，bond 为 treasury；signal 日为索引290、295，execute 为291、296；账户 days=291..299，历史保留全部300日；基础权重 a=.4,b=.2,bond=.4，初始100万元、step=1e−8、cost=.0005，预算 `{2020:.1}`。纯内核测试使用合成日期，不放宽生产区间闸门。
+- [x] **1. 写最小合成集成测试。** 新测试中定义 `make_case()`：300个连续测试日期从2020-01-01开始，a/b/bond价格分别为 `exp(.001*i)`、`exp(.0005*i)`、`exp(.0001*i)`，全部 observed/valid/tradable；a/b 的 group_id 各自独立，asset_type=equity，bond 为 treasury；signal 日为索引290、295，execute 为291、296；账户 days=291..299，历史保留全部300日；基础权重 a=.4,b=.2,bond=.4，初始100万元、step=1e−8、cost=.0005，预算 `{2020:.1}`。纯内核测试使用合成日期，不放宽生产区间闸门。
 
 ```python
 from datetime import date, timedelta
@@ -409,8 +409,8 @@ def test_two_accounts_have_own_identity_and_persisted_audit(tmp_path):
         assert (dest/'audit.json').exists()
 ```
 
-- [ ] **2. 确认缺模块失败。** `D:/python/python.exe -m pytest tests/integration/test_etf_trend_accounts.py -q`。
-- [ ] **3. 实现每账户流程，注意异常顺序。**
+- [x] **2. 确认缺模块失败。** `D:/python/python.exe -m pytest tests/integration/test_etf_trend_accounts.py -q`。
+- [x] **3. 实现每账户流程，注意异常顺序。**
 
 ```python
 # 在 run_accounts 的每个 arm 循环内，p=decode_frozen(frozen)。
@@ -433,8 +433,8 @@ atomic_json(dest/'audit.json',audit)
 
 循环前写账户 `status.json=running`。try/finally 无论成功或异常均保存已生成的 targets、decisions、states；T1 调 `verify_states/audit_risk` 并保存 risk-contracts，逐次场景用 `.npz`；异常保存错误类别、traceback 和最后决策，不依赖 `simulate_rotation` 必然返回 failure。若 T1 失败保留已完成 T0，停止有限矩阵，不删除目录重跑。
 
-- [ ] **4. 验证失败而非“部分成功”。** 将上例预算改为无法满足的股债损失情景、或 monkeypatch 新模块的 make_t1_targets 抛 ValueError；断言 T0 产物保留、T1 status=failed、没有完整比较结果。追加未来报价扰动及自身前缀状态对账测试，时间截断后历史目标必须一致。
-- [ ] **5. 提交。**
+- [x] **4. 验证失败而非“部分成功”。** 将上例预算改为无法满足的股债损失情景、或 monkeypatch 新模块的 make_t1_targets 抛 ValueError；断言 T0 产物保留、T1 status=failed、没有完整比较结果。追加未来报价扰动及自身前缀状态对账测试，时间截断后历史目标必须一致。
+- [x] **5. 提交。**
 
 ```powershell
 git add -- src/cvar_portfolio/etf_rotation/trend_accounts.py tests/integration/test_etf_trend_accounts.py
@@ -447,7 +447,7 @@ git commit -m 'feat: 运行独立趋势配对账户并保存失败证据'
 
 **Interfaces:** `audit_trend_run(out: Path, cfg: dict, repo_root: Path) -> dict`，只读新产物与绑定来源，返回 checks/results；任何账本、公式或哈希不一致抛错。纯辅助 `empirical_cvar(losses: np.ndarray, alpha: float) -> float` 不调用策略 tail_loss。审计不能修改生产目标或预算。
 
-- [ ] **1. 写独立尾部公式及篡改失败测试。**
+- [x] **1. 写独立尾部公式及篡改失败测试。**
 
 ```python
 import numpy as np
@@ -460,8 +460,8 @@ def test_fractional_tail_mass():
 
 分两层测试：T05 合成构造用于账户和风险审计内核；完整 `audit_trend_run` 的测试还需保存合成 returns/calendar/eligible、趋势评分、基础目标、来源清单和配置，不能把只有账户文件的目录当作完整实验。完整合成包使用内核审计参数，不经过生产727日闸门。随后在已保存目标中改一个股票权重并保持权重和为1，审计仍必须发现等比例或来源哈希不符。此测试验证真实产物变化，不能只检查函数被调用次数。
 
-- [ ] **2. 确认失败。** `D:/python/python.exe -m pytest tests/integration/test_etf_trend_audit.py -q`。
-- [ ] **3. 实现独立重建。**
+- [x] **2. 确认失败。** `D:/python/python.exe -m pytest tests/integration/test_etf_trend_audit.py -q`。
+- [x] **3. 实现独立重建。**
 
 ```python
 def empirical_cvar(losses,alpha):
@@ -477,8 +477,8 @@ def empirical_cvar(losses,alpha):
 
 从源 prices 及该次 codes/dates 重建相邻日收益，不能直接相信保存的 R；与 risk npz 比较后重算目标与实际 CVaR、约束残差、国债余额及统一 s。独立重建含 s/eta/z 的线性规划以检验最大 s，不调用 `radial_projection`；另用已知解/非单调合成用例确认，不用稀疏网格扫描冒充最优证书。运行 `audit_run` 核对 Decimal 账本与指标，并核对 T1 前缀持仓。
 
-- [ ] **4. 验证篡改检测。** 分别改未来日期、候选键、排名、单一股票目标、国债余额、风险场景、成本或成交后权重，应被对应检查拒绝。浮点误差沿用设计容差，资金对账沿用原 Decimal 审计，不临时放宽。
-- [ ] **5. 提交。**
+- [x] **4. 验证篡改检测。** 分别改未来日期、候选键、排名、单一股票目标、国债余额、风险场景、成本或成交后权重，应被对应检查拒绝。浮点误差沿用设计容差，资金对账沿用原 Decimal 审计，不临时放宽。
+- [x] **5. 提交。**
 
 ```powershell
 git add -- src/cvar_portfolio/etf_rotation/trend_audit.py tests/integration/test_etf_trend_audit.py
@@ -491,7 +491,7 @@ git commit -m 'feat: 独立重建趋势信号和成交风险证据'
 
 **Interfaces:** `classify_delta(delta_sharpe: float, delta_cvar: float, comparison: str) -> str`；`report(out: Path, cfg: dict, roots: dict[str,Path]) -> dict` 返回三个配对比较和结论，不改变策略。
 
-- [ ] **1. 写结论方向失败测试。**
+- [x] **1. 写结论方向失败测试。**
 
 ```python
 from cvar_portfolio.etf_rotation.trend_report import classify_delta
@@ -503,8 +503,8 @@ def test_tradeoff_is_not_joint_improvement():
     assert classify_delta(0.,-.001,'risk')=='point_improvement'
 ```
 
-- [ ] **2. 确认失败。** `D:/python/python.exe -m pytest tests/integration/test_etf_trend_report.py -q`。
-- [ ] **3. 实现固定三对比较及报告。**
+- [x] **2. 确认失败。** `D:/python/python.exe -m pytest tests/integration/test_etf_trend_report.py -q`。
+- [x] **3. 实现固定三对比较及报告。**
 
 ```python
 def classify_delta(delta_sharpe,delta_cvar,comparison):
@@ -522,8 +522,8 @@ def classify_delta(delta_sharpe,delta_cvar,comparison):
 
 报告必须包含：全期及逐年指标、三组区间、费用与仓位、两账户选券差异、T1触发次数/s分布、目标和成交后风险超限、已看开发期及数据未认证声明。图表固定为净值/回撤、股票仓位、T1缩放和风险预算；PNG/SVG 保存忽略目录。费用前后归因从账本收益与费用字段计算/解释，不把“净收益简单加总费用”误写成独立零成本可交易路径。
 
-- [ ] **4. 验证样例报告。** 用相同日期、可手算净值的四账户小样例生成报告，核对比较方向和百分数/百分点，拒绝少一天的参照、错误成本、未完成账户；图文件存在且非空。不得运行本地行情来测试报告模板。
-- [ ] **5. 提交。**
+- [x] **4. 验证样例报告。** 用相同日期、可手算净值的四账户小样例生成报告，核对比较方向和百分数/百分点，拒绝少一天的参照、错误成本、未完成账户；图文件存在且非空。不得运行本地行情来测试报告模板。
+- [x] **5. 提交。**
 
 ```powershell
 git add -- src/cvar_portfolio/etf_rotation/trend_report.py tests/integration/test_etf_trend_report.py
@@ -536,7 +536,7 @@ git commit -m 'feat: 分层报告评分变化与CVaR增量效果'
 
 **Interfaces:** `preflight(config_path: Path, out: Path) -> dict` 写不可覆盖的身份快照；`run(config_path: Path, out: Path, freeze_path: Path) -> dict` 验证当前身份与快照相同后运行。新 CLI 的默认模式为预检，真正运行要求 `--execute --freeze <文件>`；此开关用于防误操作，不产生新的对话审批要求。
 
-- [ ] **1. 写入口闸门失败测试。**
+- [x] **1. 写入口闸门失败测试。**
 
 ```python
 def test_existing_output_is_never_overwritten(tmp_path):
@@ -550,8 +550,8 @@ def test_existing_output_is_never_overwritten(tmp_path):
 
 另测默认CLI不调用 run_accounts、freeze变化阻断、失败状态不标completed。临时目录不放入有效来源目录；禁止调用旧 data prepare 为测试生成源数据。
 
-- [ ] **2. 确认失败。** `D:/python/python.exe -m pytest tests/integration/test_etf_trend_run.py -q`。
-- [ ] **3. 实现独立状态机与入口。**
+- [x] **2. 确认失败。** `D:/python/python.exe -m pytest tests/integration/test_etf_trend_run.py -q`。
+- [x] **3. 实现独立状态机与入口。**
 
 ```python
 # scripts/run_etf_rotation_rule_trend.py
@@ -578,7 +578,7 @@ run 顺序：验冻结→load_inputs→构建趋势特征与共同候选评分�
 
 `audit_trend_run` 内核用于封存前验收，不要求 manifest 已是 completed；来源哈希和输出内容仍须验证。完整生产日数/信号数闸门由 run 执行并写入审计结果。独立审计CLI参数 `--run <目录>`，从该目录 config.json 读取设置，先验完成清单及全部 outputs，再调用 audit_trend_run，并重新核验727日/152信号；结果输出到 stdout 或目录外另一个验证文件，不能修改已封存 manifest 的目录。由此避免“必须先completed才能审计、又必须先审计才能completed”的循环。
 
-- [ ] **4. 先通过定向检查及受影响回归。**
+- [x] **4. 先通过定向检查及受影响回归。**
 
 ```powershell
 D:/python/python.exe -m pytest tests/unit/etf_rotation tests/integration/test_etf_trend_accounts.py tests/integration/test_etf_trend_audit.py tests/integration/test_etf_trend_report.py tests/integration/test_etf_trend_run.py tests/integration/test_etf_rotation_accounting.py tests/integration/test_etf_rotation_audit.py tests/integration/test_etf_rotation_causality.py -q
@@ -586,7 +586,7 @@ D:/python/python.exe -m pytest tests/unit/etf_rotation tests/integration/test_et
 
 将新测试中的未来扰动验证扩展至评分、目标、账户前缀；只跑一次所需全仓回归 `D:/python/python.exe -m pytest -q`，若有未解决失败先定位，不虚报旧有1383项为本轮测试数。依赖缺失时报告实际环境问题，不自动安装。
 
-- [ ] **5. 冻结并只运行一次有限实证。** 以下输出名是本计划预定名称，若已存在必须停止核查，不能删除重用或自动加后缀反复试验。
+- [x] **5. 冻结并只运行一次有限实证。** 以下输出名是本计划预定名称，若已存在必须停止核查，不能删除重用或自动加后缀反复试验。
 
 ```powershell
 D:/python/python.exe scripts/run_etf_rotation_rule_trend.py --out artifacts/etf-industry-rotation/rule-trend-preflight-v1
@@ -596,7 +596,7 @@ D:/python/python.exe scripts/audit_etf_rotation_rule_trend.py --run artifacts/et
 
 若预检或运行失败，停止金融实验并记录根因；工程修复后的新尝试需单独版本与新目录，不能修改风险预算使之跑通。若金融结果较差，照样交付，不运行额外候选。无任何真实训练调用。
 
-- [ ] **6. 验收必要输出和完整性。**
+- [x] **6. 验收必要输出和完整性。**
 
 ```text
 config.json / manifest.json / progress.log / source-verification.json
@@ -612,8 +612,8 @@ comparison.png / comparison.svg / exposure.png / exposure.svg / risk.png / risk.
 
 所有账户外部标识均 T0/T1，旧B4/B6只作引用。失败目录允许缺少尚未产生的文件，但必须有failed状态与原因，不能验收为完整交付。独立审计覆盖评分、候选、冻结数量费用、实际风险及最大缩放；三个比较次序固定。
 
-- [ ] **7. 同步中文报告与项目知识。** 报告正文按 T0/B4→T1/T0→T1/B6 排列，给出点估计与区间，解释费用/仓位，不把相对改进写成 alpha 增强。文档图链接指向真实产物；主main/lock和旧配置不变，注明未来数据未读取、数据未认证、0训练、无晋升。B/C仍未实施，前向尚未启动。
-- [ ] **8. 提交。**
+- [x] **7. 同步中文报告与项目知识。** 报告正文按 T0/B4→T1/T0→T1/B6 排列，给出点估计与区间，解释费用/仓位，不把相对改进写成 alpha 增强。文档图链接指向真实产物；主main/lock和旧配置不变，注明未来数据未读取、数据未认证、0训练、无晋升。B/C仍未实施，前向尚未启动。
+- [x] **8. 提交。**
 
 ```powershell
 git add -- src/cvar_portfolio/etf_rotation/trend_run.py scripts/run_etf_rotation_rule_trend.py scripts/audit_etf_rotation_rule_trend.py tests/integration/test_etf_trend_run.py docs/ETF规则趋势配对回测报告.md
@@ -641,4 +641,28 @@ git commit -m 'feat: 交付固定趋势配对实验入口与审计结果'
 
 本次不实现 B/C、B7、未来数据采集或自动交易。尤其 `PriceHistory` 的2023年截断必须在未来前向独立设计中处理，不能把本轮历史执行入口直接当作上线系统。
 
-执行方式可选择本会话按任务顺序实施，或逐任务代理实施并审阅。计划阶段尚未执行任何任务复选框；没有新增实验代码或运行账户。
+用户选择在本会话逐任务代理实施并审阅。T01—T08已完成；复选框表示要求经实施或等价验收满足，命令和示例保留为原计划。实际路径、技术失败和分批测试证据见下文。
+
+
+## 2026-11-20 最终实施与验收记录
+
+| 任务 | 结果 | 主要提交 |
+| --- | --- | --- |
+| T01 来源与配置 | 严格绑定五来源、费用、年度预算和候选 | 8f33460 |
+| T02 趋势特征 | 因果61点净值、三分量、缺日保留 | 6b48a5f |
+| T03 排名 | 同候选平均秩、正动量后置、稳定并列 | d4fab0f |
+| T04 目标 | 新篮子总仓位与自身前缀T1适配 | 657be24 |
+| T05 账户 | 两独立账本、持久化失败留痕 | cf1215d |
+| T06 审计 | 源数据重建、实际风险、最大缩放证书 | bf64374、4685671 |
+| T07 报告 | 三组配对、分年、区间、费用与图表 | 8d843d7 |
+| T08 交付 | 预检、冻结、执行、封存、CLI审计与中文维护 | 7f382cb、2e8bf6d、be905d0；最终报告见文档历史 |
+
+实施澄清：来源日期元数据延伸至2026-11-16，用于核验既有next_date后明确派生截至2023年底的开发日历；行情类表仍全表拒绝2024年后数据，不能先过滤隐藏。以原B4冻结市场为执行口径，5,560次共同候选/国债信号与执行报价检查通过。
+
+最终审查修复了晚出现组预热、NumPy float64均值归约、恒等目标的容差上界证书及完成状态提前发布。27,533特征行、3,476评分/候选行均精确一致；维持独立公式/排名重建，没有调整策略或放宽离散符号比较。
+
+v1预检通过，两个账户和封存前独立审计通过，但报告将旧Windows反斜杠输出键按正斜杠查询而失败；184输出保留，未标completed。实际旧文件SHA一致。be905d0仅修复新报告路径兼容和冲突拒绝，范围复核通过后在rule-trend-preflight-v2 / rule-trend-v2重跑；账户目录171文件跨两轮SHA相同，最终完成封存和只读CLI审计。明确两种策略各两次技术执行，不是只运行了一次，也不是四种金融候选。
+
+测试依据：首次全仓1,445通过/40路径策略失败；后三文件在允许目录50项复验通过，新增未来前缀测试另验。最终工程修复130个不同用例分批通过，路径兼容报告/契约49项通过。没有将分批结果表述为一次全仓全绿；原始失败与修复日志归档于artifacts/etf-industry-rotation/rule-trend-engineering-evidence-v1。新建/恢复审查代理曾触发工具线程上限，最后纯报告兼容修复由运行代理完成、控制代理独立范围复核，未自行改写其实现。
+
+结果见[实证报告](../../ETF规则趋势配对回测报告.md)：T0/T1夏普−0.685/−0.709，日实现CVaR95为1.3602%/1.3716%；三组比较均未共同改善。T1目标0次超限，成交后1次小幅超限。未晋升，原B4保留研究对照；数据未认证、开发区间非盲。B/C、B7和真正前向仍不在已完成范围。
