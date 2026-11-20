@@ -1,0 +1,16 @@
+{
+  "status": "planned_not_implemented",
+  "arm": "B7",
+  "base_run": "artifacts/etf-industry-rotation/vol-only-20261119-r1",
+  "base_account": "B4__cost_0.0005",
+  "costs": ["0.0005"],
+  "cost_basis": "each_side_traded_notional",
+  "rebalance_every_original_signals": 2,
+  "start_offsets": [0, 1],
+  "select_best_offset": false,
+  "retrain": false,
+  "buffer": false,
+  "cvar_layer": false,
+  "data_certified": false,
+  "promotion_allowed": false
+}
