@@ -283,7 +283,9 @@ def verify_scores(data,cfg):
     require(np.array_equal(eligible,data['original_eligible'][rows]),'independent original eligibility')
     raw=np.zeros(shape)
     for name in order:
-        p=f[name].to_numpy().reshape(shape)
+        # Persisted model outputs are float32; the frozen blend promotes each
+        # output before multiplication, matching original inference arithmetic.
+        p=f[name].to_numpy(dtype=np.float64).reshape(shape)
         require(np.array_equal(p.astype(np.float32).astype(float),p,equal_nan=True),'predictions not original float32')
         require(np.array_equal(np.isfinite(p),eligible),'original score mask '+name)
         raw+=weights[name]*p

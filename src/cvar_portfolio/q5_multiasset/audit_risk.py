@@ -248,7 +248,11 @@ def certificate(problem,record,target=None):
                             np.max(np.abs(slack[:k]),initial=0)<=2e-6,'solved slack cone')
                 evidence=attempt['validation']
                 require(evidence['verified']==ok,'solution verification classification')
-                values=dict(feasibility=feasibility,dual_cone=cone,stationarity=station,primal_objective=primal,
+                # Keep dense stationarity above for independent mathematical acceptance.
+                # Compare recorded residuals with the same CSC arithmetic order, using
+                # only independently reconstructed matrices (never producer matrices).
+                station_evidence=float(np.max(np.abs(sparse.csc_matrix(P)@x+q+sparse.csc_matrix(A).T@z)))
+                values=dict(feasibility=feasibility,dual_cone=cone,stationarity=station_evidence,primal_objective=primal,
                     dual_objective=dual,absolute_gap=gap,weighted_cvar=risk,risk_excess=excess,
                     cash_band_excess=cash_excess,economic_violation=economic,optimality_tolerance=tol)
                 for key,value in values.items():close(evidence[key],value,'independent KKT '+key,atol=2e-11)
