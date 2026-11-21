@@ -5,7 +5,6 @@ payload T10 persists as inputs/calendar_audit.json. Metadata also carries
 columnar quote evidence, missing-reason codes and source/price descriptors for
 T10's prices and quote_status tables; no implicit output directory is used.
 """
-import json
 from pathlib import Path
 from types import MappingProxyType
 
@@ -13,9 +12,8 @@ import numpy as np
 import pandas as pd
 import polars as pl
 
-from cvar_portfolio.etf.artifacts import contained
 from .contracts import MarketPanel, ResearchError, RiskWindow, validate_config
-from .sources import _verify_file, load_reference
+from .sources import _verify_file, bind_derived_dependencies, load_reference
 
 
 _FIELDS = ('open', 'high', 'low', 'close', 'volume', 'amt', 'vwap', 'turn', 'pct_chg')
@@ -132,13 +130,12 @@ def _stock_flags(quote):
     return valid & ~up, valid & ~down, reason, direction
 
 
-def _etf_inputs(paths, dates, cfg):
-    manifest = json.loads(paths['etf_manifest'].read_text(encoding='utf-8'))
-    digest = manifest.get('outputs', {}).get('unified_panel.parquet')
-    if not isinstance(digest, str):
-        raise ResearchError('SOURCE_BINDING', 'ETF parent manifest does not bind unified_panel.parquet')
-    child = contained(paths['etf_manifest'].parent, 'unified_panel.parquet')
-    _verify_file(child, digest)
+def _etf_inputs(paths, dates, cfg, bindings):
+    expected = bind_derived_dependencies(bindings['sources'])
+    if bindings.get('derived_dependencies') != expected:
+        raise ResearchError('SOURCE_BINDING', 'ETF derived dependency binding changed or missing')
+    entry = expected['etf_manifest/unified_panel.parquet']
+    child, digest = Path(entry['path']), entry['sha256']
     end = int(cfg['end'].replace('-', ''))
     start = int(cfg['etf_history_start'].replace('-', ''))
     calendar = pd.read_csv(paths['etf_calendar'])
@@ -209,7 +206,7 @@ def load_market(cfg: dict, bindings: dict) -> tuple[MarketPanel, dict]:
     quote_evidence = {k: _readonly(quote[k]) for k in ('open', 'high', 'low', 'close', 'volume', 'amt', 'pct_chg')}
     eligible, forward, first = predict.prepared_market(quote, dates)
     benchmark = predict.benchmark_close(paths['benchmark'], dates)
-    etf_dates, levels, etf_flags, etf_evidence = _etf_inputs(paths, dates, cfg)
+    etf_dates, levels, etf_flags, etf_evidence = _etf_inputs(paths, dates, cfg, bindings)
     treasury = pd.read_csv(paths['treasury_levels'], float_precision='round_trip')
     treasury_dates = _dates(treasury.date, 'treasury proxy')
     original = pd.read_csv(Path(bindings['bundle']['path']) / 'treasury_levels.csv', float_precision='round_trip')

@@ -51,7 +51,7 @@ def isolated(tmp_path,monkeypatch):
     p._atomic_json(repo/'configs/q5-stock-bond-gold.json',cfg)
     source=repo/'original.bin';source.write_bytes(b'original')
     bound=dict(config_sha256=p.fingerprint(cfg),sources={'one':{'path':str(source),'sha256':p.sha256(source)}},
-               bundle={'path':str(repo/'bundle'),'files':{'model':p.sha256(source)}},
+               bundle={'path':str(repo/'bundle'),'files':{'model':p.sha256(source)}},derived_dependencies={},
                code={'git_head':'historical','files':{'pipeline.py':'frozen'}},environment={'packages':{'numpy':'installed'}})
     monkeypatch.setattr(p,'REPO',repo)
     def bind(config,root):
@@ -72,6 +72,29 @@ def prepared_case(isolated):
     p._atomic_json(root/'calibration/budget.json',{'budget':.02})
     p._status(root,'prepared');p._save_checkpoint(root,'prepared')
     return root,cfg
+
+
+@pytest.mark.parametrize('damage',['changed','deleted'])
+def test_prepared_stage_rejects_child_change_before_any_account(isolated,monkeypatch,damage):
+    from cvar_portfolio.q5_multiasset.sources import bind_derived_dependencies
+    root,repo,cfg,bound,source=isolated
+    parent=repo/'etf/manifest.json';child=parent.parent/'unified_panel.parquet'
+    child.parent.mkdir();child.write_bytes(b'ETF child')
+    p._atomic_json(parent,{'outputs':{'unified_panel.parquet':p.sha256(child)}})
+    bound['sources']['etf_manifest']={'path':str(parent),'sha256':p.sha256(parent)}
+    original=p.bind_sources
+    def bind(config,repository):
+        result=original(config,repository)
+        result['derived_dependencies']=bind_derived_dependencies(result['sources'])
+        return result
+    monkeypatch.setattr(p,'bind_sources',bind)
+    prepared_case(isolated)
+    before=p._inventory(root);parent_before=parent.read_bytes()
+    if damage=='changed':child.write_bytes(b'changed only child')
+    else:child.unlink()
+    monkeypatch.setattr(p,'run_account',lambda *a,**kw:pytest.fail('account reached'))
+    with pytest.raises(ValueError):p.run_matrix(root)
+    assert p._inventory(root)==before and parent.read_bytes()==parent_before
 
 
 def test_existing_directory_and_failed_runs_immutable(isolated,monkeypatch):
@@ -257,12 +280,17 @@ def orchestrated(isolated,monkeypatch):
     verdict=dict(passed=True,engineering_integrity=True,execution_completed=True,
                  evidence_kind='bound_research',risk_coverage_complete=True,financial_constraints_always_satisfied=False)
     monkeypatch.setattr(p,'audit_inputs',lambda root:verdict.copy())
-    monkeypatch.setattr(p,'audit_account',lambda *args:verdict.copy())
-    monkeypatch.setattr(p,'audit_risk',lambda *args:verdict.copy())
+    def account_verdict(account, *args):
+        if not (account/'status.json').is_file():
+            return {**verdict, 'passed':False, 'engineering_integrity':False, 'execution_completed':False}
+        return {**verdict, 'execution_completed':p.read_json(account/'status.json')['status']=='completed'}
+    monkeypatch.setattr(p,'audit_account',account_verdict)
+    monkeypatch.setattr(p,'audit_risk',account_verdict)
     def report(run,out):
         p.manifest(run)
         for name in p.REPORT_FILES:p._atomic_bytes(out/name,b'synthetic control plane output')
-        return {'outputs':sorted(p.REPORT_FILES),'complete_accounts':list(p.ARMS)}
+        return {'outputs':sorted(p.REPORT_FILES),'complete_accounts':[arm for arm in p.ARMS
+            if p.read_json(run/'accounts'/arm/'status.json')['status']=='completed']}
     monkeypatch.setattr(p,'build_report',report)
     return root,cfg,called,isolated
 
@@ -317,7 +345,10 @@ def test_no_false_success_from_partial_or_failed_stage(orchestrated,monkeypatch,
     before=p._inventory(root)
     with pytest.raises(ValueError):p.run_matrix(root)
     assert p._inventory(root)==before
-    if failure=='failed_arm':assert called==list(p.ARMS)
+    if failure=='failed_arm':
+        assert called==list(p.ARMS)
+        assert all((root/name).is_file() for name in p.REPORT_FILES)
+    if failure=='shared_error':assert not (root/'report.md').exists()
     if failure=='shared_error':assert called==['T','G']
     if failure=='synthetic':assert called==[]
 
@@ -333,6 +364,27 @@ def test_interruption_between_manifest_and_final_status(orchestrated,monkeypatch
     with pytest.raises(KeyboardInterrupt):p._seal_completed(root,{'outputs':sorted(p.REPORT_FILES)})
     assert p.read_json(root/'status.json')['status']=='audited'
     with pytest.raises(ValueError,match='SHA mismatch'):p.manifest(root)
+
+
+def test_failed_diagnostic_report_requires_independent_risk_audit(orchestrated,monkeypatch):
+    root,cfg,called,_=orchestrated
+    original=p.run_account
+    def failed(*args,**kwargs):
+        result=original(*args,**kwargs)
+        if args[0]=='G':
+            result.update(status='failed',error_code='CASH_INFEASIBLE')
+            p._atomic_json(args[-1]/'status.json',result)
+        return result
+    monkeypatch.setattr(p,'run_account',failed)
+    monkeypatch.setattr(p,'audit_risk',lambda *args:dict(passed=False,engineering_integrity=False,
+        evidence_kind='bound_research',execution_completed=False,risk_coverage_complete=False))
+    monkeypatch.setattr(p,'build_report',lambda *args:pytest.fail('unaudited diagnostic report reached'))
+    with pytest.raises(ValueError,match='diagnostic independent audit'):
+        p.run_matrix(root)
+    assert called==list(p.ARMS)
+    assert p.read_json(root/'status.json')['status']=='failed'
+    assert not (root/'report.md').exists()
+    assert p.manifest(root)['scope']=='sealed'
 
 
 def test_child_process_cannot_acquire_lock(tmp_path):

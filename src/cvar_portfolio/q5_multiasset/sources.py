@@ -142,6 +142,26 @@ def _code_identity(repo):
                       for p in sorted(set(package.rglob('*.py')) | {repo/name for name in RUNTIME_FILES})}}
 
 
+def bind_derived_dependencies(registered: dict) -> dict:
+    """Bind the one implementation-required ETF child to its verified parent.
+
+    The top-level nine-source protocol is unchanged. Neither the output filename
+    nor the required inventory is supplied by the child's self-description.
+    """
+    try:
+        entry = registered['etf_manifest']
+        parent = Path(_verify_file(Path(entry['path']), entry['sha256'])['path'])
+        digest = json.loads(parent.read_text(encoding='utf-8'))['outputs']['unified_panel.parquet']
+        if not isinstance(digest, str) or len(digest) != 64:
+            raise ValueError('invalid child digest')
+        child = contained(parent.parent, 'unified_panel.parquet')
+    except (KeyError, TypeError, ValueError) as error:
+        raise ResearchError('SOURCE_BINDING', 'invalid ETF dependency unified_panel.parquet') from error
+    return {'etf_manifest/unified_panel.parquet':
+            {**_verify_file(child, digest), 'parent_source': 'etf_manifest',
+             'parent_sha256': entry['sha256'], 'relative_path': 'unified_panel.parquet'}}
+
+
 def bind_sources(cfg: dict, repo: Path) -> dict:
     """Bind exact approved identities without changing any expected digest."""
     cfg, repo = validate_config(cfg), Path(repo).resolve()
@@ -170,6 +190,7 @@ def bind_sources(cfg: dict, repo: Path) -> dict:
     return {'schema_version': '1.0', 'mode': cfg['mode'], 'data_certified': False,
             'promotion_allowed': False, 'live_execution': False,
             'config_sha256': fingerprint(cfg), 'sources': verified,
+            'derived_dependencies': bind_derived_dependencies(verified),
             'bundle': {'path': str(bundle), 'files': bundle_files,
                        'strategy_weights': strategy['weights'],
                        'lightgbm_columns': strategy['lightgbm_columns']},

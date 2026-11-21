@@ -216,6 +216,7 @@ def test_failed_execution_or_risk_audit_not_ranked(tmp_path):
     result=build_report(run,tmp_path/'export')
     assert result['complete_accounts']==['R0']
     metrics=json.loads((tmp_path/'export/metrics.json').read_text(encoding='utf-8'))
+    assert metrics['report_status']=='partial_diagnostic_incomplete'
     assert metrics['accounts']['R2']['comparison_eligible'] is False
     assert 'NUMERICAL_FAILURE' in (tmp_path/'export/report.md').read_text(encoding='utf-8')
     assert all(not x['available'] for x in json.loads((tmp_path/'export/comparisons.json').read_text())['pairs'].values())
@@ -284,7 +285,9 @@ def test_report_prior_units_sold_position_locks_and_actual_correction_fees(tmp_p
     for name in ('fills','orders'):
         fills.to_csv(folder/(name+'.csv'),index=False)
     (folder/'targets.jsonl').write_text(json.dumps(dict(reason='risk',outcome='scheduled',
-        execution_date=dates[3],order_id='correction'))+'\n',encoding='utf-8')
+        execution_date=dates[3],order_id='correction',signal_date=dates[2],
+        signal_state=dict(date=dates[2],units={'X':10000.},cash=899950.,nav=1009950.),
+        signal_prices={'X':11.},execution_asset_weights={'X':0.},semantic_active_cash=1.))+'\n',encoding='utf-8')
     pd.DataFrame(dict(date=dates,code=['X']*4,can_sell=[True,True,False,True])).to_parquet(run/'inputs/quote_status.parquet')
     seal(run)
     build_report(run,tmp_path/'export')
@@ -297,6 +300,11 @@ def test_report_prior_units_sold_position_locks_and_actual_correction_fees(tmp_p
     assert m['execution']['corrective_fees']==45.
     assert m['execution']['filled_corrective_order_count']==1
     assert m['costs']['gross_turnover']==pytest.approx(100000/1_000_000+90000/989950)
+    assert m['target_turnover']['half_l1_total']==pytest.approx(110000/1009950)
+    assert m['worst_day_date']==20240105
+    assert m['worst_day_return']==pytest.approx(989905/1009950-1)
+    annual=pd.read_csv(tmp_path/'export/annual_metrics.csv').set_index('arm')
+    assert annual.loc['R0','worst_day_date']==20240105
 
 
 def test_bound_research_short_calendar_cannot_use_synthetic_exception(tmp_path):
@@ -339,3 +347,82 @@ def test_fill_fee_mismatch_rejected():
     fills=pd.DataFrame(dict(date=[int(l.date.iloc[1])],notional=[100.],fee=[.05]))
     with pytest.raises(ValueError,match='fees'):
         evaluate(l,pd.DataFrame(),fills,pd.DataFrame(),CFG)
+
+
+@pytest.mark.parametrize('returns,expected', [
+    (np.full(40, 1e308), -1e308),
+    (np.r_[1.3e308, 1.4e308, np.full(28, 1.7e308)], -(1.3e308/1.5 + 1.4e308/3)),
+])
+def test_extreme_fractional_tail_remains_finite(returns, expected):
+    with np.errstate(over='raise', invalid='raise'):
+        result = summarize_returns(returns)
+    assert result['realized_cvar95'] == pytest.approx(expected)
+    json.dumps(result, allow_nan=False)
+
+
+def test_comparison_refuses_nonfinite_estimate():
+    from cvar_portfolio.q5_multiasset.evaluation import interpret_comparison
+    assert interpret_comparison({'estimate':float('inf')}, {'estimate':-.01}) == '证据不足'
+
+
+def test_paired_point_estimate_does_not_accept_nonfinite_summary(monkeypatch):
+    from cvar_portfolio.q5_multiasset import evaluation
+    monkeypatch.setattr(evaluation,'summarize_returns',lambda *args:
+                        {'sharpe':float('inf'),'realized_cvar95':float('inf')})
+    frame=paired(ledger([0.,.01]))
+    result=paired_intervals(frame,frame,CFG)
+    assert result['conclusion']=='证据不足'
+    for key in ('sharpe','realized_cvar95'):
+        assert result[key]['estimate'] is None
+        assert result[key]['estimate_reason']=='nonfinite_difference'
+        assert result[key]['invalid_replicates']==1000
+    json.dumps(result,allow_nan=False)
+
+
+def test_target_turnover_uses_signal_cash_and_all_old_holdings():
+    from cvar_portfolio.q5_multiasset.evaluation import target_turnover
+    targets = [
+        dict(signal_date=20241230, execution_date=20241231, outcome='scheduled',
+             signal_state=dict(date=20241230, units={}, cash=100., nav=100.),
+             signal_prices={'X':10.}, execution_asset_weights={'X':.8}, semantic_active_cash=.2),
+        dict(signal_date=20241231, execution_date=20250102, outcome='scheduled',
+             signal_state=dict(date=20241231, units={'OLD':2.}, cash=60., nav=100.),
+             signal_prices={'OLD':20., 'X':10.}, execution_asset_weights={'X':.5}, semantic_active_cash=.5),
+        dict(signal_date=20250102, execution_date=None, outcome='no_next_execution',
+             signal_state=dict(date=20250102, units={'X':5.}, cash=50., nav=100.),
+             signal_prices={'X':10.}, execution_asset_weights={'X':0.}, semantic_active_cash=1.),
+    ]
+    result = target_turnover(targets, [20241230,20241231,20250102], 252)
+    # First entry .5*(.8+.8); rotate OLD .4 -> X .5 with cash .6 -> .5.
+    assert result['half_l1_total'] == pytest.approx(1.3)
+    assert result['annualized_half_l1'] == pytest.approx(109.2)
+    assert [r['half_l1'] for r in result['signals']] == pytest.approx([.8,.5,.5])
+    assert result['excluded_final_signal_count'] == 1
+    assert result['signals'][-1]['included'] is False
+
+
+def test_report_worst_day_dates_and_target_turnover_are_persisted(tmp_path):
+    run = persisted(tmp_path/'run')
+    folder = run/'accounts/R0'
+    # Accepted target, fully rejected execution: target turnover .8, actual zero.
+    target = dict(signal_date=20240102, execution_date=20240103, outcome='scheduled',
+        signal_state=dict(date=20240102, units={}, cash=1_000_000., nav=1_000_000.),
+        signal_prices={'X':10.}, execution_asset_weights={'X':.8}, semantic_active_cash=.2)
+    (folder/'targets.jsonl').write_text(json.dumps(target)+'\n', encoding='utf-8')
+    seal(run)
+    build_report(run, tmp_path/'export')
+    m = json.loads((tmp_path/'export/metrics.json').read_text(encoding='utf-8'))['accounts']['R0']
+    assert m['target_turnover']['half_l1_total'] == pytest.approx(.8)
+    assert m['costs']['gross_turnover'] == 0
+    assert m['worst_day_return'] == 0 and m['worst_day_date'] == 20240102
+    annual = pd.read_csv(tmp_path/'export/annual_metrics.csv')
+    assert set(annual.worst_day_date) == {20240102}
+
+
+def test_worst_day_year_attribution():
+    frame = ledger([.02,-.03,-.01], [20241230,20241231,20250102])
+    whole = evaluate(frame,pd.DataFrame(),pd.DataFrame(),pd.DataFrame(),CFG)
+    assert whole['worst_day_return'] == -.03 and whole['worst_day_date'] == 20241231
+    for year, expected in ((2024,20241231),(2025,20250102)):
+        part = frame.loc[frame.date//10000 == year]
+        assert evaluate(part,pd.DataFrame(),pd.DataFrame(),pd.DataFrame(),CFG)['worst_day_date'] == expected

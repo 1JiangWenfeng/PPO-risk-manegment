@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from .audit_inputs import manifest, read_json, require
-from .evaluation import _bool_column, _dates, evaluate, paired_intervals, summarize_returns
+from .evaluation import _bool_column, _dates, evaluate, paired_intervals, summarize_returns, target_turnover
 
 
 OUTPUTS = ('metrics.json','annual_metrics.csv','comparisons.json','report.md',
@@ -173,6 +173,7 @@ def _markdown(metrics, annual, comparisons):
     budget_text = _format(calibration['evidence']['budget'],True)
     rows = ['# Q5股债金分层配置回测报告','',
             '证据类型：'+metrics['evidence_kind']+'。'+('仅合成工程示例，不代表真实八账户研究。' if metrics['evidence_kind']=='synthetic_engineering' else '未认证本地研究。'),'',
+            '整体报告状态：'+metrics['report_status']+'；失败或截断账户仅作截止诊断。','',
             '## 全期绩效与截止诊断','',
             '|账户|状态/资格|起止日|天数|几何年化|净夏普|实现日CVaR95|最大回撤|',
             '|---|---|---|---:|---:|---:|---:|---:|']
@@ -195,7 +196,9 @@ def _markdown(metrics, annual, comparisons):
             s,c = pair['sharpe'],pair['realized_cvar95']
             rows.extend(['',f"- {name}：{pair['conclusion']}。夏普差{_format(s['estimate'])}，95%区间[{_format(s['lower'])}, {_format(s['upper'])}]；实现CVaR差{_format(c['estimate'],True)}，95%区间[{_format(c['lower'],True)}, {_format(c['upper'],True)}]。无效重复：夏普{s['invalid_replicates']}，CVaR{c['invalid_replicates']}。"])
     rows.extend(['','## 仓位、费用、超限与锁仓','',
-        '详细股债金/现金仓位分布（均值、范围及分位数）、双边总换手、首次建仓费用、连续超限事件、纠偏订单与实际成交费用见metrics.json。事件表为每日连续事件快照，触发数按独立event_id计数。','',
+        '详细股债金/现金仓位分布（均值、范围及分位数）、双边总换手、首次建仓费用、连续超限事件、纠偏订单与实际成交费用见metrics.json。事件表为每日连续事件快照，触发数按独立event_id计数。',
+        '半L1目标换手见metrics.json各账户target_turnover：信号时实际持仓（含全部旧仓）与现金，对比execution_asset_weights和显式semantic_active_cash；使用信号价、不重新归一化，首次建仓纳入。末日无后续执行目标保留逐条记录但不计合计及年化；年化分母为已入账观察日数，部分账户只作截止诊断。实际成交双边总换手独立保留于costs。',
+        '全期最差日净收益与日期见metrics.json的worst_day_return、worst_day_date；分年同名字段见annual_metrics.csv。同值最差日取最早日期。','',
         '|账户|股票/债/金/现金平均仓位|费用|双边年化换手|独立超限事件|持续超限观察日最大值|','|---|---|---:|---:|---:|---:|'])
     for arm,m in metrics['accounts'].items():
         if 'exposure' in m:
@@ -322,6 +325,7 @@ def build_report(run: Path, out: Path) -> dict:
                  audit_evidence=dict(inputs=input_audit,account=account_audit,risk=risk_audit))
         try:
             m.update(evaluate(l,p,fills,events,cfg))
+            m['target_turnover'] = target_turnover(targets,l.date,cfg.get('annualization',252))
             m['execution'] = _execution_diagnostics(run,l,p,orders,fills,targets)
             initial = read_json(folder/'initial_state.json')
             m['contributions'] = asset_contributions(l,p,_held_prices(run,l,p,initial),initial)
@@ -344,6 +348,7 @@ def build_report(run: Path, out: Path) -> dict:
                 section = l.loc[years == year]
                 annual.append(dict(arm=arm,year=int(year),start_date=int(section.date.iloc[0]),
                     end_date=int(section.date.iloc[-1]),comparison_eligible=m['comparison_eligible'],
+                    worst_day_date=int(section.date.iloc[int(np.argmin(section.daily_return.to_numpy()))]),
                     period_label='observed partial/full calendar year; see explicit dates',
                     **summarize_returns(section.daily_return.to_numpy(float),cfg.get('annualization',252))))
             ids = {t['order_id'] for t in targets if t.get('reason') in ('risk','weekly_and_risk') and t.get('outcome')=='scheduled'}
@@ -356,6 +361,8 @@ def build_report(run: Path, out: Path) -> dict:
             risk_audit.get('execution_completed') is True),risk_coverage_complete=risk_audit.get('risk_coverage_complete') is True,
             audit_passed=m['comparison_eligible'],expected_dates=expected,evidence_kind=kind)
         frames[arm] = l
+    metrics['report_status'] = ('complete_evidence' if all(m['comparison_eligible'] for m in metrics['accounts'].values())
+                                else 'partial_diagnostic_incomplete')
     comparisons = dict(schema_version=1,delta_definition='first minus second; lower realized_cvar95 is better',pairs={})
     for a,b in PAIRS:
         name = a+'−'+b

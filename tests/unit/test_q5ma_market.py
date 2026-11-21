@@ -97,6 +97,7 @@ def bound(tmp_path, monkeypatch):
            'available_time': '18:00:00+08:00', 'sources': {k: {'sha256': sha256(tmp_path / v)} for k, v in names.items()}}
     bindings = {'sources': {k: {'path': str(tmp_path / v), 'sha256': sha256(tmp_path / v)} for k, v in names.items()},
                 'bundle': {'path': str(tmp_path)}}
+    bindings['derived_dependencies'] = market.bind_derived_dependencies(bindings['sources'])
     def prepared(quote, days):
         quote['open'][0] = np.nan  # Real function mutates input; preserve original prices/status.
         return np.isfinite(quote['close']), np.vstack([np.zeros((len(days)-1, 1)), [[np.nan]]]), 0
@@ -181,6 +182,19 @@ def rebind_child(cfg, bindings, root, mutate):
     mutate(frame).to_parquet(root / 'unified_panel.parquet', index=False)
     (root / 'manifest.json').write_text(json.dumps({'outputs': {'unified_panel.parquet': sha256(root / 'unified_panel.parquet')}}))
     cfg['sources']['etf_manifest']['sha256'] = bindings['sources']['etf_manifest']['sha256'] = sha256(root / 'manifest.json')
+    bindings['derived_dependencies'] = market.bind_derived_dependencies(bindings['sources'])
+
+
+@pytest.mark.parametrize('damage',['missing','digest','path'])
+def test_market_requires_exact_child_binding(bound,damage):
+    cfg,bindings,root=bound
+    if damage=='missing':
+        bindings.pop('derived_dependencies')
+    else:
+        child=bindings['derived_dependencies']['etf_manifest/unified_panel.parquet']
+        child['sha256' if damage=='digest' else 'path']='0'*64 if damage=='digest' else str(root/'../escape')
+    with pytest.raises(ResearchError,match='dependency binding'):
+        market.load_market(cfg,bindings)
 
 
 def test_etf_status_comes_from_bound_volume_and_tradable(bound):

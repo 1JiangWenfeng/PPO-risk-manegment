@@ -5,6 +5,7 @@ requires explicit completion and calendar evidence in each frame's attrs; the
 disk report adapter supplies these from persisted statuses/audits/calendar.
 """
 import json
+import math
 
 import numpy as np
 import pandas as pd
@@ -47,7 +48,13 @@ def summarize_returns(returns: np.ndarray, annualization: int = 252) -> dict:
         sharpe = None
         reasons['sharpe'] = 'insufficient_observations' if std is None else 'zero_variance'
     else:
-        sharpe = float(mean / std * np.sqrt(annualization))
+        # Form the ratio in scaled units so a representable variance need not
+        # underflow before Sharpe is computed.
+        with np.errstate(over='ignore', divide='ignore', invalid='ignore'):
+            sharpe = float(scaled.mean() / scaled.std(ddof=1) * np.sqrt(annualization))
+        if not np.isfinite(sharpe):
+            sharpe = None
+            reasons['sharpe'] = 'overflow'
     log_growth = float(np.log1p(r).sum())
     # Very large synthetic growth still produces strict JSON with a reason.
     def growth(log_value, name):
@@ -60,17 +67,71 @@ def summarize_returns(returns: np.ndarray, annualization: int = 252) -> dict:
     losses = np.sort(-r)[::-1]
     mass = .05 * n
     whole = int(np.floor(mass))
-    tail = float(losses[:whole].sum())
-    if whole < n:
-        tail += float((mass - whole) * losses[whole])
+    # Normalize BEFORE summing: two finite 1e308 losses cannot be added first.
+    # Scaling also keeps every convex-combination intermediate bounded by one.
+    tail_values = losses[:whole + int(mass > whole)]
+    tail_scale = float(np.max(np.abs(tail_values)))
+    normalized = tail_values/tail_scale if tail_scale else tail_values
+    tail = math.fsum(float(v)/mass for v in normalized[:whole])
+    if mass > whole:
+        tail += float(normalized[whole]) * ((mass-whole)/mass)
+    tail = min(1., max(-1., tail))*tail_scale
     annual_vol = None if std is None else std*np.sqrt(annualization) if std <= np.finfo(float).max/np.sqrt(annualization) else None
     if std is not None and annual_vol is None:
         reasons['annualized_volatility'] = 'overflow'
     return dict(days=n, total_return=growth(log_growth, 'total_return'),
                 annualized_return=growth(log_growth * annualization / n, 'annualized_return'),
                 daily_mean=mean, annualized_volatility=None if annual_vol is None else float(annual_vol),
-                sharpe=sharpe, realized_cvar95=tail/mass,
+                sharpe=sharpe, realized_cvar95=tail,
+                worst_day_return=float(r.min()),
                 max_drawdown=float(drawdown.min()), metric_reasons=reasons)
+
+
+def target_turnover(targets: list[dict], dates, annualization: int = 252) -> dict:
+    """Half L1 of accepted execution-interpreted assets AND explicit cash.
+
+    Use only persisted signal-price actual quantities, including old holdings
+    absent from the target. First entry counts; no_next_execution is disclosed
+    per signal but excluded from totals. No fee/fill/lock adjustment is applied.
+    """
+    days = set(map(int, dates))
+    _require(bool(days), 'target turnover requires booked dates')
+    rows, seen = [], set()
+    for target in targets:
+        day, state = int(target['signal_date']), target['signal_state']
+        _require(day in days and day not in seen and state['date'] == day, 'invalid target signal date')
+        seen.add(day)
+        units, prices = state['units'], target['signal_prices']
+        weights = target['execution_asset_weights']
+        _require(all(np.isfinite(u) and u >= 0 for u in units.values()), 'invalid signal holdings')
+        codes = sorted(set(weights) | {c for c,u in units.items() if u > 0})
+        _require(all(c in prices and np.isfinite(prices[c]) and prices[c] > 0 for c in codes),
+                 'missing signal price including old holdings')
+        nav = math.fsum([float(state['cash']),
+                        *(float(u)*float(prices[c]) for c,u in units.items() if u > 0)])
+        _require(np.isfinite(nav) and nav > 0 and np.isfinite(state['cash']) and state['cash'] >= 0,
+                 'invalid signal cash/NAV')
+        _require(np.isclose(nav,state['nav'],atol=1e-6,rtol=1e-12), 'signal NAV reconstruction differs')
+        cash = float(target['semantic_active_cash'])
+        _require(all(np.isfinite(w) and w >= 0 for w in weights.values()) and
+                 np.isfinite(cash) and 0 <= cash <= 1, 'invalid execution-interpreted target')
+        old = {c:float(units.get(c,0.))*prices[c]/nav for c in codes}
+        turnover = .5*math.fsum([abs(cash-state['cash']/nav),
+            *(abs(weights.get(c,0.)-old[c]) for c in codes)])
+        included = target['outcome'] != 'no_next_execution'
+        _require(target['outcome'] in ('scheduled','no_trade_needed','no_next_execution') and
+                 (target['execution_date'] is None if not included else target['execution_date'] > day),
+                 'invalid target execution disposition')
+        rows.append(dict(signal_date=day,execution_date=target['execution_date'],included=included,
+            outcome=target['outcome'],half_l1=turnover,actual_asset_weights=old,
+            target_asset_weights={c:weights.get(c,0.) for c in codes},
+            actual_cash_weight=state['cash']/nav,target_cash_weight=cash))
+    total = math.fsum(row['half_l1'] for row in rows if row['included'])
+    return dict(half_l1_total=total,annualized_half_l1=total*annualization/len(days),
+        included_signal_count=sum(row['included'] for row in rows),
+        excluded_final_signal_count=sum(not row['included'] for row in rows),
+        annualization_observed_days=len(days),signals=rows,
+        definition='half L1: execution_asset_weights plus explicit semantic_active_cash versus signal-price actual holdings/cash; all old holdings included; no renormalization; first entry included; no_next_execution excluded from totals but retained; annualized over booked observation days (partial account is diagnostic)')
 
 
 def _bool_column(series):
@@ -99,6 +160,7 @@ def evaluate(ledger: pd.DataFrame, positions: pd.DataFrame, fills: pd.DataFrame,
     _require(len(ledger) < 2 or np.allclose(ledger.previous_nav.iloc[1:], ledger.nav.iloc[:-1],
              atol=1e-7, rtol=1e-12), 'previous NAV continuity')
     result.update(start_date=int(dates[0]), end_date=int(dates[-1]),
+                  worst_day_date=int(dates[int(np.argmin(ledger.daily_return.to_numpy()))]),
                   initial_nav=float(ledger.previous_nav.iloc[0]), final_nav=float(ledger.nav.iloc[-1]))
     exposure = pd.DataFrame(0., index=dates, columns=['stock', 'treasury', 'gold', 'cash'])
     exposure['cash'] = ledger.cash.to_numpy() / ledger.nav.to_numpy()
@@ -164,7 +226,7 @@ def evaluate(ledger: pd.DataFrame, positions: pd.DataFrame, fills: pd.DataFrame,
 def interpret_comparison(sharpe: dict, risk: dict) -> str:
     """Delta is a minus b; lower realized tail loss is better."""
     s,c = sharpe.get('estimate'),risk.get('estimate')
-    if s is None or c is None:
+    if s is None or c is None or not np.isfinite([s,c]).all():
         return '证据不足'
     if s > 0 and c < 0:
         if sharpe.get('lower') is not None and risk.get('upper') is not None and sharpe['lower'] > 0 and risk['upper'] < 0:
@@ -230,11 +292,20 @@ def paired_intervals(a: pd.DataFrame, b: pd.DataFrame, cfg: dict) -> dict:
                   nonblind=True, data_certified=False, promotion_allowed=False)
     for key in keys:
         valid = draws[key]
-        lower,upper = np.quantile(valid,[.025,.975]) if valid else (None,None)
+        # Interpolation itself must not subtract opposite finite extremes.
+        quantile_scale = max(map(abs,valid),default=0.)
+        lower,upper = (np.quantile(np.asarray(valid)/quantile_scale,[.025,.975])*quantile_scale
+                       if quantile_scale else (0.,0.) if valid else (None,None))
         estimate = None if sa[key] is None or sb[key] is None else float(sa[key]-sb[key])
+        point_reason = None
+        if estimate is None:
+            point_reason = 'undefined_input_metric'
+        elif not np.isfinite(estimate):
+            estimate, point_reason = None, 'nonfinite_difference'
         result[key] = dict(estimate=estimate,lower=None if lower is None else float(lower),
             upper=None if upper is None else float(upper),valid_replicates=len(valid),
             invalid_replicates=repetitions-len(valid),
-            reason='undefined_sharpe_zero_variance_or_insufficient_observations' if not valid else None)
+            estimate_reason=point_reason,
+            reason='no_finite_bootstrap_replicates' if not valid else None)
     result['conclusion'] = interpret_comparison(result['sharpe'],result['realized_cvar95'])
     return result

@@ -164,7 +164,7 @@ def _verify_identity(root, cfg):
     validate_config(cfg)
     before = read_json(root/'source_manifest.json'); current = bind_sources(cfg, REPO)
     _require(before['config_sha256'] == current['config_sha256'] == fingerprint(cfg), 'configuration SHA changed')
-    for key in ('sources', 'bundle'):
+    for key in ('sources', 'bundle', 'derived_dependencies'):
         _require(before[key] == current[key], f'{key} identity changed')
     _require(before['code']['files'] == current['code']['files'], 'runtime code identity changed')
     _require(before['environment'] == current['environment'], 'runtime dependency environment changed')
@@ -498,6 +498,31 @@ def _audit_all(root, cfg, *, persist):
     return result
 
 
+def _diagnostic_checks(root, checks):
+    """Only independently reconstructible eight-arm evidence can be reported.
+
+    This gate never grants completion and does not cover shared input failures
+    or preflight-only runs. Failed prefixes remain ineligible for comparisons.
+    """
+    _require(checks['inputs'].get('passed') is True and
+             checks['inputs'].get('engineering_integrity') is True and
+             checks['inputs'].get('evidence_kind') == 'bound_research',
+             'diagnostic report requires independently audited research inputs')
+    for arm in ARMS:
+        status = read_json(root/'accounts'/arm/'status.json')
+        complete = status.get('status') == 'completed'
+        _require(status.get('arm') == arm and (complete or
+            (status.get('status') == 'failed' and status.get('error_code') in
+             ('NUMERICAL_FAILURE','CASH_INFEASIBLE'))), 'diagnostic account evidence incomplete: '+arm)
+        for kind in ('accounts','risk'):
+            check = checks[kind][arm]
+            _require(check.get('passed') is True and check.get('engineering_integrity') is True and
+                check.get('evidence_kind') == 'bound_research' and
+                check.get('execution_completed') is complete, 'diagnostic independent audit incomplete: '+arm)
+        _require(checks['risk'][arm].get('risk_coverage_complete') is True,
+                 'diagnostic booked-period risk coverage incomplete: '+arm)
+
+
 def _completion_checks(root, cfg, checks):
     _require(checks['inputs']['passed'] and checks['inputs'].get('evidence_kind') == 'bound_research', 'bound research input audit required')
     calendar = pd.read_csv(root/'inputs/calendar.csv').date.astype(int).to_numpy()
@@ -601,6 +626,14 @@ def run_matrix(out: Path) -> dict:
             gc.collect()
             _snapshot(out,pending=True)
             checks = _audit_all(out,cfg,persist=True)
+            if failures:
+                _diagnostic_checks(out, checks)
+                report = _atomic_report(out,out)
+                _require(set(report['outputs'])==REPORT_FILES and
+                         not set(failures) & set(report['complete_accounts']),
+                         'failed accounts cannot be report-complete')
+                _verify_identity(out,cfg)
+                _check_protected(protected)
             _require(not failures, f'account execution failed: {failures}')
             _completion_checks(out,cfg,checks)
             _status(out,'audited')

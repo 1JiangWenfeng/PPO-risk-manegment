@@ -141,17 +141,22 @@ def test_bind_sources_records_verified_identities_and_environment(tmp_path, monk
                     lightgbm_columns=list(range(42)))
     strategy_path = bundle / 'configs/strategy.json'
     strategy_path.write_text(json.dumps(strategy), encoding='utf-8')
+    child = tmp_path/'unified_panel.parquet'
+    child.write_bytes(b'synthetic ETF child')
+    parent = tmp_path/'etf-manifest.json'
+    parent.write_text(json.dumps({'outputs':{'unified_panel.parquet':sha256(child)}}),encoding='utf-8')
     # Inject only synthetic source locations at the already-tested config seam.
     cfg = config()
     cfg['sources'] = {name: {'path': path.relative_to(tmp_path).as_posix(), 'sha256': sha256(path)}
                       for name, path in [('q5_manifest', bundle / 'configs/files.sha256.json'),
-                                         ('q5_strategy', strategy_path)]}
+                                         ('q5_strategy', strategy_path),('etf_manifest',parent)]}
     monkeypatch.setattr(sources, 'validate_config', copy.deepcopy)
     monkeypatch.setattr(sources, '_REPO', tmp_path)
     monkeypatch.setattr(sources, '_code_identity', lambda repo: {'git_head': 'synthetic'})
     result = sources.bind_sources(cfg, tmp_path)
     assert result['sources']['q5_manifest']['sha256'] == digest
     assert result['sources']['q5_strategy']['matches_prior_registration'] is True
+    assert result['derived_dependencies']['etf_manifest/unified_panel.parquet']['sha256'] == sha256(child)
     assert result['bundle']['files']['q5risk/model.py'] == sha256(bundle / 'q5risk/model.py')
     assert result['environment']['packages']['numpy']
     assert result['config_sha256'] and result['code']['git_head'] == 'synthetic'

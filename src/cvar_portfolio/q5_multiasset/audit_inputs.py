@@ -152,6 +152,25 @@ def sources(root,cfg):
         require(Path(entry['path']).resolve()==expected_path.resolve(),'source path binding '+name)
         require(entry['sha256']==entry['expected_sha256']==expected,'source prior registration '+name)
         require(sha(entry['path'])==expected,'original source changed '+name)
+    # Independently derive REQUIRED children from the registered, verified
+    # parent. A self-declared list cannot omit or substitute this dependency.
+    expected_children = {}
+    if 'etf_manifest' in cfg['sources']:
+        registration = cfg['sources']['etf_manifest']
+        parent = Path(registration['path'])
+        if not parent.is_absolute(): parent = contained(REPO,registration['path'])
+        parent = parent.resolve()
+        require(sha(parent)==registration['sha256'], 'registered ETF parent identity')
+        digest = read_json(parent)['outputs']['unified_panel.parquet']
+        require(isinstance(digest,str) and len(digest)==64, 'ETF child digest')
+        child = contained(parent.parent,'unified_panel.parquet')
+        require(sha(child)==digest, 'ETF derived dependency changed')
+        expected_children['etf_manifest/unified_panel.parquet'] = dict(
+            path=str(child),sha256=digest,expected_sha256=digest,
+            matches_prior_registration=True,size_bytes=child.stat().st_size,
+            parent_source='etf_manifest',parent_sha256=registration['sha256'],
+            relative_path='unified_panel.parquet')
+    require(bound.get('derived_dependencies',{})==expected_children, 'required derived dependency inventory differs')
     if kind=='bound_research':
         _bound_inventory(bound,cfg)
     else:
