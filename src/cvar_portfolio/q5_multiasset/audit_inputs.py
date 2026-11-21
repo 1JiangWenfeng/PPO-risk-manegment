@@ -17,6 +17,9 @@ PROBS = ['p_low', 'p_normal', 'p_stress']
 FEATURES = ['volatility_20', 'drawdown_60', 'down_breadth_5']
 ARMS = ('T','G','S','B0','B1','R0','R1','R2')
 REPO = Path(__file__).resolve().parents[3]
+# T10 extends this code-owned list with its CLI entrypoints and directly reused
+# runtime helpers. Evidence/config cannot shrink the required code inventory.
+REQUIRED_RUNTIME_FILES = ()
 PENDING = {'audits/inputs.json','metrics.json','annual_metrics.csv','comparisons.json','report.md','status.json',
            *('audits/'+kind+'/'+arm+'.json' for kind in ('accounts','risk') for arm in ARMS),
            *('figures/'+name+'.png' for name in ('nav','drawdown','weights','risk','corrections_costs'))}
@@ -97,8 +100,44 @@ def checked_call(kind, operation, evidence='unknown'):
                     errors=[type(error).__name__+': '+str(error)])
 
 
+def _bound_inventory(bound,cfg):
+    """Anchor a research bundle to the approved manifest, not its own claims."""
+    registration=cfg['sources']['q5_manifest']
+    path=Path(registration['path'])
+    frozen=path.resolve() if path.is_absolute() else contained(REPO,registration['path'])
+    require(sha(frozen)==registration['sha256'],'frozen Q5 manifest identity')
+    expected=read_json(frozen)
+    require(isinstance(expected,dict) and bool(expected),'frozen Q5 manifest entries')
+    bundle=frozen.parent.parent
+    require(Path(bound['bundle']['path']).resolve()==bundle,'bundle must use registered manifest parent')
+    require(bound['bundle']['files']==expected,'complete frozen bundle inventory/digests')
+    for relative in expected:
+        contained(bundle,relative)
+    for directory,suffixes in (('q5risk',{'.py','.pyd','.so'}),('models',{'.txt','.pt','.ubj'})):
+        for file in (bundle/directory).rglob('*'):
+            if file.is_file() and file.suffix.lower() in suffixes:
+                require(file.relative_to(bundle).as_posix() in expected,'unlisted bundle source/model')
+    _code_inventory(bound)
+
+
+def _code_inventory(bound):
+    """Synthetic source substitutions never waive current project identities."""
+    package=REPO/'src/cvar_portfolio/q5_multiasset'
+    required={p.relative_to(REPO).as_posix() for p in package.rglob('*.py')}
+    require(bool(required),'current Q5 multiasset package missing')
+    required.update(REQUIRED_RUNTIME_FILES)
+    files=bound['code']['files']
+    require(required<=set(files),'complete current Q5 multiasset code inventory')
+    for name in files:
+        require(not Path(name).is_absolute() and Path(name).as_posix()==name,'code identity must be repository-relative POSIX')
+        contained(REPO,name)
+
+
 def sources(root,cfg):
     bound=read_json(root/'source_manifest.json')
+    kind=evidence_kind(root/'inputs')
+    if kind=='bound_research':
+        validate_config(cfg)
     require(bound['config_sha256']==fingerprint(cfg),'bound configuration fingerprint')
     require(set(bound['sources'])==set(cfg['sources']),'source registry coverage')
     for name,registration in cfg['sources'].items():
@@ -109,6 +148,10 @@ def sources(root,cfg):
         require(Path(entry['path']).resolve()==expected_path.resolve(),'source path binding '+name)
         require(entry['sha256']==entry['expected_sha256']==expected,'source prior registration '+name)
         require(sha(entry['path'])==expected,'original source changed '+name)
+    if kind=='bound_research':
+        _bound_inventory(bound,cfg)
+    else:
+        _code_inventory(bound)
     for key in ('bundle','code'):
         group=bound[key];require(bool(group['files']),key+' identities absent')
         base=Path(group['path']) if key=='bundle' else REPO

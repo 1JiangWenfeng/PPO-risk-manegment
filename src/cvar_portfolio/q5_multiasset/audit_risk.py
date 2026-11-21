@@ -297,8 +297,8 @@ def audit_risk(account: Path, inputs: Path, cfg: dict) -> dict:
         events=pd.read_csv(account_path/'events.csv',float_precision='round_trip')
         require(not monitor.date.duplicated().any() and not events.date.duplicated().any(),'duplicate risk/event date')
         expected=list(holdings)
-        if status['status']=='failed':expected=[d for d in expected if d<=status['last_monitor_date']]
         require(monitor.date.tolist()==expected,'monitor calendar coverage')
+        require(status['last_monitor_date']==expected[-1],'last monitor date must cover the last booked day')
         require(set(events.date)<=set(monitor.date),'orphan event row')
         solvers=lines(account_path/'solver.jsonl');require(len({x['date'] for x in solvers})==len(solvers),'duplicate solver date')
         solverby={x['date']:x for x in solvers}
@@ -438,5 +438,9 @@ def audit_risk(account: Path, inputs: Path, cfg: dict) -> dict:
                     {str(day)+'.json' for day in solverby},'orphan/missing '+folder+' record')
         return dict(execution_completed=status['status']=='completed',current_cvar_breaches=int(current_breaches),
             frozen_cvar_breaches=int(frozen_breaches),actual_cap_breaches=int(cap_breaches),
+            risk_coverage_complete=True,
             financial_constraints_always_satisfied=not(current_breaches or frozen_breaches or cap_breaches))
-    return checked_call('risk',check,evidence_kind(inputs))
+    result=checked_call('risk',check,evidence_kind(inputs))
+    if not result['passed']:
+        result.update(risk_coverage_complete=False,financial_constraints_always_satisfied=None)
+    return result

@@ -116,11 +116,11 @@ def good_run(tmp_path_factory):
     price_table.to_parquet(inp/'prices.parquet',index=False)
     write_json(root/'config.json',cfg)
     canonical=json.dumps(cfg,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()
-    code=Path('src/cvar_portfolio/q5_multiasset/contracts.py').resolve()
+    code_files={p.as_posix():digest(p) for p in Path('src/cvar_portfolio/q5_multiasset').rglob('*.py')}
     write_json(root/'source_manifest.json',dict(schema_version='1.0',config_sha256=hashlib.sha256(canonical).hexdigest(),
         sources={'fixture':dict(path=str(source),sha256=digest(source),expected_sha256=digest(source))},
         bundle={'path':str(source.parent),'files':{source.name:digest(source)}},
-        code={'git_head':'synthetic','git_status':'','files':{str(code):digest(code)}}))
+        code={'git_head':'synthetic','git_status':'','files':code_files}))
     write_json(root/'environment.json',{'synthetic':True})
     evidence=json.loads((root/'calibration/budget.json').read_text(encoding='utf-8'))
     evidence['source_sha256']={'fixture':digest(source)}
@@ -254,6 +254,9 @@ def test_extra_contract_tampering(case,damage):
         f.to_parquet(p,index=False)
     elif damage=='synthetic_protocol':
         cfg['cost_per_side']=.01;write_json(root/'config.json',cfg)
+        p=root/'source_manifest.json';binding=json.loads(p.read_text(encoding='utf-8'))
+        binding['config_sha256']=hashlib.sha256(json.dumps(cfg,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+        write_json(p,binding)
     elif damage=='synthetic_promotion':
         p=root/'inputs/schema.json';f=json.loads(p.read_text(encoding='utf-8'))
         f['evidence_kind']='bound_research';write_json(p,f)
@@ -267,7 +270,10 @@ def test_extra_contract_tampering(case,damage):
         seal(root)
         assert not audit_account(root/'accounts/R0',root/'inputs',cfg)['passed'];return
     seal(root)
-    assert not audit_inputs(root)['passed']
+    result=audit_inputs(root)
+    assert not result['passed']
+    if damage=='synthetic_protocol':
+        assert 'cost_per_side: frozen protocol value changed' in result['errors'][0]
 
 
 def shock_run(case,tmp_path,arm):
@@ -332,3 +338,84 @@ def test_actual_cvar_breach_is_diagnostic_not_audit_failure(case,tmp_path,arm):
     events.to_csv(root/'accounts'/arm/'events.csv',index=False)
     seal(root)
     assert not audit_risk(root/'accounts'/arm,root/'inputs',cfg)['passed']
+
+
+@pytest.fixture
+def identity_case(tmp_path,monkeypatch):
+    from cvar_portfolio.q5_multiasset import audit_inputs as module
+    repo=tmp_path/'repo';bundle=repo/'bundle'
+    write_json(bundle/'configs/strategy.json',{'weights':'synthetic'})
+    (bundle/'models').mkdir();(bundle/'models/model.bin').write_bytes(b'frozen-model')
+    (bundle/'q5risk').mkdir();(bundle/'q5risk/predict.py').write_text('pass\n',encoding='utf-8')
+    registered={p.relative_to(bundle).as_posix():digest(p) for p in bundle.rglob('*') if p.is_file()}
+    manifest=bundle/'configs/files.sha256.json';write_json(manifest,registered)
+    package=repo/'src/cvar_portfolio/q5_multiasset';package.mkdir(parents=True)
+    for name in ('__init__.py','audit_inputs.py','execution.py'):
+        (package/name).write_text('pass\n',encoding='utf-8')
+    (repo/'irrelevant.py').write_text('pass\n',encoding='utf-8')
+    cfg={'sources':{'q5_manifest':{'path':'bundle/configs/files.sha256.json','sha256':digest(manifest)}}}
+    bound={'bundle':{'path':str(bundle),'files':registered},
+           'code':{'git_head':'historical-head','files':{p.relative_to(repo).as_posix():digest(p) for p in package.glob('*.py')}}}
+    monkeypatch.setattr(module,'REPO',repo)
+    return module,repo,bundle,cfg,bound
+
+
+@pytest.mark.parametrize('damage',['none','omit_model','move_bundle','rebless_model','shrink_code','manifest_changed'])
+def test_bound_inventory_uses_registered_manifest_and_complete_code(identity_case,damage):
+    module,repo,bundle,cfg,bound=identity_case
+    if damage=='omit_model':bound['bundle']['files'].pop('models/model.bin')
+    elif damage=='move_bundle':
+        moved=repo/'other-bundle';shutil.copytree(bundle,moved);bound['bundle']['path']=str(moved)
+    elif damage=='rebless_model':
+        (bundle/'models/model.bin').write_bytes(b'tampered-model')
+        # Preserve the frozen manifest; forge the self-reported inventory only.
+        bound['bundle']['files']=dict(bound['bundle']['files'])
+        bound['bundle']['files']['models/model.bin']=digest(bundle/'models/model.bin')
+    elif damage=='shrink_code':bound['code']['files']={'irrelevant.py':digest(repo/'irrelevant.py')}
+    elif damage=='manifest_changed':
+        write_json(bundle/'configs/files.sha256.json',{'models/model.bin':digest(bundle/'models/model.bin')})
+    if damage=='none':
+        module._bound_inventory(bound,cfg)
+    else:
+        with pytest.raises(ValueError):
+            module._bound_inventory(bound,cfg)
+
+
+def test_failed_status_cannot_hide_last_booked_day_risk(case):
+    root,cfg=case;a=root/'accounts/R0'
+    before=audit_risk(a,root/'inputs',cfg)
+    assert before['passed'] and before['actual_cap_breaches']==3
+    status=json.loads((a/'status.json').read_text(encoding='utf-8'))
+    status.update(status='failed',last_monitor_date=20240104,failed_date=20240105,
+                  reason='synthetic claimed monitor failure',error_code='RISK_HISTORY')
+    write_json(a/'status.json',status)
+    for name in ('monitor','events'):
+        p=a/(name+'.csv');frame=pd.read_csv(p);frame=frame[frame.date<20240105]
+        frame.to_csv(p,index=False)
+    for name,key in (('targets','signal_date'),('solver','date')):
+        p=a/(name+'.jsonl');rows=[json.loads(v) for v in p.read_text(encoding='utf-8').splitlines()]
+        p.write_text('\n'.join(json.dumps(v) for v in rows if v[key]<20240105)+'\n',encoding='utf-8')
+    for folder,suffix in (('monitor-risk','.npz'),('risk','.npz'),('posttrade-risk','.npz'),
+                          ('problems','.json'),('certificates','.json')):
+        p=a/folder/('20240105'+suffix)
+        if p.exists():p.unlink()
+    seal(root)
+    assert pd.read_csv(a/'ledger.csv').date.iloc[-1]==20240105
+    result=audit_risk(a,root/'inputs',cfg)
+    assert not result['passed'],result
+    assert result['financial_constraints_always_satisfied'] is None
+    assert not result['risk_coverage_complete']
+    assert 'monitor calendar coverage' in result['errors'][0]
+
+
+def test_complete_monitor_with_backend_failure_keeps_engineering_audit(case,tmp_path,monkeypatch):
+    from cvar_portfolio.q5_multiasset import solver
+    def backend_failure(*args,**kwargs):
+        raise RuntimeError('synthetic backend unavailable')
+    monkeypatch.setattr(solver.clarabel,'DefaultSolver',backend_failure)
+    root,cfg,status=shock_run(case,tmp_path,'R2')
+    assert status['status']=='failed' and status['error_code']=='NUMERICAL_FAILURE'
+    assert status['last_ledger_date']==status['last_monitor_date']==20240102
+    result=audit_risk(root/'accounts/R2',root/'inputs',cfg)
+    assert result['passed'],result.get('errors')
+    assert not result['execution_completed'] and result['risk_coverage_complete']
