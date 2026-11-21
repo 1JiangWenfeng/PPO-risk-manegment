@@ -277,7 +277,7 @@ $env:PYTHONDONTWRITEBYTECODE = '1'
 
 **Interfaces:** `validate_config(cfg: dict) -> dict`返回校验后的副本；`bind_sources(cfg: dict, repo: Path) -> dict`返回来源路径/哈希/环境/原包核验记录；`load_reference(bundle: Path)`返回含`predict,model,regime,allocator`四个已核验子模块的`types.SimpleNamespace`；`reserve_run(root: Path, run_id: str) -> Path`只创建不存在的独占运行目录。使用§1所有公共类型。
 
-- [ ] **1. 写失败测试。** 从JSON读入配置，参数化修改费率、窗口、账户列表、模式及turnover_cap，分别断言拒绝；再测试源哈希不符、路径逃逸和已存在运行目录。
+- [x] **1. 写失败测试。** 从JSON读入配置，参数化修改费率、窗口、账户列表、模式及turnover_cap，分别断言拒绝；再测试源哈希不符、路径逃逸和已存在运行目录。
 
 ```python
 import json
@@ -292,8 +292,8 @@ def test_reject_changed_protocol():
         validate_config(cfg)
 ```
 
-- [ ] **2. 运行失败测试。** 使用§1命令，预期因新模块/函数未实现失败；不把环境缺依赖当成业务测试通过。
-- [ ] **3. 实现契约及绑定。** 创建§1配置/类型，来源清单SHA逐项对比；再遍历原包files.sha256.json核验模型和源码。原包导入前检查`sys.modules`中已加载的q5risk路径，冲突则报错；调用方临时增加包父目录，不永久改系统路径。使用以下边界与配置校验模式：
+- [x] **2. 运行失败测试。** 使用§1命令，预期因新模块/函数未实现失败；不把环境缺依赖当成业务测试通过。
+- [x] **3. 实现契约及绑定。** 创建§1配置/类型，来源清单SHA逐项对比；再遍历原包files.sha256.json核验模型和源码。原包导入前检查`sys.modules`中已加载的q5risk路径，冲突则报错；调用方临时增加包父目录，不永久改系统路径。使用以下边界与配置校验模式：
 
 ```python
 from pathlib import Path
@@ -311,8 +311,8 @@ def reserve_run(root: Path, run_id: str) -> Path:
 ```
 
 固定源路径不能由不可信清单中的`../`扩展，原包清单项使用已有`contained`校验。绑定环境版本、代码版本、配置哈希；没有数据认证证据时只允许未认证模式。原始表大文件SHA按流式读取；记录它与先前登记的关系，不因不符更新预期值。
-- [ ] **4. 运行通过检查。** 合法配置通过，任何固定金融参数变化失败；同一输出ID二次创建失败。输出路径根允许值只能来自仓库内固定`artifacts/q5-stock-bond-gold`。
-- [ ] **5. 提交。** 仅提交本任务四类文件及测试：`git commit -m "feat: bind Q5 multiasset research contract"`。产物与环境文件不提交。
+- [x] **4. 运行通过检查。** 合法配置通过，任何固定金融参数变化失败；同一输出ID二次创建失败。输出路径根允许值只能来自仓库内固定`artifacts/q5-stock-bond-gold`。
+- [x] **5. 提交。** 仅提交本任务四类文件及测试：`git commit -m "feat: bind Q5 multiasset research contract"`。产物与环境文件不提交。
 
 ## T02：同步市场数据、区间收益与风险准入
 
@@ -320,7 +320,7 @@ def reserve_run(root: Path, run_id: str) -> Path:
 
 **Interfaces:** `load_market(cfg: dict, bindings: dict) -> tuple[MarketPanel, dict]`，第二项是原股票quotes/eligible/起点returns/dates/codes/benchmark的只读推理输入；`end_returns(prices: np.ndarray) -> np.ndarray`；`history_mask(returns: np.ndarray, window: int=252) -> np.ndarray`；`window_at(panel: MarketPanel, day: int, codes: tuple[str,...], probabilities: np.ndarray) -> RiskWindow`。
 
-- [ ] **1. 写失败测试。** 风险收益必须按终点对齐；未来扰动不改变前缀；缺日不能压缩窗口；252条收益需253个价格；已持仓缺价失败，未持仓不合格记录原因。
+- [x] **1. 写失败测试。** 风险收益必须按终点对齐；未来扰动不改变前缀；缺日不能压缩窗口；252条收益需253个价格；已持仓缺价失败，未持仓不合格记录原因。
 
 ```python
 import numpy as np
@@ -337,8 +337,8 @@ def test_endpoint_alignment_and_history():
     assert not history_mask(r, window=2)[2, 0]
 ```
 
-- [ ] **2. 运行`test_q5ma_market.py`，预期新接口未实现失败。**
-- [ ] **3. 实现日期轴及收益。** ETF参考日历按绑定calendar读取；股票HMM保留2016起的既有观察轴，2022后与ETF日历逐项检查，不用inner join删日。股票原close用于研究价格，ETF采用绑定unit_prices；代码新增或全历史无效不影响过去资格。实现核心区间计算：
+- [x] **2. 运行`test_q5ma_market.py`，预期新接口未实现失败。**
+- [x] **3. 实现日期轴及收益。** ETF参考日历按绑定calendar读取；股票HMM保留2016起的既有观察轴，2022后与ETF日历逐项检查，不用inner join删日。股票原close用于研究价格，ETF采用绑定unit_prices；代码新增或全历史无效不影响过去资格。实现核心区间计算：
 
 ```python
 import numpy as np
@@ -364,8 +364,8 @@ def history_mask(returns, window=252):
 ```
 
 实际风险区间终点t使用`returns[t-251:t+1]`，起点为对应价格日期前一日；首行NaN自然阻止不足历史。固定ETF/指数历史缺失直接失败。原`prepared_market`起点矩阵只传原HMM，不与新终点矩阵混用。只读当前OHLC/量额和原冻结一字板代理产生买卖方向标记；ETF沿已有正成交量/额代理，逐项标未认证；未知状态不能伪造成已认证停牌。
-- [ ] **4. 通过检查。** 保存`calendar_audit.json`、数据来源/单位/价格基准/available_at列及缺失原因；`window_at`要求全部请求资产完整，不删除旧仓列。测试含零真实收益、无效价格、乱序与重复代码日期。
-- [ ] **5. 提交。** `git commit -m "feat: align causal Q5 and ETF risk histories"`。
+- [x] **4. 通过检查。** 保存`calendar_audit.json`、数据来源/单位/价格基准/available_at列及缺失原因；`window_at`要求全部请求资产完整，不删除旧仓列。测试含零真实收益、无效价格、乱序与重复代码日期。
+- [x] **5. 提交。** `git commit -m "feat: align causal Q5 and ETF risk histories"`。
 
 ## T03：冻结推理与风险mask后的Q5成员
 
@@ -373,7 +373,7 @@ def history_mask(returns, window=252):
 
 **Interfaces:** `infer_scores(reference, inputs: dict, rows: np.ndarray, scratch: Path) -> np.ndarray`；`ema_panel(scores: np.ndarray, session_rows: np.ndarray, span: int=15) -> np.ndarray`；`build_signals(reference, scores: np.ndarray, rows: np.ndarray, dates: np.ndarray, codes: tuple[str,...], eligible: np.ndarray) -> SignalPanel`。
 
-- [ ] **1. 写失败测试。** 所有股票通过新风险mask时，新EMA＋span=1 Q5必须与原`q5_panel(scores, rows, span=15, buffer=2.25)`同分数/成员/权重；某股历史不足期间，不能重置该股原EMA，再次合格时应保留原评分状态。
+- [x] **1. 写失败测试。** 所有股票通过新风险mask时，新EMA＋span=1 Q5必须与原`q5_panel(scores, rows, span=15, buffer=2.25)`同分数/成员/权重；某股历史不足期间，不能重置该股原EMA，再次合格时应保留原评分状态。
 
 ```python
 import numpy as np
@@ -388,8 +388,8 @@ def test_ema_is_computed_before_risk_filter():
     assert filtered[2, 0] == 1.875
 ```
 
-- [ ] **2. 运行`test_q5ma_signals.py`确认失败。** 原参考比较使用T01核验后的包；合成评分测试不启动真实推理。
-- [ ] **3. 实现推理适配与信号。** 仅调用冻结`model_scores`，按原float类型和加权顺序融合，缓存每个模型原始输出及融合值。不把风险mask传给原模型预处理。EMA逐日更新有限评分、无效评分清该股EMA、日期断档清全部EMA；然后调用原Q5函数：
+- [x] **2. 运行`test_q5ma_signals.py`确认失败。** 原参考比较使用T01核验后的包；合成评分测试不启动真实推理。
+- [x] **3. 实现推理适配与信号。** 仅调用冻结`model_scores`，按原float类型和加权顺序融合，缓存每个模型原始输出及融合值。不把风险mask传给原模型预处理。EMA逐日更新有限评分、无效评分清该股EMA、日期断档清全部EMA；然后调用原Q5函数：
 
 ```python
 import numpy as np
@@ -411,8 +411,8 @@ def ema_panel(scores, session_rows, span=15):
 ```
 
 `build_signals`对EMA施加`eligible & isfinite(ema)`，调用`reference.model.q5_panel(masked_ema, rows, span=1, buffer=2.25)`并保存rank/q；空合格池报`EMPTY_POOL`。评分预热rows覆盖2022-01-04至评价末的已绑定股票观察日期；先计算原评分及EMA，再从ETF也具备252条历史的日期开始组合成员状态，不能把更早全空风险mask交给原q5_panel导致空池异常。预热评分及集合状态在2023可计算但仅初始化，绝不进入预算或前向业绩。不得把原运行`days-1`的默认请求直接照搬到新日度监测日期；每行score明确绑定其实际信号日。
-- [ ] **4. 通过检查。** 加入边界同分分数质量、断档、缺预测、某股恢复资格、未来新增代码及未来价格扰动测试。预热不足行标warmup_only、不生成目标；正式成员状态开始后确认新q权重和为1，且每个正权重股票具备完整252条风险历史。
-- [ ] **5. 提交。** `git commit -m "feat: preserve frozen alpha while filtering Q5 risk history"`。
+- [x] **4. 通过检查。** 加入边界同分分数质量、断档、缺预测、某股恢复资格、未来新增代码及未来价格扰动测试。预热不足行标warmup_only、不生成目标；正式成员状态开始后确认新q权重和为1，且每个正权重股票具备完整252条风险历史。
+- [x] **5. 提交。** `git commit -m "feat: preserve frozen alpha while filtering Q5 risk history"`。
 
 ## T04：HMM状态、条件风险与事前固定预算
 
@@ -420,7 +420,7 @@ def ema_panel(scores, session_rows, span=15):
 
 **Interfaces:** `build_states(reference, inputs: dict) -> tuple[pd.DataFrame,pd.DataFrame]`返回state/fits；`conditional_probabilities(reference, states: pd.DataFrame, dates: np.ndarray, day: int) -> np.ndarray`；`weighted_cvar(losses: np.ndarray, probabilities: np.ndarray, alpha: float=.95) -> float`；`inverse_vol(returns60: np.ndarray) -> np.ndarray`；`calibrate(panel: MarketPanel, states: pd.DataFrame, cfg: dict, reference) -> tuple[float,pd.DataFrame]`。
 
-- [ ] **1. 写失败测试。** 非均匀场景的分数尾部质量必须精确；校准日期不能延伸2024；2023早期历史不足可预热，内部缺失不能跳过。
+- [x] **1. 写失败测试。** 非均匀场景的分数尾部质量必须精确；校准日期不能延伸2024；2023早期历史不足可预热，内部缺失不能跳过。
 
 ```python
 import numpy as np
@@ -431,8 +431,8 @@ def test_fractional_weighted_tail():
     assert weighted_cvar(np.array([.2,.1,0.]), np.array([.02,.04,.94])) == pytest.approx(.14)
 ```
 
-- [ ] **2. 运行`test_q5ma_risk.py`确认失败。**
-- [ ] **3. 实现状态适配和风险。** 调用原`market_features`时仅用原起点收益；接着原`rolling_probabilities`和规则逻辑，不使用`alert_quality`未来标签。保存每次拟合截止、所用种子、旧拟合保留标志和原概率。风险函数独立实现：
+- [x] **2. 运行`test_q5ma_risk.py`确认失败。**
+- [x] **3. 实现状态适配和风险。** 调用原`market_features`时仅用原起点收益；接着原`rolling_probabilities`和规则逻辑，不使用`alert_quality`未来标签。保存每次拟合截止、所用种子、旧拟合保留标志和原概率。风险函数独立实现：
 
 ```python
 import numpy as np
@@ -452,8 +452,8 @@ def weighted_cvar(losses, probabilities, alpha=.95):
 ```
 
 `inverse_vol`只接收60×活动类别收益，用ddof=1，任何std≤1e-8失败；不为未启用类别填零进入逆波动。校准三ETF固定1/3，遍历2023所有预定周频日期，预热期之外任一不完整即失败；记录合格点和每个CVaR，再计算`float(np.quantile(values,.5,method='linear'))`，须有限且>0。锁定预算与来源哈希后才允许评价指标阶段。
-- [ ] **4. 通过检查。** 扰动2024后行情/概率不得改变预算；截断HMM输入不得改变前缀已过滤状态；概率最终和1、至少均匀保护且每项≤4/252。对照原cvar验证正常随机小矩阵，独立手算验证极端例子。
-- [ ] **5. 提交。** `git commit -m "feat: calibrate causal conditional CVaR budget"`。
+- [x] **4. 通过检查。** 扰动2024后行情/概率不得改变预算；截断HMM输入不得改变前缀已过滤状态；概率最终和1、至少均匀保护且每项≤4/252。对照原cvar验证正常随机小矩阵，独立手算验证极端例子。
+- [x] **5. 提交。** `git commit -m "feat: calibrate causal conditional CVaR budget"`。
 
 ## T05：最小偏离配置、不可行证据与现金分支
 
@@ -461,7 +461,7 @@ def weighted_cvar(losses, probabilities, alpha=.95):
 
 **Interfaces:** `make_problem(snapshot: dict, window: RiskWindow, state: AccountState, cfg: dict, arm: str) -> AllocationProblem`；`project(problem: AllocationProblem) -> AllocationResult`；`assemble_qp(problem: AllocationProblem, phase: str, cash_bound: float|None=None) -> dict`；`solve_qp(model: dict) -> dict`。model含`P,q,A,b,equality_rows`，全部float64及CSC矩阵；solve输出状态、x、z、primal/dual目标、残差和每次尝试。
 
-- [ ] **1. 写失败测试。** 已可行基础目标不变；股票帽/单股帽约束；纯国债也超预算时需现金；旧仓锁定不能重复计算；数值异常不能触发现金。下面是完整的三资产最少现金测试构造：
+- [x] **1. 写失败测试。** 已可行基础目标不变；股票帽/单股帽约束；纯国债也超预算时需现金；旧仓锁定不能重复计算；数值异常不能触发现金。下面是完整的三资产最少现金测试构造：
 
 ```python
 import numpy as np
@@ -483,8 +483,8 @@ def test_minimum_cash_when_all_invested_assets_exceed_budget():
     assert out.diagnostics['full_infeasible_verified'] is True
 ```
 
-- [ ] **2. 运行`test_q5ma_allocation.py`确认失败。** 此任务只用合成情景，不读取实际评价绩效。
-- [ ] **3. 实现QP与证书。** 令可变类别配置v为3维，`x=Mv+f`为逐资产权重，C为3×资产数的类别求和矩阵，`w=Cx`。二次目标为`||CMv+Cf-base||²`，因此`P_v=2(CM)'(CM)`、`q_v=2(CM)'(Cf-base)`；其余变量目标系数为0。变量顺序为`v_stock,v_bond,v_gold,cash,eta,u_1..u_252`；无CVaR的R0/B0/B1不创建eta/u，避免无约束自由变量。
+- [x] **2. 运行`test_q5ma_allocation.py`确认失败。** 此任务只用合成情景，不读取实际评价绩效。
+- [x] **3. 实现QP与证书。** 令可变类别配置v为3维，`x=Mv+f`为逐资产权重，C为3×资产数的类别求和矩阵，`w=Cx`。二次目标为`||CMv+Cf-base||²`，因此`P_v=2(CM)'(CM)`、`q_v=2(CM)'(Cf-base)`；其余变量目标系数为0。变量顺序为`v_stock,v_bond,v_gold,cash,eta,u_1..u_252`；无CVaR的R0/B0/B1不创建eta/u，避免无约束自由变量。
 
 资金约束`sum(Mv+f)+cash=1`；未启用类别v=0；lower≤Mv+f≤upper；股票总和≤equity_cap；逐股票x_i≤single_cap。旧仓在Q5外放f，在Q5内仅限制lower/upper。原持仓还可卖但退出Q5时目标为0；不能用旧桶缓冲隐式改变当期q。
 
@@ -504,8 +504,8 @@ def verified_farkas(A, b, z, equality_rows, tolerance=2e-6):
 ```
 
 证书函数必须与`PrimalInfeasible`状态及已绑定模型矩阵共同使用；同时记录归一尺度和残差。可另做满仓最小风险线性问题：只有合格dual lower bound>B+容差且残差通过才认定风险不可行，不能只看某个primal候选风险值。数值首轮设置`max_iter=200,tol_gap_abs=tol_gap_rel=tol_feas=1e-9`，同问题一次重解改为400/1e-10；两次均不改金融约束。可行解的独立风险仍按2e-6复核；`AlmostSolved`不能只凭状态通过。
-- [ ] **4. 通过检查。** 明确区分`DATA_ERROR/NUMERICAL_FAILURE/FULL_INFEASIBLE/CASH_INFEASIBLE`；最少现金验证原目标两阶段顺序；风险层不能增加active_categories以求可行。测试100%国债、零黄金、锁仓超过股票帽、同股固定项重复计入、概率无效和错误Farkas证书。
-- [ ] **5. 提交。** `git commit -m "feat: project multiasset weights with verified CVaR constraints"`。
+- [x] **4. 通过检查。** 明确区分`DATA_ERROR/NUMERICAL_FAILURE/FULL_INFEASIBLE/CASH_INFEASIBLE`；最少现金验证原目标两阶段顺序；风险层不能增加active_categories以求可行。测试100%国债、零黄金、锁仓超过股票帽、同股固定项重复计入、概率无效和错误Farkas证书。
+- [x] **5. 提交。** `git commit -m "feat: project multiasset weights with verified CVaR constraints"`。
 
 ## T06：冻结数量订单与跨日账户
 
@@ -513,7 +513,7 @@ def verified_farkas(A, b, z, equality_rows, tolerance=2e-6):
 
 **Interfaces:** `make_order(state: AccountState, result: AllocationResult, prices: dict[str,float], can_buy: dict[str,bool], can_sell: dict[str,bool], execution_date: int, origin: str, risk_ref: str, cfg: dict) -> FrozenOrder`；`execute_order(state: AccountState, order: FrozenOrder|None, prices: dict[str,float], can_buy: dict[str,bool], can_sell: dict[str,bool], day: int, cfg: dict) -> FillResult`；`mark_weights(state: AccountState, prices: dict[str,float]) -> tuple[float,dict[str,float]]`。make_order的交易状态仅为信号时已知值，execute_order使用执行当日值，禁止将后者提前传入前者。
 
-- [ ] **1. 写失败测试。** 同一信号订单不因次日价格变化而改变申请量；无法卖出不提供资金；买入现金不足只能缩单；费用后NAV守恒；原旧仓哪怕目标为0仍在未成交账户中。
+- [x] **1. 写失败测试。** 同一信号订单不因次日价格变化而改变申请量；无法卖出不提供资金；买入现金不足只能缩单；费用后NAV守恒；原旧仓哪怕目标为0仍在未成交账户中。
 
 ```python
 from cvar_portfolio.q5_multiasset.contracts import AccountState, FrozenOrder
@@ -532,8 +532,8 @@ def test_unsold_stock_cannot_fund_gold():
     assert r.state.cash == 0.
 ```
 
-- [ ] **2. 运行`test_q5ma_execution.py`确认失败。**
-- [ ] **3. 实现先卖后买。** 信号时以NAV×目标权重/当日研究价格得到理想数量；根据可卖下界保护锁仓，单位变化向零截断到步长。先用信号价进行一次机械费用/资金模拟，减少超现金买量后冻结delta；不凭模拟价重选q或修改已批准风险预算。执行时只能按已冻结delta卖出、买入，缺少某持仓估值先报错，不依赖NaN矩阵乘法漏计。
+- [x] **2. 运行`test_q5ma_execution.py`确认失败。**
+- [x] **3. 实现先卖后买。** 信号时以NAV×目标权重/当日研究价格得到理想数量；根据可卖下界保护锁仓，单位变化向零截断到步长。先用信号价进行一次机械费用/资金模拟，减少超现金买量后冻结delta；不凭模拟价重选q或修改已批准风险预算。执行时只能按已冻结delta卖出、买入，缺少某持仓估值先报错，不依赖NaN矩阵乘法漏计。
 
 ```python
 import numpy as np
@@ -547,8 +547,8 @@ def capped_buys(requested, prices, cash, fee, step):
 ```
 
 逐笔计`fee=abs(quantity)*price*.0005`。记录`pretrade_nav,nav,cash,fees,daily_return`以及每笔申请/成交/未成交量、方向代理原因、信号/执行日期。未成交指令本次到期，不暗中延续；后续纠偏可生成新订单。实际数量保留正的微小残余，不静默删除；若清除数值残差，须作为显式金额/数量调整记录并守恒。核心恒等式：`post_nav=pre_nav-fees`且`cash>=-1e-7`，金额核验容差`max(1e-6,abs(nav)*1e-12)`。
-- [ ] **4. 通过检查。** 下一日大幅涨跌、部分卖单拒绝、锁仓不被统一缩放、无订单估值、首次建仓费用、交易最后一天和终止清仓全部覆盖。现金收益固定0，任何已有股票未入选也继续逐日估值。
-- [ ] **5. 提交。** `git commit -m "feat: execute frozen multiasset research quantities"`。
+- [x] **4. 通过检查。** 下一日大幅涨跌、部分卖单拒绝、锁仓不被统一缩放、无订单估值、首次建仓费用、交易最后一天和终止清仓全部覆盖。现金收益固定0，任何已有股票未入选也继续逐日估值。
+- [x] **5. 提交。** `git commit -m "feat: execute frozen multiasset research quantities"`。
 
 ## T07：每日监测、事件状态机与八账户策略
 
@@ -556,7 +556,7 @@ def capped_buys(requested, prices, cash, fee, step):
 
 **Interfaces:** `observe_event(previous: dict|None, day: int, order_excess: float|None, current_excess: float, tolerance: float) -> dict`；`decision_reason(arm: str, weekly: bool, event: dict) -> str|None`；`run_account(arm: str, panel: MarketPanel, signals: SignalPanel, states: pd.DataFrame, budget: float, cfg: dict, output: Path) -> dict`。
 
-- [ ] **1. 写失败测试。** R2的无成交日超限可触发次日纠偏；R1/R0只记录；周频和纠偏合并一份订单；未解除事件不得每天换新ID或重复累计成多次独立触发。
+- [x] **1. 写失败测试。** R2的无成交日超限可触发次日纠偏；R1/R0只记录；周频和纠偏合并一份订单；未解除事件不得每天换新ID或重复累计成多次独立触发。
 
 ```python
 from cvar_portfolio.q5_multiasset.monitor import decision_reason
@@ -569,8 +569,8 @@ def test_only_r2_responds_between_weekly_dates():
     assert decision_reason('R2', True, event) == 'weekly_and_risk'
 ```
 
-- [ ] **2. 运行`test_q5ma_monitor.py`确认失败。**
-- [ ] **3. 实现事件与日序。** 使用已批准顺序：执行昨日订单→冻结场景成交复核→当日资料/状态更新→实时点风险复核→周频信号更新→最多一份新目标。事件保存首次触发日、两类excess、最大幅度、持续天数、纠偏订单ID及解除日。
+- [x] **2. 运行`test_q5ma_monitor.py`确认失败。**
+- [x] **3. 实现事件与日序。** 使用已批准顺序：执行昨日订单→冻结场景成交复核→当日资料/状态更新→实时点风险复核→周频信号更新→最多一份新目标。事件保存首次触发日、两类excess、最大幅度、持续天数、纠偏订单ID及解除日。
 
 ```python
 def decision_reason(arm, weekly, event):
@@ -587,8 +587,8 @@ def decision_reason(arm, weekly, event):
 纯T/G/S的目标分别为单资产或当前q，诊断不触发策略风控。B0/B1仅两活动类别，逆波动和投影都以对应二类目标为准，缺黄金不是一个零波动输入。R0也做非CVaR约束投影；R1仅周频加B；R2在普通日沿用最近q/base，使用当日风险情景和HMM限制纠偏。股票单股帽超限与CVaR超限分别记录；本版额外日常调仓触发仅由CVaR事件决定，不暗增第二套日频上限择时。
 
 监测场景列必须包含实际旧仓与目标q的并集，必要时还包括订单决策场景的存档代码。初始现金账户可直接得到风险0；非零持仓缺历史则失败。冻结场景复核超限而新情景已合规则保留事件证据，新目标无有效数量变化时记录`no_trade_needed`。事件解除以当日当前风险合规且本日无新的冻结场景超限为准，历史违规不能删除。
-- [ ] **4. 通过检查。** 前缀价格扰动不影响过去订单；三账户共享signals但一个账户拒单不改变其他账户；信号后交易限制不回写旧目标；风险失败时保存截止真实账本，不强制清仓。调仓时HMM/单股上限参与可行性，冻结场景与更新场景标签始终区分。
-- [ ] **5. 提交。** `git commit -m "feat: add daily risk events and paired allocation accounts"`。
+- [x] **4. 通过检查。** 前缀价格扰动不影响过去订单；三账户共享signals但一个账户拒单不改变其他账户；信号后交易限制不回写旧目标；风险失败时保存截止真实账本，不强制清仓。调仓时HMM/单股上限参与可行性，冻结场景与更新场景标签始终区分。
+- [x] **5. 提交。** `git commit -m "feat: add daily risk events and paired allocation accounts"`。
 
 ## T08：从持久化证据独立审计
 
@@ -596,7 +596,7 @@ def decision_reason(arm, weekly, event):
 
 **Interfaces:** `audit_inputs(run: Path) -> dict`；`audit_account(account: Path, inputs: Path, cfg: dict) -> dict`；`audit_risk(account: Path, inputs: Path, cfg: dict) -> dict`。三个模块不得导入生产`allocation,solver,execution,risk,monitor`函数。
 
-- [ ] **1. 写失败测试。** 生成小型已知账户文件后篡改费用、持仓、概率、预算或信号日期，即使更新外层文件哈希，也必须由独立语义审计发现。
+- [x] **1. 写失败测试。** 生成小型已知账户文件后篡改费用、持仓、概率、预算或信号日期，即使更新外层文件哈希，也必须由独立语义审计发现。
 
 ```python
 import numpy as np
@@ -617,12 +617,12 @@ def test_audit_tail_reference():
     assert independent_tail(np.array([.2,.1,0]), np.array([.02,.04,.94])) == pytest.approx(.14)
 ```
 
-- [ ] **2. 运行`test_q5ma_audit.py`，先观察篡改文件未被检出的失败。** 不能只写上述手算通过测试而缺实际审计篡改测试。
-- [ ] **3. 实现独立重算。** 审计直接读取价格、期初数量、订单和成交，逐日重建现金与NAV；使用上述排序累积尾部算法校验CVaR，不调用生产向量化实现。独立验证当前q的历史情景、预算校准全部日期和中位数、条件权重公式、单股/类别/现金与锁仓限制。Q5审计从持久化原评分独立按定义更新EMA/缓冲，不能仅检查权重和。
+- [x] **2. 运行`test_q5ma_audit.py`，先观察篡改文件未被检出的失败。** 不能只写上述手算通过测试而缺实际审计篡改测试。
+- [x] **3. 实现独立重算。** 审计直接读取价格、期初数量、订单和成交，逐日重建现金与NAV；使用上述排序累积尾部算法校验CVaR，不调用生产向量化实现。独立验证当前q的历史情景、预算校准全部日期和中位数、条件权重公式、单股/类别/现金与锁仓限制。Q5审计从持久化原评分独立按定义更新EMA/缓冲，不能仅检查权重和。
 
 审计输入须含：日期/代码顺序、原评分和mask、每期q/base、所有HMM概率及fit_cutoff、每份风险R/p、配置目标、求解证书、主动现金、逐日units/cash、请求与成交、事件链、完整来源和输出SHA。重建HMM因果时点及保存拟合参数的过滤结果；不要求审计重新选参数来“证明”相同似然结果。
-- [ ] **4. 通过检查。** 篡改原始来源、输出清单、内部文件内容和状态转换都被识别；数值容差不能隐藏超限。工程完整与金融约束是否始终满足分别输出，不把真实超限当作审计器错误或直接抹掉。
-- [ ] **5. 提交。** `git commit -m "feat: independently audit Q5 multiasset ledgers and risk"`。
+- [x] **4. 通过检查。** 篡改原始来源、输出清单、内部文件内容和状态转换都被识别；数值容差不能隐藏超限。工程完整与金融约束是否始终满足分别输出，不把真实超限当作审计器错误或直接抹掉。
+- [x] **5. 提交。** `git commit -m "feat: independently audit Q5 multiasset ledgers and risk"`。
 
 ## T09：评价、配对统计及中文报告
 
@@ -630,7 +630,7 @@ def test_audit_tail_reference():
 
 **Interfaces:** `summarize_returns(returns: np.ndarray, annualization: int=252) -> dict`提供净收益核心指标，返回键含`realized_cvar95`；`evaluate(ledger: pd.DataFrame, positions: pd.DataFrame, fills: pd.DataFrame, events: pd.DataFrame, cfg: dict) -> dict`增加账户/暴露/事件指标；`paired_intervals(a: pd.DataFrame, b: pd.DataFrame, cfg: dict) -> dict`；`build_report(run: Path, out: Path) -> dict`。
 
-- [ ] **1. 写失败测试。** 零波动夏普为null而非无穷大；样本长度不整除尾部质量时CVaR正确；不同日期/失败截断账户不能自动inner join配对；几何年化与算术夏普分开。
+- [x] **1. 写失败测试。** 零波动夏普为null而非无穷大；样本长度不整除尾部质量时CVaR正确；不同日期/失败截断账户不能自动inner join配对；几何年化与算术夏普分开。
 
 ```python
 import numpy as np
@@ -645,8 +645,8 @@ def test_fractional_tail_expected_value():
 ```
 
 将该期望与`evaluate`的`realized_cvar95`比较；构造ledger时净值用`1000000*np.cumprod(1-losses)`、日收益为`-losses`，测试不能直接调用生产CVaR生成期望。
-- [ ] **2. 运行`test_q5ma_evaluation.py`确认接口与日期拒绝测试失败。**
-- [ ] **3. 实现统计与报告。** 日夏普`mean/std(ddof=1)*sqrt(252)`；实现CVaR为实际扣费日收益损失尾部；年化按完整期n日几何。配对循环区块索引两账户共用：
+- [x] **2. 运行`test_q5ma_evaluation.py`确认接口与日期拒绝测试失败。**
+- [x] **3. 实现统计与报告。** 日夏普`mean/std(ddof=1)*sqrt(252)`；实现CVaR为实际扣费日收益损失尾部；年化按完整期n日几何。配对循环区块索引两账户共用：
 
 ```python
 import numpy as np
@@ -661,8 +661,8 @@ def paired_draws(n, block=20, repetitions=1000, seed=20261121):
 ```
 
 只报告R1−R0/R2−R1/R2−R0三项预定区间；Bootstrap样本零方差时记录无效计数，不补成0或反复抽到显著。提供全期/分年绩效、仓位分布、费用换手、超限与锁仓、预算校准、桥接归因、数据限制。图包括净值、回撤、股债金/现金仓位、预测CVaR对预算、纠偏与费用；逐资产收益贡献按实际期初数量×价格变化核算，费用另列，与总损益守恒。
-- [ ] **4. 通过检查。** 假数据夏普一升CVaR一坏时结论为权衡；两者改善但区间跨零不能写显著。失败账户只显示截止诊断及原因，不参加完整期排名。导出CSV/JSON及中文Markdown，工作簿/图表保留在artifacts。
-- [ ] **5. 提交。** `git commit -m "feat: report paired multiasset risk and return effects"`。
+- [x] **4. 通过检查。** 假数据夏普一升CVaR一坏时结论为权衡；两者改善但区间跨零不能写显著。失败账户只显示截止诊断及原因，不参加完整期排名。导出CSV/JSON及中文Markdown，工作簿/图表保留在artifacts。
+- [x] **5. 提交。** `git commit -m "feat: report paired multiasset risk and return effects"`。
 
 ## T10：独占流水线、恢复边界和三个CLI
 
@@ -670,7 +670,7 @@ def paired_draws(n, block=20, repetitions=1000, seed=20261121):
 
 **Interfaces:** `preflight(config: Path, out: Path) -> dict`；`prepare(out: Path) -> dict`；`run_matrix(out: Path) -> dict`；`audit_run(out: Path) -> dict`；`transition_allowed(before: str, after: str) -> bool`。CLI run接受`--phase preflight|prepare|run`及`--out`；只有preflight接受并冻结`--config`，后两阶段只读取已冻结副本，不接受改参数。
 
-- [ ] **1. 写失败测试。** 状态不能从preflight直跳completed，配置或预算SHA变化必须拒绝run；第二个进程不能共享同一运行目录；外部历史目录不得作为新out。
+- [x] **1. 写失败测试。** 状态不能从preflight直跳completed，配置或预算SHA变化必须拒绝run；第二个进程不能共享同一运行目录；外部历史目录不得作为新out。
 
 ```python
 from cvar_portfolio.q5_multiasset.pipeline import transition_allowed
@@ -680,8 +680,8 @@ def test_no_false_completion():
     assert not transition_allowed('failed', 'completed')
 ```
 
-- [ ] **2. 运行`test_q5ma_pipeline.py`确认状态封存测试失败。**
-- [ ] **3. 实现流水线。** preflight独占创建目录，核验来源/依赖/内存并写配置副本；prepare生成统一输入、冻结评分、因果状态和预算，一次共用；run按T,G,S,B0,B1,R0,R1,R2依次运行，逐账户独立状态。生产写文件使用原子临时文件＋replace，入口持有独占锁，输出清单路径受控。
+- [x] **2. 运行`test_q5ma_pipeline.py`确认状态封存测试失败。**
+- [x] **3. 实现流水线。** preflight独占创建目录，核验来源/依赖/内存并写配置副本；prepare生成统一输入、冻结评分、因果状态和预算，一次共用；run按T,G,S,B0,B1,R0,R1,R2依次运行，逐账户独立状态。生产写文件使用原子临时文件＋replace，入口持有独占锁，输出清单路径受控。
 
 ```python
 ALLOWED = {
@@ -700,8 +700,8 @@ def transition_allowed(before, after):
 prepare前估算原报价数组、因子缓存和输出资源，记录可用内存及预计峰值；不足则先报资源失败，不偷偷缩股票池。八账户顺序处理、逐日持仓流式落盘，避免八份大行情副本。同一个运行的失败态不可改成成功；技术修复使用新run_id并关联原失败目录。已完成阶段可只读复用，前提是配置、代码、输入及完整输出哈希一致，不续写部分失败阶段。
 
 run内部先独立审计账户与风险，再生成报告和最终清单，最后再次核对来源SHA并标completed。完成态只读审计允许验证；封存后报告重导出使用单独目录，不修改封存产物。报告生成失败也不能提前宣称完整交付。
-- [ ] **4. 通过检查。** 两次锁竞争、输出目录逃逸、伪造prepared状态、预算变更、用户中断与报告失败留痕都覆盖；原始数据/模型源码SHA前后相同。
-- [ ] **5. 提交。** `git commit -m "feat: seal finite Q5 multiasset experiment pipeline"`。
+- [x] **4. 通过检查。** 两次锁竞争、输出目录逃逸、伪造prepared状态、预算变更、用户中断与报告失败留痕都覆盖；原始数据/模型源码SHA前后相同。
+- [x] **5. 提交。** `git commit -m "feat: seal finite Q5 multiasset experiment pipeline"`。
 
 ## T11：合成整链路与未来信息验收
 
@@ -709,7 +709,7 @@ run内部先独立审计账户与风险，再生成报告和最终清单，最�
 
 **Interfaces:** 使用T01—T10已定义接口；测试夹具注入确定性评分/状态，不伪装真实本地模型结果。运行根配置标记`synthetic_engineering`仅作为测试夹具元数据，生产模式仍锁定未认证真实研究。
 
-- [ ] **1. 写失败测试。** 生成至少900个观察日、足够分散的20只合成股票、3个ETF和指数历史，包含Q5切换、黄金风险上升、国债也超预算、旧仓受限和跳价。小股票池合成q须满足单股上限，不能通过调低测试风险要求绕过约束。
+- [x] **1. 写失败测试。** 生成至少900个观察日、足够分散的20只合成股票、3个ETF和指数历史，包含Q5切换、黄金风险上升、国债也超预算、旧仓受限和跳价。小股票池合成q须满足单股上限，不能通过调低测试风险要求绕过约束。
 
 ```python
 import numpy as np
@@ -724,8 +724,8 @@ def synthetic_prices(days=900, assets=24, seed=71):
 ```
 
 20只股票指整个合成池，最高五分位可能仅4只，原单股帽将限制股票总仓位；应接受这一正确行为，不在集成测试中强行要求股票满仓。
-- [ ] **2. 运行新集成测试，观察遗漏行为导致的失败。** 准备合成评分与HMM状态单元之外，另安排一次原HMM在足够长合成市场特征上的技术拟合测试，不统计为金融alpha训练。
-- [ ] **3. 补齐跨模块接线。** 同一夹具跑八账户，比较截断输入与未来大幅扰动后的截点前候选、q、预算、过滤概率、订单和账本；run输入以固定日历为准，截断测试保留相同已知日程元数据，避免将最后一周标记变化误判为价格泄漏。改变未来样本不得重置历史EMA/Q5状态。
+- [x] **2. 运行新集成测试，观察遗漏行为导致的失败。** 准备合成评分与HMM状态单元之外，另安排一次原HMM在足够长合成市场特征上的技术拟合测试，不统计为金融alpha训练。
+- [x] **3. 补齐跨模块接线。** 同一夹具跑八账户，比较截断输入与未来大幅扰动后的截点前候选、q、预算、过滤概率、订单和账本；run输入以固定日历为准，截断测试保留相同已知日程元数据，避免将最后一周标记变化误判为价格泄漏。改变未来样本不得重置历史EMA/Q5状态。
 
 ```python
 def assert_prefix_equal(left, right, through):
@@ -736,8 +736,8 @@ def assert_prefix_equal(left, right, through):
 ```
 
 浮点求解结果需要容差时另列专门断言并说明，不能对订单日期、代码和实际数量使用宽松相似度。对账和篡改审计必须调用独立入口，从落盘重建而非复用内存结果。
-- [ ] **4. 通过整体验收。** 运行`tests/unit/test_q5ma_*.py`、两个集成测试及既有`test_multiasset_baselines.py`相关回归；再运行合理范围的原Q5组件检查。记录真实命令、通过/失败数和资源，不写未执行的全仓全绿。源码变更后重验受影响部分；所有工程闸门通过再进入T12。
-- [ ] **5. 提交。** `git commit -m "test: verify causal multiasset execution and risk events"`，附工程证据索引，不提交临时目录。
+- [x] **4. 通过整体验收。** 运行`tests/unit/test_q5ma_*.py`、两个集成测试及既有`test_multiasset_baselines.py`相关回归；再运行合理范围的原Q5组件检查。记录真实命令、通过/失败数和资源，不写未执行的全仓全绿。源码变更后重验受影响部分；所有工程闸门通过再进入T12。
+- [x] **5. 提交。** `git commit -m "test: verify causal multiasset execution and risk events"`，附工程证据索引，不提交临时目录。
 
 ## T12：一次有限本地研究、独立审计与成果交付
 
@@ -745,7 +745,7 @@ def assert_prefix_equal(left, right, through):
 
 **Interfaces:** 只调用T10冻结CLI与T08/T09独立入口，不在Notebook临时调整参数；真实源输入与八账户的完成状态逐一保存。
 
-- [ ] **1. 预检。** 在T11通过且开始实施本计划后执行下列命令；如果research-v1已存在，先检查其状态，不能覆盖。新技术重试必须另取v2并记录与v1的关系。
+- [x] **1. 预检（已执行，资源阻断）。** 在T11通过且开始实施本计划后执行下列命令；如果research-v1已存在，先检查其状态，不能覆盖。新技术重试必须另取v2并记录与v1的关系。
 
 ```powershell
 $env:PYTHONPATH = 'src'
@@ -771,12 +771,12 @@ $env:PYTHONDONTWRITEBYTECODE = '1'
 - [ ] **4. 完成态只读验收与导出。**
 
 ```powershell
-& ./.venvs/q5-replay/Scripts/python.exe scripts/audit_q5_multiasset.py --run artifacts/q5-stock-bond-gold/research-v1
-& ./.venvs/q5-replay/Scripts/python.exe scripts/report_q5_multiasset.py --run artifacts/q5-stock-bond-gold/research-v1 --out artifacts/q5-stock-bond-gold/research-v1-report
+& ./.venvs/q5-replay/Scripts/python.exe scripts/audit_q5_multiasset.py --out artifacts/q5-stock-bond-gold/research-v1
+& ./.venvs/q5-replay/Scripts/python.exe scripts/report_q5_multiasset.py --run artifacts/q5-stock-bond-gold/research-v1 --out artifacts/q5-stock-bond-gold-reports/research-v1-report
 ```
 
 核对来源未变、全期连续账本、所有风险超限/纠偏和现金记录、费用及归因守恒。目视检查净值/回撤/仓位/CVaR图与中文表格；确认三组核心配对及两个桥接比较没有混用旧费率、旧时间段或旧股票池。CVaR未触发或改善失败都是有效结果，不追加候选直至胜出。
-- [ ] **5. 交付并提交文档。** 报告写明方法、数据假设、完整八账户状态、全期/年度指标、差异区间、暴露与费用归因、瓶颈及真实前向缺口；同步四份维护文档，逐项更新本计划勾选及证据路径。`git commit -m "docs: report finite Q5 stock bond gold research"`；无正式晋升，不推送/合并，不启动后台自动化。
+- [x] **5. 交付并提交文档（交付阻断报告，不代表实证完成）。** 报告写明方法、数据假设、完整八账户状态、全期/年度指标、差异区间、暴露与费用归因、瓶颈及真实前向缺口；同步四份维护文档，逐项更新本计划勾选及证据路径。`git commit -m "docs: report finite Q5 stock bond gold research"`；无正式晋升，不推送/合并，不启动后台自动化。
 
 ## 2. 自审覆盖与执行交接
 
@@ -793,8 +793,13 @@ $env:PYTHONDONTWRITEBYTECODE = '1'
 | 夏普/实现CVaR、费用暴露归因与非盲披露 | T09/T12 |
 | 来源只读、原包不修改、失败证据不覆盖 | T01/T10/T12 |
 
-计划自审检查：接口与公共类型跨任务一致；每个代码任务含可运行测试例子、实现核心算法及具体拒绝条件；代码块做语法静态检查，不能称新模块测试通过。源接口存在性及本机环境只读核对完成。本文件当前所有任务未勾选，真实运行数0。
+计划自审检查：接口与公共类型跨任务一致；每个代码任务含可运行测试例子、实现核心算法及具体拒绝条件；代码块做语法静态检查，不能称新模块测试通过。源接口存在性及本机环境只读核对完成。计划交付时全部任务尚未执行、真实运行数0；当前进度以文末执行记录为准。
 
 2026-11-21计划交付检查：22段Python示例通过AST解析，1份JSON示例解析并核对八账户/每边5bp/九项绑定来源，12任务及60步骤计数一致，计划与设计/讨论共11处本地链接有效。已确认新实现包及生产配置尚未创建；这些是文档检查，不是策略测试或实证验收。
 
 执行方式可选：逐任务子代理实施并分阶段审查，或当前会话按任务顺序实施并设置检查点。只有开始执行后才应用对应执行技能；本轮不创建工作树、启动代理或运行训练/回测。
+
+
+## 当前执行状态（2026-11-22）
+
+T01—T11已逐项实施并经独立审查通过，377项限定相关检查通过。T12已真实预检但`research-v1`资源阻断，步骤2—4未执行，真实研究任务仍未完成；步骤5交付为现状/阻断报告，没有新金融指标。当前需求38.60 GiB可用内存及112.71 GiB磁盘，实测2.34/85.44 GiB，总内存15.73 GiB。不得缩池、缩窗口或降低门槛绕过失败。上文计划交付状态仅历史记录。详细证据见[实施进度](../../Q5股债金实施进度.md)及[研究状态报告](../../Q5股债金分层配置回测报告.md)。保留当前分支、失败制品和交接记录，不推送/合并，不启动自动化。
