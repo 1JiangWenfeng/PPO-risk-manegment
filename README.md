@@ -269,3 +269,7 @@ v1因旧清单Windows路径键兼容问题在报告阶段失败；保留失败�
 ## 2026-11-21：Q5股债金分层配置设计审阅稿
 
 新增[完整设计审阅稿](docs/superpowers/specs/2026-11-21-q5-stock-bond-gold-design.md)及[19项决定记录](docs/superpowers/specs/2026-11-21-q5-stock-bond-gold-discussion.md)：个股Q5＋国债ETF＋黄金ETF，逆波动基础配置、HMM股票上限、固定条件CVaR预算、次日执行与每日风险纠偏，核心R0/R1/R2三组消融。补充工程建议仍待整体审阅，未开始新训练或回测。
+
+## 2026-11-21：Q5股债金设计批准与实施计划
+
+用户已接受完整设计及补充规则，设计冻结为v1.0。[代码实施计划](docs/superpowers/plans/2026-11-21-q5-stock-bond-gold-implementation.md)包含12任务、60步骤与精确文件/接口/测试/验收，最终交付三个核心加五个参照共八账户。当前仅计划完成，尚未实施或新增实证。
