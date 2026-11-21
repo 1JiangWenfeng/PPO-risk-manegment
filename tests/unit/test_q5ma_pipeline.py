@@ -445,3 +445,77 @@ def test_failed_inference_cache_is_not_published(tmp_path,monkeypatch):
     with pytest.raises(KeyboardInterrupt):p._infer_atomic(None,{},np.arange(1),tmp_path)
     assert not (tmp_path/'alpha').exists()
     assert len(list(tmp_path.glob('alpha-stage-*/partial.npy')))==1
+
+
+def test_different_runs_compete_for_one_export_directory(tmp_path):
+    """Real competing processes; synchronize the old TOCTOU existence checks."""
+    cfg=p.read_json(Path('configs/q5-stock-bond-gold.json'))
+    roots=[tmp_path/'source-a',tmp_path/'source-b']
+    for root in roots:
+        root.mkdir()
+        p._atomic_json(root/'config.json',cfg)
+        p._atomic_json(root/'status.json',{'status':'completed'})
+        p._snapshot(root)
+    before=[p._inventory(root) for root in roots]
+    out=tmp_path/'shared-export';barrier=tmp_path/'barrier';barrier.mkdir()
+    script=r'''
+import sys,time
+from pathlib import Path
+from cvar_portfolio.q5_multiasset import pipeline as p
+run,out,barrier=map(lambda x:Path(x).resolve(),sys.argv[1:])
+p._run_path=lambda path:Path(path).resolve()
+p._verify_identity=lambda *args:None
+exists=Path.exists
+def synchronized_exists(path):
+    result=exists(path)
+    if path==out and not result:
+        (barrier/run.name).write_text('ready')
+        deadline=time.monotonic()+20
+        while not all(exists(barrier/name) for name in ('source-a','source-b')):
+            if time.monotonic()>deadline:raise RuntimeError('barrier timeout')
+            time.sleep(.01)
+    return result
+Path.exists=synchronized_exists
+def build(source,stage):
+    for name in sorted(p.REPORT_FILES):
+        p._atomic_bytes(stage/name,source.name.encode())
+    return {'outputs':sorted(p.REPORT_FILES),'complete_accounts':list(p.ARMS)}
+p.build_report=build
+try:
+    p.export_report(run,out)
+except (ValueError,FileExistsError):
+    raise SystemExit(3)
+'''
+    children=[subprocess.Popen([sys.executable,'-c',script,str(root),str(out),str(barrier)],
+                               stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True) for root in roots]
+    results=[]
+    try:
+        for child in children:
+            stdout,stderr=child.communicate(timeout=40)
+            results.append((child.returncode,stdout,stderr))
+    finally:
+        for child in children:
+            if child.poll() is None:
+                child.kill();child.communicate()
+    assert sorted(item[0] for item in results)==[0,3],results
+    winner=roots[[item[0] for item in results].index(0)].name.encode()
+    assert {file.relative_to(out).as_posix() for file in out.rglob('*') if file.is_file()}==p.REPORT_FILES
+    assert all((out/name).read_bytes()==winner for name in p.REPORT_FILES)
+    assert [p._inventory(root) for root in roots]==before
+
+
+@pytest.mark.parametrize('partial',[False,True])
+def test_failed_export_reservation_is_never_reused(orchestrated,monkeypatch,partial):
+    root,_,_,_=orchestrated
+    p.run_matrix(root)
+    source_before=p._inventory(root)
+    out=root.parent/'failed-export'
+    def failed_report(run,stage):
+        if partial:p._atomic_bytes(stage/'report.md',b'failed renderer evidence')
+        raise ValueError('renderer failed')
+    monkeypatch.setattr(p,'build_report',failed_report)
+    with pytest.raises(ValueError,match='renderer failed'):p.export_report(root,out)
+    assert out.is_dir()
+    before=p._inventory(out)
+    with pytest.raises(ValueError,match='new separate'):p.export_report(root,out)
+    assert p._inventory(out)==before and p._inventory(root)==source_before

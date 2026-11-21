@@ -636,4 +636,8 @@ def export_report(run: Path, out: Path) -> dict:
         _require(read_json(run/'status.json')['status']=='completed', 'only completed runs can be reexported')
         _verify_identity(run,validate_config(read_json(run/'config.json')))
         _require(not out.exists() and not out.is_relative_to(run) and not run.is_relative_to(out), 'report output must be a new separate directory')
+        # The source lock cannot serialize exports from different source runs.
+        # Atomic mkdir claims the normalized destination before rendering. Keep
+        # the claim even on failure (including zero outputs); never reuse it.
+        out.mkdir(parents=True, exist_ok=False)
         return _atomic_report(run,out)
