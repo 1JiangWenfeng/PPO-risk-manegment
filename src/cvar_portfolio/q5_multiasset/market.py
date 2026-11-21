@@ -206,7 +206,7 @@ def load_market(cfg: dict, bindings: dict) -> tuple[MarketPanel, dict]:
     stock_prices = quote['close'].copy()
     stock_prices[~np.isfinite(stock_prices) | (stock_prices <= 0)] = np.nan
     buy, sell, reasons, direction = _stock_flags(quote)
-    quote_evidence = {k: _readonly(quote[k]) for k in ('open', 'high', 'low', 'volume', 'amt', 'pct_chg')}
+    quote_evidence = {k: _readonly(quote[k]) for k in ('open', 'high', 'low', 'close', 'volume', 'amt', 'pct_chg')}
     eligible, forward, first = predict.prepared_market(quote, dates)
     benchmark = predict.benchmark_close(paths['benchmark'], dates)
     etf_dates, levels, etf_flags, etf_evidence = _etf_inputs(paths, dates, cfg)

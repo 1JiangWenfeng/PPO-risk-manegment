@@ -244,3 +244,31 @@ def test_original_treasury_overlap_disagreement_fails(bound):
     frame.to_csv(root / 'treasury_levels.csv', index=False)
     with pytest.raises(ResearchError, match='endpoints disagree'):
         market.load_market(cfg, bindings)
+
+
+def test_raw_close_evidence_survives_preprocessing(bound, monkeypatch):
+    cfg,bindings,root=bound
+    frame=pl.read_parquet(root/'stocks.parquet').to_pandas()
+    frame.loc[frame.trade_date==20211231,'close']=-5.
+    frame.loc[frame.trade_date==20220104,['open','high','low','close']]=10.
+    frame.loc[frame.trade_date==20220104,'pct_chg']=np.nan
+    pl.from_pandas(frame).write_parquet(root/'stocks.parquet')
+    digest=sha256(root/'stocks.parquet')
+    cfg['sources']['stocks']['sha256']=bindings['sources']['stocks']['sha256']=digest
+    reference=market.load_reference(root)
+    prior=reference.predict.prepared_market
+    def sanitize(quote,days):
+        result=prior(quote,days)
+        quote['close'][quote['close']<=0]=np.nan
+        return result
+    monkeypatch.setattr(reference.predict,'prepared_market',sanitize)
+    m,inputs=market.load_market(cfg,bindings)
+    evidence=m.metadata['stock_quote_status']
+    assert evidence['close'][0,0]==-5.
+    assert np.isnan(inputs['quote']['close'][0,0])
+    assert evidence['direction'][1,0]==15.
+    assert not m.can_buy[1,m.codes.index('A')]
+    assert m.can_sell[1,m.codes.index('A')]
+    assert not evidence['close'].flags.writeable
+    with pytest.raises(ValueError):
+        evidence['close'][0,0]=99.
