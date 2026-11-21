@@ -1,0 +1,31 @@
+{
+  "version": "multiasset-baselines-v1",
+  "mode": "local_research_unverified",
+  "data_certified": false,
+  "promotion_allowed": false,
+  "start": "2022-01-04",
+  "end": "2026-09-30",
+  "source_root": "E:/AI+风险管理/数据/ETF数据",
+  "gold_zip": "E:/AI+风险管理/数据/多资产配置研究数据_整合版(1).zip",
+  "gold_member_basename": "02_518880_GoldETF_QFQ.csv",
+  "assets": {"510300.SH": "equity", "511010.SH": "treasury", "518880.SH": "gold"},
+  "local_codes": ["510300.SH", "511010.SH"],
+  "initial_cash": 1000000.0,
+  "cost_per_side": 0.0005,
+  "unit_step": 0.00000001,
+  "quote_available_at_assumption": "18:00:00+08:00",
+  "signal": "initial_observation_and_last_observation_of_each_completed_week",
+  "execution": "next_observed_session_close_frozen_quantity_sell_first_prorata_cash_cap",
+  "account_unit": "normalized_adjusted_research_unit_not_actual_etf_share",
+  "cash_return": 0.0,
+  "annualization": 252,
+  "cvar_confidence": 0.95,
+  "accounts": {
+    "equity_only": [1.0, 0.0, 0.0],
+    "treasury_only": [0.0, 1.0, 0.0],
+    "gold_only": [0.0, 0.0, 1.0],
+    "stock60_bond40": [0.6, 0.4, 0.0],
+    "stock40_bond40_gold20": [0.4, 0.4, 0.2],
+    "equal_three": [0.3333333333333333, 0.3333333333333333, 0.3333333333333333]
+  }
+}
