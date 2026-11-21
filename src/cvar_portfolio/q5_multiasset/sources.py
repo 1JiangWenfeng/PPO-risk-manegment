@@ -15,7 +15,12 @@ from .contracts import ResearchError, validate_config
 _REPO = Path(__file__).resolve().parents[3]
 _MANIFEST_SHA = '540b0732d3de9df58e75ca1bc8052633f009c167b101ae93c613d1eb7a45d66f'
 _PACKAGES = ('numpy', 'scipy', 'clarabel', 'pandas', 'polars', 'pytest',
-             'torch', 'lightgbm', 'xgboost', 'matplotlib', 'openpyxl')
+             'torch', 'lightgbm', 'xgboost', 'matplotlib', 'openpyxl', 'pyarrow', 'PyYAML')
+RUNTIME_FILES = ('scripts/run_q5_multiasset.py', 'scripts/audit_q5_multiasset.py',
+                 'scripts/report_q5_multiasset.py', 'src/cvar_portfolio/__init__.py',
+                 'src/cvar_portfolio/config.py', 'src/cvar_portfolio/contracts.py', 'src/cvar_portfolio/paths.py',
+                 'src/cvar_portfolio/etf/__init__.py', 'src/cvar_portfolio/etf/artifacts.py',
+                 'src/cvar_portfolio/etf/contracts.py')
 
 
 def _verify_file(path: Path, expected: str) -> dict:
@@ -134,7 +139,7 @@ def _code_identity(repo):
     return {'git_head': git('rev-parse', 'HEAD'),
             'git_status': git('status', '--porcelain'),
             'files': {p.relative_to(repo).as_posix(): sha256(p)
-                      for p in sorted(package.glob('*.py'))}}
+                      for p in sorted(set(package.rglob('*.py')) | {repo/name for name in RUNTIME_FILES})}}
 
 
 def bind_sources(cfg: dict, repo: Path) -> dict:

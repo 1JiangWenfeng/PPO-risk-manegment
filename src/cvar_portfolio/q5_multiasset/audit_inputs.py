@@ -19,7 +19,11 @@ ARMS = ('T','G','S','B0','B1','R0','R1','R2')
 REPO = Path(__file__).resolve().parents[3]
 # T10 extends this code-owned list with its CLI entrypoints and directly reused
 # runtime helpers. Evidence/config cannot shrink the required code inventory.
-REQUIRED_RUNTIME_FILES = ()
+REQUIRED_RUNTIME_FILES = ('scripts/run_q5_multiasset.py', 'scripts/audit_q5_multiasset.py',
+    'scripts/report_q5_multiasset.py', 'src/cvar_portfolio/__init__.py',
+    'src/cvar_portfolio/config.py', 'src/cvar_portfolio/contracts.py', 'src/cvar_portfolio/paths.py',
+    'src/cvar_portfolio/etf/__init__.py', 'src/cvar_portfolio/etf/artifacts.py',
+    'src/cvar_portfolio/etf/contracts.py')
 PENDING = {'audits/inputs.json','metrics.json','annual_metrics.csv','comparisons.json','report.md','status.json',
            *('audits/'+kind+'/'+arm+'.json' for kind in ('accounts','risk') for arm in ARMS),
            *('figures/'+name+'.png' for name in ('nav','drawdown','weights','risk','corrections_costs'))}

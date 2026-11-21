@@ -117,6 +117,8 @@ def good_run(tmp_path_factory):
     write_json(root/'config.json',cfg)
     canonical=json.dumps(cfg,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()
     code_files={p.as_posix():digest(p) for p in Path('src/cvar_portfolio/q5_multiasset').rglob('*.py')}
+    from cvar_portfolio.q5_multiasset.audit_inputs import REQUIRED_RUNTIME_FILES
+    code_files.update({name:digest(Path(name)) for name in REQUIRED_RUNTIME_FILES})
     write_json(root/'source_manifest.json',dict(schema_version='1.0',config_sha256=hashlib.sha256(canonical).hexdigest(),
         sources={'fixture':dict(path=str(source),sha256=digest(source),expected_sha256=digest(source))},
         bundle={'path':str(source.parent),'files':{source.name:digest(source)}},
@@ -352,10 +354,13 @@ def identity_case(tmp_path,monkeypatch):
     package=repo/'src/cvar_portfolio/q5_multiasset';package.mkdir(parents=True)
     for name in ('__init__.py','audit_inputs.py','execution.py'):
         (package/name).write_text('pass\n',encoding='utf-8')
+    for name in module.REQUIRED_RUNTIME_FILES:
+        path=repo/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text('pass\n',encoding='utf-8')
     (repo/'irrelevant.py').write_text('pass\n',encoding='utf-8')
     cfg={'sources':{'q5_manifest':{'path':'bundle/configs/files.sha256.json','sha256':digest(manifest)}}}
     bound={'bundle':{'path':str(bundle),'files':registered},
            'code':{'git_head':'historical-head','files':{p.relative_to(repo).as_posix():digest(p) for p in package.glob('*.py')}}}
+    bound['code']['files'].update({name:digest(repo/name) for name in module.REQUIRED_RUNTIME_FILES})
     monkeypatch.setattr(module,'REPO',repo)
     return module,repo,bundle,cfg,bound
 
