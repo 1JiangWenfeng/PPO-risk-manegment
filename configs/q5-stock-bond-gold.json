@@ -1,0 +1,90 @@
+{
+  "version": "q5_stock_bond_gold_v1",
+  "mode": "local_research_unverified",
+  "data_certified": false,
+  "promotion_allowed": false,
+  "live_execution": false,
+  "start": "2024-01-02",
+  "end": "2026-09-30",
+  "calibration_start": "2023-01-01",
+  "calibration_end": "2023-12-31",
+  "etf_history_start": "2022-01-04",
+  "initial_cash": 1000000.0,
+  "cost_per_side": 0.0005,
+  "unit_step": 1e-08,
+  "cash_return": 0.0,
+  "available_time": "18:00:00+08:00",
+  "ema_span": 15,
+  "membership_buffer": 2.25,
+  "vol_window": 60,
+  "vol_ddof": 1,
+  "vol_floor": 1e-08,
+  "risk_window": 252,
+  "alpha": 0.95,
+  "uniform_fraction": 0.5,
+  "max_weight_multiple": 4.0,
+  "budget_statistic": "median",
+  "budget_multiplier": 1.0,
+  "risk_tolerance": 2e-06,
+  "cash_tolerance": 1e-08,
+  "turnover_cap": null,
+  "single_stock_cap_anchors": [
+    0.05,
+    0.04,
+    0.03
+  ],
+  "arms": [
+    "T",
+    "G",
+    "S",
+    "B0",
+    "B1",
+    "R0",
+    "R1",
+    "R2"
+  ],
+  "annualization": 252,
+  "bootstrap": {
+    "block": 20,
+    "replicates": 1000,
+    "seed": 20261121
+  },
+  "sources": {
+    "q5_manifest": {
+      "path": "artifacts/portable-q5/dab5064add79/bundle/portable-q5-ensemble/configs/files.sha256.json",
+      "sha256": "540b0732d3de9df58e75ca1bc8052633f009c167b101ae93c613d1eb7a45d66f"
+    },
+    "q5_strategy": {
+      "path": "artifacts/portable-q5/dab5064add79/bundle/portable-q5-ensemble/configs/strategy.json",
+      "sha256": "1bbd3a5a065c976a5dc260163d37d706a37c48745f7272979a2f3ad1857cb2cd"
+    },
+    "stocks": {
+      "path": "E:/AI+风险管理/数据/A股数据集.parquet",
+      "sha256": "9a40491c6c71129a7ff5a23b700878d5e5f536a028e9ac49fb47805a18d00185"
+    },
+    "benchmark": {
+      "path": "E:/AI+风险管理/数据/01_A500_Index_Daily.xlsx",
+      "sha256": "d7eb36b40b36e151fa0b1b69b1ba91c8cecae318bbb8c0f256c51aea1062ff75"
+    },
+    "etf_manifest": {
+      "path": "artifacts/multiasset-baselines/unified-v1/manifest.json",
+      "sha256": "ad39098df96a55f2b279d378d5d79c28844c8b897097534360d6818c2435c73a"
+    },
+    "etf_prices": {
+      "path": "artifacts/multiasset-baselines/unified-v1/unit_prices.csv",
+      "sha256": "10f9102b677e6768ae8c96cdbb00744fd794035dc7868c0e846e21062bfc146f"
+    },
+    "etf_calendar": {
+      "path": "artifacts/multiasset-baselines/unified-v1/calendar.csv",
+      "sha256": "0743ea33d385957d625e79b1f471e82d80267648ada994c9a9b55bf2371bfa8b"
+    },
+    "treasury_levels": {
+      "path": "artifacts/q5-source-acquisition/20261117-231821/history-audit-v1/treasury_aligned_stock_observed_dates.csv",
+      "sha256": "9a892aab5f71ec394cb1518be5a71e6401f2b3b8e2e878e12b56bcb92baa05bc"
+    },
+    "treasury_manifest": {
+      "path": "artifacts/q5-source-acquisition/20261117-231821/history-audit-v1/manifest.json",
+      "sha256": "cbec360258255448546912e877ea580930adb0e2092204aa2f984c97689b8ff8"
+    }
+  }
+}
