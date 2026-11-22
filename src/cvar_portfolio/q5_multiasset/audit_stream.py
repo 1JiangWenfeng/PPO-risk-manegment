@@ -276,7 +276,14 @@ def verify_scores_stream(data,cfg):
             lower=rankdata(scores,method='min')-1;upper=rankdata(scores,method='max')
             q[valid]=np.maximum(0.,upper-np.maximum(lower,.8*size))/(upper-lower)/(.2*size);prior=q>0
         else:require(not started,'readiness disappeared after first basket')
-        close(f['rank'],rank,'buffered ranks '+str(day),nan=True);close(f.q5_weight,q,'Q5 membership '+str(day))
-        ds.append(day);q_all[i]=q;last=row
+        close(f['rank'],rank,'buffered ranks '+str(day),nan=True)
+        persisted=f.q5_weight.to_numpy(float)
+        require(np.isfinite(persisted).all() and (persisted>=0).all(),'Q5 weight domain '+str(day))
+        require(np.array_equal(persisted>0,q>0),'Q5 member identity '+str(day))
+        close(persisted,q,'Q5 membership '+str(day))
+        # Independently validate the mathematics above, then retain the exact
+        # persisted values used by production snapshots and targets. Equivalent
+        # rank-overlap arithmetic can round differently at a fractional edge.
+        ds.append(day);q_all[i]=persisted;last=row
     require(len(ds)>0,'empty score evidence')
     return DailyScores(ds,stock,q_all)

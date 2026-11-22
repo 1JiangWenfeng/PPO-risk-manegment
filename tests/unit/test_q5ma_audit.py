@@ -230,6 +230,45 @@ def test_risk_tampering(case,damage):
     assert not audit_risk(a,root/'inputs',cfg)['passed']
 
 
+def test_risk_snapshot_and_target_use_verified_persisted_q_identity(case):
+    root,cfg=case;a=root/'accounts/R0'
+    # These adjacent floats still sum to one and satisfy the independent
+    # equal-rank mathematics. Only persisted evidence defines numeric identity.
+    q={'000001.SZ':np.nextafter(.5,1.),'000002.SZ':np.nextafter(.5,0.)}
+    p=root/'inputs/scores.parquet';frame=pd.read_parquet(p)
+    for code,weight in q.items():
+        frame.loc[(frame.code==code)&~frame.warmup_only,'q5_weight']=weight
+    frame.to_parquet(p,index=False)
+    for p in (a/'problems').glob('*.json'):
+        record=json.loads(p.read_text(encoding='utf-8'));record['snapshot']['q']=q;write_json(p,record)
+    p=a/'targets.jsonl';targets=[json.loads(s) for s in p.read_text(encoding='utf-8').splitlines()]
+    for target in targets:target['q']=q
+    p.write_text(''.join(json.dumps(v)+'\n' for v in targets),encoding='utf-8')
+    seal(root)
+    result=audit_risk(a,root/'inputs',cfg)
+    assert result['passed'],result.get('errors')
+
+
+@pytest.mark.parametrize('damage',['snapshot_ulp','snapshot_member','snapshot_date',
+    'snapshot_categories','target_ulp','target_member','target_categories'])
+def test_risk_exact_snapshot_and_target_identity_rejects_tamper(case,damage):
+    root,cfg=case;a=root/'accounts/R0'
+    if damage.startswith('snapshot'):
+        p=a/'problems/20240102.json';record=json.loads(p.read_text(encoding='utf-8'));value=record['snapshot']
+    else:
+        p=a/'targets.jsonl';record=[json.loads(s) for s in p.read_text(encoding='utf-8').splitlines()];value=record[0]
+    if damage.endswith('ulp'):value['q']['000001.SZ']=float(np.nextafter(value['q']['000001.SZ'],1.))
+    elif damage.endswith('member'):value['q']['wrong-member']=value['q'].pop('000001.SZ')
+    elif damage.endswith('date'):value['date']=20240103
+    else:value['active_categories']=[False,True,True]
+    if isinstance(record,list):p.write_text(''.join(json.dumps(v)+'\n' for v in record),encoding='utf-8')
+    else:write_json(p,record)
+    seal(root)
+    result=audit_risk(a,root/'inputs',cfg)
+    assert not result['passed']
+    assert 'deterministic q/' in result['errors'][0],result
+
+
 def test_manifest_pending_scope(case):
     root,_=case
     write_json(root/'audits/inputs.json',{'pending':True})
