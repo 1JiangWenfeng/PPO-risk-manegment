@@ -1,0 +1,22 @@
+{
+  "version": "q5-four-bucket-v1",
+  "source_root": "D:/AI风险管理/q5-stock-bond-gold/research-d-v1",
+  "source_manifest_sha256": "a12e1d44f6a4f81785efd3e156474a721b174adcb134ffe24225a32c3224de5a",
+  "output": "D:/AI风险管理/q5-stock-bond-gold/simple-four-bucket-v1",
+  "start": 20240102,
+  "end": 20260930,
+  "days": 666,
+  "initial_cash": 1000000.0,
+  "cost_per_side": 0.0005,
+  "unit_step": 1e-8,
+  "budget": 0.007048885386829322,
+  "alpha": 0.95,
+  "risk_window": 252,
+  "vol_window": 60,
+  "risk_tolerance": 2e-6,
+  "arms": ["N0", "C1"],
+  "data_certified": false,
+  "nonblind": true,
+  "promotion_allowed": false,
+  "live_execution": false
+}
