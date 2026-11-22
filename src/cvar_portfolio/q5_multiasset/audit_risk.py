@@ -14,6 +14,7 @@ from .audit_inputs import (PROBS,require,close,read_json,lines,manifest,containe
                            checked_call,verify_scores,verify_states,fingerprint,evidence_kind)
 from .audit_accounts import reconstruct,verify_dict,scalar_text
 from .window_reader import WindowStoreReader
+from .certificate_storage import CertificateReader
 
 ACTIVE={'T':(False,True,False),'G':(False,False,True),'S':(True,False,False),
         'B0':(True,True,False),'B1':(True,True,False),'R0':(True,True,True),
@@ -202,6 +203,16 @@ def certificate(problem,record,target=None):
         model=solve['model']
         for key,expected in [('P',P),('A',A)]:
             packed=model[key]
+            require(packed['shape']==list(expected.shape),'QP sparse matrix shape')
+            indices,ptr,values=packed['indices'],packed['indptr'],packed['data']
+            require(isinstance(indices,list) and isinstance(ptr,list) and isinstance(values,list) and
+                    len(indices)==len(values) and len(ptr)==expected.shape[1]+1 and
+                    all(type(i) is int and 0<=i<expected.shape[0] for i in indices) and
+                    all(type(i) is int and 0<=i<=len(values) for i in ptr) and
+                    ptr[0]==0 and ptr[-1]==len(values) and
+                    all(a<=b for a,b in zip(ptr,ptr[1:])),'QP sparse index/offset structure')
+            require(all(all(a<b for a,b in zip(indices[ptr[j]:ptr[j+1]],indices[ptr[j]+1:ptr[j+1]]))
+                        for j in range(len(ptr)-1)),'QP sparse canonical index order')
             mat=sparse.csc_matrix((packed['data'],packed['indices'],packed['indptr']),shape=packed['shape']).toarray()
             close(mat,expected,'independent economic QP '+key,atol=2e-12)
         close(model['q'],q,'QP objective q',atol=2e-12);close(model['b'],b,'QP constraints b',atol=2e-12)
@@ -309,6 +320,7 @@ def audit_risk(account: Path, inputs: Path, cfg: dict) -> dict:
         require(set(events.date)<=set(monitor.date),'orphan event row')
         solvers=JsonRecords(account_path/'solver.jsonl')
         solverby=JsonByKey(solvers,'date')
+        certificate_reader=CertificateReader(account_path)
         q={};base=None;episode=None;refs=set();current_breaches=frozen_breaches=0;cap_breaches=0
         for row in monitor.itertuples(index=False):
             day=int(row.date);state=holdings[day];weights=state['weights']
@@ -392,9 +404,9 @@ def audit_risk(account: Path, inputs: Path, cfg: dict) -> dict:
                 ps=problem_record['state'];require(ps['date']==day,'problem state date')
                 verify_dict(ps['units'],state['units'],'problem actual quantities')
                 close([ps['cash'],ps['previous_nav']],[state['cash'],state['nav']],'problem actual cash/NAV',atol=1e-6)
-                cert=read_json(contained(account_path,certref))
-                require(day in solverby and solverby[day]['diagnostics']==cert and
-                        solverby[day]['problem_ref']==problemref and solverby[day]['certificate_ref']==certref,'solver journal binding')
+                require(day in solverby and solverby[day]['problem_ref']==problemref,
+                        'solver journal problem binding')
+                cert=certificate_reader.read(certref,solverby[day])
                 if target is not None:
                     require(target['reason']==reason and target['q']==q and target['active_categories']==list(active),'target deterministic q/reason')
                     require(target['risk_ref']==riskref and target['problem_ref']==problemref and target['certificate_ref']==certref,'target refs')
@@ -444,6 +456,7 @@ def audit_risk(account: Path, inputs: Path, cfg: dict) -> dict:
         for folder in ('problems','certificates'):
             require({p.name for p in (account_path/folder).glob('*.json')}==
                     {str(day)+'.json' for day in solverby},'orphan/missing '+folder+' record')
+        certificate_reader.verify_coverage()
         data['_window_store_reader'].verify_unchanged()
         return dict(execution_completed=status['status']=='completed',current_cvar_breaches=int(current_breaches),
             frozen_cvar_breaches=int(frozen_breaches),actual_cap_breaches=int(cap_breaches),

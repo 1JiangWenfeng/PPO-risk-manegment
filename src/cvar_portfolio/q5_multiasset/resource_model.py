@@ -21,9 +21,11 @@ def solver_storage_bound():
 
     With 252 scenarios, x has 257 entries, rows <= 520+3*N and
     nnz(A) <= 1800+9*N; nnz(P) <= 9. Each of three phases retains
-    two attempts plus top-level x/z. Both certificate and solver journal
-    retain the full object. 32 bytes covers a JSON numeric token; 64 extra
-    bytes cover a nonfinite field-path entry (nulls are not omitted).
+    two attempts plus top-level x/z. Only the certificate retains diagnostics;
+    the journal binds its digest. Numeric payloads are uncompressed 8-byte
+    floats/indices, nullable vectors allow a full extra byte per value. The
+    nonfinite path table uses three int64 columns (pattern/attempt/element),
+    including rows with fewer indices. No compression ratio is used.
     """
     variables, fixed_rows, fixed_nnz = 257, 520, 1800
     # CSC A/P data+indices+indptr, q and b.
@@ -36,16 +38,21 @@ def solver_storage_bound():
     # certificate is emitted only after finite z and finite nonzero norm.
     nonfinite_fixed = 2*(variables+2*fixed_rows) + variables+fixed_rows
     nonfinite_asset = 2*(2*3) + 3
-    copies, phases = 2, 3
-    fixed_raw = copies*phases*((matrix_fixed+vector_fixed)*32 + nonfinite_fixed*64 + 65536)
-    asset_raw = copies*phases*((matrix_asset+vector_asset)*32 + nonfinite_asset*64)
+    copies, phases = 1, 3
+    # 128KiB/phase covers every descriptor, short JSON lists/scalars, path
+    # patterns and failure strings; also covers the reference-only journal.
+    # All-null vectors remain JSON null lists (5 bytes/value), below 9 bytes.
+    fixed_raw = phases*(matrix_fixed*8 + vector_fixed*9 + nonfinite_fixed*24 + 131072)
+    asset_raw = phases*(matrix_asset*8 + vector_asset*9 + nonfinite_asset*24)
     # Round upwards, never use compression of sparse/float JSON as credit.
     return dict(variables=variables, fixed_rows=fixed_rows, rows_per_asset=3,
                 fixed_matrix_nonzeros=fixed_nnz, matrix_nonzeros_per_asset=9,
                 phases=phases, attempts_per_phase=2, persisted_copies=copies,
+                numeric_bytes=8, nullable_value_bytes=9, nonfinite_path_bytes=24,
+                metadata_bytes_per_phase=131072, layout='q5-numeric-certificate-v1; uncompressed',
                 fixed_raw_bytes=fixed_raw, asset_raw_bytes=asset_raw,
                 fixed_bytes=((fixed_raw+MiB-1)//MiB)*MiB,
-                asset_bytes=((asset_raw+8191)//8192)*8192)
+                asset_bytes=((asset_raw+1023)//1024)*1024)
 
 # Whole-universe technical probes on the bound Windows/Python environment.
 # Private commit is a conservative floor as well as native peak working set;

@@ -26,6 +26,7 @@ from .regime import conditional_probabilities
 from .risk import inverse_vol, weighted_cvar
 from .sources import load_reference
 from .window_storage import WindowStoreWriter, problem_evidence
+from .certificate_storage import write_certificate
 
 
 _ACTIVE = {'T': (False, True, False), 'G': (False, False, True),
@@ -313,13 +314,13 @@ def run_account(arm: str, panel: MarketPanel, signals: SignalPanel, states: pd.D
                     diagnostics = result.diagnostics
                 except Exception as error:
                     diagnostics = getattr(error, 'diagnostics', {'status': 'failed', 'error': str(error)})
-                    atomic_json(root / certificate_ref, diagnostics)
-                    writer.line('solver', dict(schema_version=1, date=day, problem_ref=problem_ref,
-                                               certificate_ref=certificate_ref, diagnostics=diagnostics))
+                    digest = write_certificate(root / certificate_ref, diagnostics)
+                    writer.line('solver', dict(schema_version=2, date=day, problem_ref=problem_ref,
+                                               certificate_ref=certificate_ref, certificate_sha256=digest))
                     raise
-                atomic_json(root / certificate_ref, diagnostics)
-                writer.line('solver', dict(schema_version=1, date=day, problem_ref=problem_ref,
-                                          certificate_ref=certificate_ref, diagnostics=diagnostics))
+                digest = write_certificate(root / certificate_ref, diagnostics)
+                writer.line('solver', dict(schema_version=2, date=day, problem_ref=problem_ref,
+                                          certificate_ref=certificate_ref, certificate_sha256=digest))
                 if row < rows[-1]:
                     pending = make_order(state, result, snapshot['prices'], snapshot['can_buy'],
                         snapshot['can_sell'], int(panel.dates[row+1]), reason, risk_ref, cfg)

@@ -13,6 +13,7 @@ from cvar_portfolio.q5_multiasset.monitor import observe_event, decision_reason
 from cvar_portfolio.q5_multiasset.accounts import run_account
 from cvar_portfolio.q5_multiasset.contracts import MarketPanel, SignalPanel, ResearchError
 from cvar_portfolio.q5_multiasset import accounts
+from cvar_portfolio.q5_multiasset.certificate_storage import CertificateReader
 
 
 def test_only_r2_responds_between_weekly_dates():
@@ -175,7 +176,9 @@ def test_failed_projection_keeps_observed_event_and_problem_evidence(inputs, tmp
     assert status['status'] == 'failed'
     out = tmp_path / 'R0'
     assert json.loads((out / 'problems/20240102.json').read_text())['problem'] is not None
-    assert records(out / 'solver.jsonl')[0]['diagnostics']['status'] == 'NUMERICAL_FAILURE'
+    row=records(out / 'solver.jsonl')[0]
+    assert 'diagnostics' not in row
+    assert CertificateReader(out).read(row['certificate_ref'],row)['status'] == 'NUMERICAL_FAILURE'
     assert len(pd.read_csv(out / 'monitor.csv')) == 1
     assert (out / 'monitor-risk/20240102.npz').exists()
 
@@ -218,7 +221,8 @@ def test_extreme_synthetic_crash_fails_closed_with_all_evidence(inputs, tmp_path
     assert pd.read_csv(out / 'ledger.csv').iloc[-1]['date'] == day
     assert pd.read_csv(out / 'monitor.csv').iloc[-1]['outcome'] == 'decision_failed'
     assert pd.read_csv(out / 'events.csv').iloc[-1]['date'] == day
-    cert = json.loads((out / f'certificates/{day}.json').read_text())
+    row=next(r for r in records(out/'solver.jsonl') if r['date']==day)
+    cert = CertificateReader(out).read(row['certificate_ref'],row)
     assert cert['status'] == 'NUMERICAL_FAILURE'
     assert cert['solves'][-1]['phase'] == 'min_cash'
     assert len(cert['solves'][-1]['attempts']) == 2

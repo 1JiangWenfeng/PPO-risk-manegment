@@ -11,6 +11,14 @@ from cvar_portfolio.q5_multiasset import pipeline as p
 from cvar_portfolio.q5_multiasset.regime import build_states
 from cvar_portfolio.q5_multiasset.signals import build_signals
 from cvar_portfolio.q5_multiasset.calibration import calibrate
+from cvar_portfolio.q5_multiasset.certificate_storage import CertificateReader, write_certificate
+
+
+def logical_certificate(path):
+    account=path.parent.parent
+    rows=[json.loads(s) for s in (account/'solver.jsonl').read_text(encoding='utf-8').splitlines()]
+    row=next(r for r in rows if r['certificate_ref']==path.relative_to(account).as_posix())
+    return CertificateReader(account).read(row['certificate_ref'],row)
 
 
 @pytest.fixture(scope='session')
@@ -242,7 +250,7 @@ def test_pressure_paths_fail_safely_without_budget_relaxation(tmp_path,arm,optio
     risk_audit=audit_risk(account,root/'inputs',cfg)
     assert risk_audit['passed'],risk_audit
     assert risk_audit['execution_completed'] is False
-    certificate=p.read_json(account/f'certificates/{date}.json')
+    certificate=logical_certificate(account/f'certificates/{date}.json')
     assert certificate['status']==error
     ledger=pd.read_csv(account/'ledger.csv',float_precision='round_trip')
     ledger.attrs=dict(status=status['status'],execution_completed=False,
@@ -256,13 +264,14 @@ def test_pressure_paths_fail_safely_without_budget_relaxation(tmp_path,arm,optio
         # Even jointly resealed certificate/journal evidence must not be trusted.
         forged=tmp_path/'forged-residual';shutil.copytree(root,forged)
         certificate_path=forged/'accounts/R1/certificates/20240119.json'
-        record=p.read_json(certificate_path)
+        record=logical_certificate(certificate_path)
         solve=next(s for s in record['solves'] if s['phase']=='deviation')
         solve['attempts'][0]['validation']['stationarity']+=1e-7
-        p._atomic_json(certificate_path,record)
+        certificate_path.unlink();certificate_path.with_suffix('.bin').unlink()
+        digest=write_certificate(certificate_path,record)
         journal=forged/'accounts/R1/solver.jsonl'
         records=[json.loads(s) for s in journal.read_text(encoding='utf-8').splitlines()]
-        next(r for r in records if r['date']==20240119)['diagnostics']=record
+        next(r for r in records if r['date']==20240119)['certificate_sha256']=digest
         journal.write_text('\n'.join(json.dumps(r) for r in records)+'\n',encoding='utf-8')
         p._snapshot(forged,pending=True)
         verdict=audit_risk(forged/'accounts/R1',forged/'inputs',cfg)

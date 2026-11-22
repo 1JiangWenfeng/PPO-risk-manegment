@@ -104,18 +104,19 @@ def test_resource_solver_fixed_scenarios_and_repeated_certificates():
     from cvar_portfolio.q5_multiasset.resource_model import solver_storage_bound, MiB
     bound=solver_storage_bound()
     # Independent count from the stored solver shape: CSC A/P + q/b, two
-    # x/z/slack/Farkas attempts, and the duplicated final x/z, in both files.
+    # x/z/slack/Farkas attempts and final x/z. Raw numeric cells use <=9B;
+    # unavailable field paths use pattern/attempt/element int64 triplets.
     for assets in (1,3,1000,5226):
         n=257;rows=520+3*assets;nnz=1800+9*assets
         matrices=2*nnz+258+18+258+n+rows
         attempts=2*(n+3*rows)
         top=n+rows
         nonfinite=2*(n+2*rows)+top
-        serialized=2*3*((matrices+attempts+top)*32+nonfinite*64+65536)
+        serialized=3*(matrices*8+(attempts+top)*9+nonfinite*24+131072)
         assert bound['fixed_bytes']+assets*bound['asset_bytes'] >= serialized
-    assert bound['fixed_bytes']==4*MiB and bound['asset_bytes']==16384
-    assert bound['fixed_bytes']>3*MiB  # a tiny basket still has all 252 scenarios
-    assert bound['phases']==3 and bound['attempts_per_phase']==2 and bound['persisted_copies']==2
+    assert bound['fixed_bytes']==MiB and bound['asset_bytes']==3072
+    assert bound['fixed_bytes']>0  # a tiny basket still has all 252 scenarios
+    assert bound['phases']==3 and bound['attempts_per_phase']==2 and bound['persisted_copies']==1
 
 
 def test_resource_disk_gate_includes_simultaneous_audit_and_report_copies(tmp_path):

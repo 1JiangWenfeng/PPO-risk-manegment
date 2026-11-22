@@ -12,6 +12,26 @@ import pytest
 from cvar_portfolio.q5_multiasset.audit_inputs import audit_inputs
 from cvar_portfolio.q5_multiasset.audit_accounts import audit_account
 from cvar_portfolio.q5_multiasset.audit_risk import audit_risk, independent_tail
+from cvar_portfolio.q5_multiasset.certificate_storage import CertificateReader, write_certificate
+
+
+def logical_certificate(path):
+    account=path.parent.parent
+    journal=[json.loads(s) for s in (account/'solver.jsonl').read_text(encoding='utf-8').splitlines()]
+    row=next(r for r in journal if r['certificate_ref']==path.relative_to(account).as_posix())
+    return CertificateReader(account).read(row['certificate_ref'],row)
+
+
+def replace_certificate(path,value):
+    # These are disposable test accounts, never sealed production evidence.
+    path.unlink();path.with_suffix('.bin').unlink()
+    digest=write_certificate(path,value)
+    journal=path.parent.parent/'solver.jsonl'
+    rows=[json.loads(s) for s in journal.read_text(encoding='utf-8').splitlines()]
+    for row in rows:
+        if row['certificate_ref']==path.relative_to(path.parent.parent).as_posix():
+            row['certificate_sha256']=digest
+    journal.write_text(''.join(json.dumps(r)+'\n' for r in rows),encoding='utf-8')
 
 
 def test_fractional_tail_reference():
@@ -198,15 +218,12 @@ def test_risk_tampering(case,damage):
         else:x[0]['base'][0]+=.01
         p.write_text('\n'.join(json.dumps(v) for v in x)+'\n')
     elif damage in ('mapping','certificate'):
-        p=a/('problems/20240102.json' if damage=='mapping' else 'certificates/20240102.json');x=json.loads(p.read_text(encoding='utf-8'))
+        p=a/('problems/20240102.json' if damage=='mapping' else 'certificates/20240102.json')
+        x=json.loads(p.read_text(encoding='utf-8')) if damage=='mapping' else logical_certificate(p)
         if damage=='mapping':x['problem']['mapping'][0][0]+=.01
         else:x['solves'][0]['model']['q'][0]+=.01
-        write_json(p,x)
-        if damage=='certificate':
-            journal=a/'solver.jsonl'
-            records=[json.loads(v) for v in journal.read_text(encoding='utf-8').splitlines()]
-            records[0]['diagnostics']=x
-            journal.write_text('\n'.join(json.dumps(v) for v in records)+'\n',encoding='utf-8')
+        if damage=='certificate':replace_certificate(p,x)
+        else:write_json(p,x)
     else:
         p=a/'monitor.csv';x=pd.read_csv(p);x.loc[0,'active']=not bool(x.loc[0,'active']);x.to_csv(p,index=False)
     seal(root)
@@ -320,21 +337,17 @@ def test_actual_cvar_breach_is_diagnostic_not_audit_failure(case,tmp_path,arm):
         decisions=[json.loads(v) for v in (root/'accounts/R2/targets.jsonl').read_text(encoding='utf-8').splitlines()]
         assert any(d['reason']=='risk' for d in decisions)
         p=root/'accounts/R2/certificates/20240104.json'
-        certificate=json.loads(p.read_text(encoding='utf-8'))
+        certificate=logical_certificate(p)
         assert [s['phase'] for s in certificate['solves']]==['full','min_cash','deviation']
         assert certificate['solves'][0]['status']=='PrimalInfeasible'
         changed=json.loads(json.dumps(certificate))
         changed['solves'][2]['cash_bound']+=.01
         journal=root/'accounts/R2/solver.jsonl'
         original_journal=journal.read_text(encoding='utf-8')
-        records=[json.loads(v) for v in original_journal.splitlines()]
-        for record in records:
-            if record['date']==20240104:record['diagnostics']=changed
-        write_json(p,changed)
-        journal.write_text('\n'.join(json.dumps(v) for v in records)+'\n',encoding='utf-8')
+        replace_certificate(p,changed)
         seal(root)
         assert not audit_risk(root/'accounts'/arm,root/'inputs',cfg)['passed']
-        write_json(p,certificate);journal.write_text(original_journal,encoding='utf-8');seal(root)
+        replace_certificate(p,certificate);journal.write_text(original_journal,encoding='utf-8');seal(root)
     events=pd.read_csv(root/'accounts'/arm/'events.csv')
     events.loc[0,'duration_days']+=1
     events.to_csv(root/'accounts'/arm/'events.csv',index=False)
