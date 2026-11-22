@@ -4,6 +4,9 @@ The pending run can receive its nine declared report outputs. A sealed run can
 only be exported to a separate directory. No audit, inference or replay runs here.
 """
 import json
+import shutil
+import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
@@ -44,7 +47,48 @@ def _clean(value):
 
 
 def _write_json(path, value):
-    path.write_text(json.dumps(_clean(value),ensure_ascii=False,sort_keys=True,indent=2,allow_nan=False)+'\n',encoding='utf-8')
+    with path.open('w',encoding='utf-8') as stream:
+        _write_value(stream,value)
+        stream.write('\n')
+
+
+def _write_value(stream,value):
+    """Strict JSON, recursively streaming disk-backed record sequences."""
+    if isinstance(value,dict):
+        stream.write('{')
+        for i,key in enumerate(sorted(value)):
+            if i:stream.write(',')
+            stream.write(json.dumps(str(key),ensure_ascii=False)+':')
+            _write_value(stream,value[key])
+        stream.write('}')
+    elif isinstance(value,(Sequence,np.ndarray)) and not isinstance(value,(str,bytes)):
+        stream.write('[')
+        for i,item in enumerate(value):
+            if i:stream.write(',')
+            _write_value(stream,item)
+        stream.write(']')
+    else:
+        json.dump(_clean(value),stream,ensure_ascii=False,allow_nan=False)
+
+
+def _write_metrics(path,summary,payloads):
+    """Keep the exact JSON object while copying one account payload at a time."""
+    with path.open('w',encoding='utf-8') as stream:
+        stream.write('{')
+        for i,key in enumerate(sorted(summary)):
+            if i:stream.write(',')
+            stream.write(json.dumps(key)+':')
+            if key!='accounts':
+                json.dump(summary[key],stream,ensure_ascii=False,allow_nan=False)
+                continue
+            stream.write('{')
+            for j,arm in enumerate(sorted(summary['accounts'])):
+                if j:stream.write(',')
+                stream.write(json.dumps(arm)+':')
+                with (payloads/(arm+'.json')).open(encoding='utf-8') as source:
+                    shutil.copyfileobj(source,stream,length=1024*1024)
+            stream.write('}')
+        stream.write('}\n')
 
 
 def _csv(path):
@@ -299,15 +343,16 @@ def build_report(run: Path, out: Path) -> dict:
                    data_certified=False,promotion_allowed=False,live_execution=False,
                    expected_dates=expected,accounts={},limitations=list(LIMITATIONS))
     annual,views,frames = [],{},{}
+    account_payloads=tempfile.TemporaryDirectory(prefix='q5-report-accounts-')
     for arm in cfg['arms']:
         require(arm in ('T','G','S','B0','B1','R0','R1','R2'), 'unknown account arm')
         folder = run/'accounts'/arm
         status = read_json(folder/'status.json')
         require(status.get('arm') == arm, 'account status identity')
         l = _csv(folder/'ledger.csv')
-        p = pd.read_parquet(folder/'positions.parquet')
-        fills,events,orders,mon = [_csv(folder/(name+'.csv')) for name in ('fills','events','orders','monitor')]
-        targets = [json.loads(line) for line in (folder/'targets.jsonl').read_text(encoding='utf-8').splitlines() if line.strip()]
+        events,mon = [_csv(folder/(name+'.csv')) for name in ('events','monitor')]
+        from .audit_stream import JsonRecords
+        targets = JsonRecords(folder/'targets.jsonl')
         account_audit,risk_audit = [_audit(run/'audits'/name/(arm+'.json')) for name in ('accounts','risk')]
         reasons = []
         full = np.array_equal(l.date.to_numpy(),np.asarray(expected)) and bound_complete
@@ -324,11 +369,17 @@ def build_report(run: Path, out: Path) -> dict:
         m = dict(status=status.get('status'),comparison_eligible=False,diagnostic_reasons=reasons,
                  audit_evidence=dict(inputs=input_audit,account=account_audit,risk=risk_audit))
         try:
-            m.update(evaluate(l,p,fills,events,cfg))
-            m['target_turnover'] = target_turnover(targets,l.date,cfg.get('annualization',252))
-            m['execution'] = _execution_diagnostics(run,l,p,orders,fills,targets)
-            initial = read_json(folder/'initial_state.json')
-            m['contributions'] = asset_contributions(l,p,_held_prices(run,l,p,initial),initial)
+            from .report_stream import stream_account, stream_target_turnover
+            scratch = Path(account_payloads.name)/arm
+            scratch.mkdir()
+            streamed = stream_account(run,folder,l,events,cfg,targets,scratch)
+            p = streamed['positions']
+            m.update(streamed['metrics'])
+            m['target_turnover'] = stream_target_turnover(targets,l.date,cfg.get('annualization',252),scratch/'turnover.jsonl')
+            if streamed['execution_error'] is not None: raise streamed['execution_error']
+            m['execution'] = streamed['execution']
+            if streamed['contribution_error'] is not None: raise streamed['contribution_error']
+            m['contributions'] = streamed['contributions']
             require(set(mon.date) == set(l.date) and not mon.date.duplicated().any(), 'monitor booked-day coverage')
             require(np.isfinite(mon[['current_cvar','current_excess']].to_numpy(float)).all(),
                     'current monitoring evidence must be finite, not unknown-as-zero')
@@ -351,16 +402,17 @@ def build_report(run: Path, out: Path) -> dict:
                     worst_day_date=int(section.date.iloc[int(np.argmin(section.daily_return.to_numpy()))]),
                     period_label='observed partial/full calendar year; see explicit dates',
                     **summarize_returns(section.daily_return.to_numpy(float),cfg.get('annualization',252))))
-            ids = {t['order_id'] for t in targets if t.get('reason') in ('risk','weekly_and_risk') and t.get('outcome')=='scheduled'}
-            correction_fills = fills.loc[fills.order_id.isin(ids)] if len(fills) else fills
-            correction_fees = (correction_fills.groupby('date').fee.sum().reindex(l.date,fill_value=0.)
-                               if len(correction_fills) else pd.Series(0.,index=l.date))
             views[arm] = dict(ledger=l,exposure=_exposures(l,p),monitor=mon,targets=targets,
-                             corrective_fees=correction_fees,eligible=m['comparison_eligible'])
+                             corrective_fees=streamed['corrective_fees'],eligible=m['comparison_eligible'])
         l.attrs = dict(status=status.get('status'),execution_completed=(account_audit.get('execution_completed') is True and
             risk_audit.get('execution_completed') is True),risk_coverage_complete=risk_audit.get('risk_coverage_complete') is True,
             audit_passed=m['comparison_eligible'],expected_dates=expected,evidence_kind=kind)
         frames[arm] = l
+        # The report's public metrics object retains all per-signal and per-day
+        # detail, but plotting/bridge summaries do not hold eight copies in RAM.
+        _write_json(Path(account_payloads.name)/(arm+'.json'),m)
+        if 'contributions' in m:m['contributions'].pop('daily',None)
+        if 'target_turnover' in m:m['target_turnover'].pop('signals',None)
     metrics['report_status'] = ('complete_evidence' if all(m['comparison_eligible'] for m in metrics['accounts'].values())
                                 else 'partial_diagnostic_incomplete')
     comparisons = dict(schema_version=1,delta_definition='first minus second; lower realized_cvar95 is better',pairs={})
@@ -397,7 +449,8 @@ def build_report(run: Path, out: Path) -> dict:
     manifest(run)
     out.mkdir(parents=True,exist_ok=True)
     (out/'figures').mkdir(exist_ok=True)
-    _write_json(out/'metrics.json',metrics)
+    _write_metrics(out/'metrics.json',metrics,Path(account_payloads.name))
+    account_payloads.cleanup()
     annual_frame = pd.DataFrame(annual)
     if 'metric_reasons' in annual_frame:
         annual_frame['metric_reasons'] = annual_frame.metric_reasons.map(lambda value:json.dumps(value,sort_keys=True,allow_nan=False))
