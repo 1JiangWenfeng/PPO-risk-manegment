@@ -583,3 +583,12 @@ T12真实预检`research-v1`已执行，封存为`failed / RESOURCE_BLOCKED`：�
 - 完整技术prepare `research-process-measure-v1`绑定`eebda9b`；150项科学持久化范围中148项完整SHA逐字节相同，另外两项仅资源计时及其日志摘要。生成RSS/private峰值3,503,316,992/4,125,777,920 B，独立审计1,554,587,648/3,258,638,336 B，父进程24,428,544/14,749,696 B。新生成private较旧合并prepare低约23.73%，RSS略高0.77%，且运行条件不同，不宣称物理RAM显著下降；25%余量加父RSS示例门槛4.83148 GiB。
 - 最终代码`f4a63b1`完成限定复审，不能直接续run或重绑定上述`eebda9b`技术prepared；本轮无导入设计。新同轴run磁盘预算96,892,676,864 B（90.2383 GiB），现场可用68,641,370,112 B（63.9273 GiB），仍不足，未run，真实账户0/8、T12未完成。证书合成样本节省不当作全量实际节省；旧失败与技术证据保留。
 - 详见`docs/Q5股债金进程隔离与证据去重验收报告.md`及`artifacts/q5-stock-bond-gold-evidence/research-process-measure-v1/measurement.json`。数据未认证、历史非盲，无新收益/夏普/实现CVaR改善、金融晋升、实盘或后台自动化；后续须新运行或另行严格导入设计。
+
+
+## 2026-11-22：Q5股债金D盘运行封存（资源通过，风险审计阻断）
+
+- 正式仓库仍为`E:/AI+风险管理/github-project`，原始数据、原包与模型保持E盘只读；新增固定输出白名单`D:/AI风险管理/q5-stock-bond-gold`，本次新运行`research-d-v1`。runtime冻结`592ef5d`，缓存/锁/过程/报告暂存随D卷；旧失败及技术prepared不导入、不重绑定、不续写。
+- D探针、preflight及run资源通过；prepare858.8606秒退出0，2,387评分日/90次HMM/48合格2023校准点，固定预算0.007048885386829322。150项已生产验证清单摘要148同，两项仅资源日志及引用，此步骤未再次独立全payload重hash。
+- run1768.4772秒退出1，`failed / run / PIPELINE`，原因`diagnostic independent audit incomplete: S`。T/G/S生成完整666日；B0于2024-10-11、B1/R0/R1/R2于2025-12-12数值失败，满仓未验证且禁止现金分支，不能当数学不可行。
+- 八账本审计通过各自完整或截断日期；风险仅T/G通过，S及五失败组合均`snapshot deterministic q/categories`失败。G当前/冻结CVaR超限665/142次，重建通过不是限额全满足。无report/metrics/comparisons发布，T12仍未完成，无完整八账户金融比较。
+- 全股票池/历史/评分/HMM/252同步场景/2023预算/评价区间/每边5bp/八账户/容差及25%余量保持；未认证、非盲，无训练、选参、晋升、实盘或后台自动化。详见`docs/Q5股债金D盘回测运行报告.md`。封存只读，后续定位另立任务，不原地续跑。
