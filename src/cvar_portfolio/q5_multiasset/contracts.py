@@ -157,6 +157,19 @@ class SignalPanel:
 
 
 @dataclass(frozen=True)
+class MembershipPanel:
+    """Account-only Q5 membership; complete score evidence remains on disk."""
+    dates: np.ndarray
+    codes: tuple[str, ...]
+    q5: np.ndarray
+
+    def __post_init__(self):
+        shape = (len(_dates(self)), _codes(self, canonical=True))
+        q5 = _array(self, 'q5', shape)
+        _require((q5 >= 0).all() and (q5.sum(axis=1) <= 1 + 1e-10).all(), 'q5: invalid weights')
+
+
+@dataclass(frozen=True)
 class RiskWindow:
     start_dates: np.ndarray
     end_dates: np.ndarray

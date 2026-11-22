@@ -18,7 +18,7 @@ import pyarrow.parquet as pq
 
 from cvar_portfolio.etf.artifacts import atomic_json, fingerprint
 from .allocation import make_problem, project
-from .contracts import AccountState, AllocationResult, MarketPanel, SignalPanel, ResearchError, validate_config
+from .contracts import AccountState, AllocationResult, MarketPanel, SignalPanel, MembershipPanel, ResearchError, validate_config
 from .execution import execute_order, make_order, mark_weights
 from .market import window_at
 from .monitor import observe_event, decision_reason
@@ -174,7 +174,7 @@ def _target_evidence(state, result, snapshot, order, reason, risk_ref, certifica
         outcome='no_next_execution' if order is None else 'scheduled' if order.delta else 'no_trade_needed')
 
 
-def run_account(arm: str, panel: MarketPanel, signals: SignalPanel, states: pd.DataFrame,
+def run_account(arm: str, panel: MarketPanel, signals: SignalPanel | MembershipPanel, states: pd.DataFrame,
                 budget: float, cfg: dict, output: Path, *, reference=None) -> dict:
     """Execute one frozen arm; caller may run all eight against shared inputs.
 

@@ -18,8 +18,8 @@ import numpy as np
 import pandas as pd
 
 from cvar_portfolio.etf.artifacts import contained, fingerprint, sha256
-from .contracts import MarketPanel, SignalPanel, ResearchError, validate_config
-from .sources import bind_sources, load_reference, reserve_run
+from .contracts import MarketPanel, SignalPanel, MembershipPanel, ResearchError, validate_config
+from .sources import bind_sources, load_reference, load_regime_reference, reserve_run
 from .market import load_market
 from .signals import infer_scores, build_signals
 from .regime import build_states
@@ -34,6 +34,8 @@ REPO = Path(__file__).resolve().parents[3]
 ALLOWED = {'preflight_passed': {'prepared', 'failed'},
            'prepared': {'running', 'failed'}, 'running': {'audited', 'failed'},
            'audited': {'completed', 'failed'}, 'completed': set(), 'failed': set()}
+_WORKER_LEASE = None
+
 REPORT_FILES = {'metrics.json', 'annual_metrics.csv', 'comparisons.json', 'report.md',
                 *('figures/'+n+'.png' for n in ('nav','drawdown','weights','risk','corrections_costs'))}
 
@@ -101,6 +103,11 @@ def _run_path(out):
 @contextmanager
 def _exclusive(out):
     """Fail closed on stale locks too; never remove another process's lock."""
+    if _WORKER_LEASE is not None and out == _WORKER_LEASE[0]:
+        from .supervisor import read
+        _require(read(out.parent/'.locks'/(out.name+'.lock')) == _WORKER_LEASE[1], 'worker lease lost')
+        yield
+        return
     folder = out.parent/'.locks'; folder.mkdir(parents=True, exist_ok=True)
     lock = folder/(out.name+'.lock')
     _require(folder.resolve() == folder.absolute(), 'lock directory must not be linked')
@@ -187,6 +194,8 @@ def _checkpoint(root, expected):
     manifest(root)
     status = read_json(root/'status.json')
     _require(status['status'] in expected, 'run is failed, partial, or in the wrong stage')
+    _require(status['status'] != 'preflight_passed' or not (root/'phase-checkpoint.json').exists(),
+             'partial preparation cannot be restarted')
     stage = read_json(root/'checkpoint.json')
     _require(stage['stage'] == status['status'], 'forged stage checkpoint')
     cfg = validate_config(read_json(root/'config.json'))
@@ -220,10 +229,8 @@ def _capacity(path):
     else:
         import psutil
         info = psutil.virtual_memory(); total, available = int(info.total), int(info.available)
-    # The stage bound is a whole-process peak, whereas available excludes
-    # pages this very process already owns. Credit only physically resident,
-    # private pages (USS), never shared RSS, private commit or a pagefile.
-    # If the platform cannot establish USS, keep the conservative zero credit.
+    # Record resident private pages for diagnosis only. No stage subtracts
+    # them from a fresh worker bound or treats commit as available RAM.
     resident = 0
     try:
         import psutil
@@ -266,14 +273,21 @@ def _resource_estimate(cfg, bound, out, phase='preflight'):
         peak = int(max(estimates[k] for k in ('market_peak_bytes','inference_peak_bytes',
                                              'prepare_audit_peak_bytes','account_peak_bytes'))*1.25)
         disk = int(estimates['shared_disk_bytes']*1.25+GiB)
-    additional_peak = max(0, peak-capacity.get('current_private_resident_bytes', 0))
+    # Controller stays resident; no shared-page, USS, commit or pagefile credit.
+    parent_resident = 0
+    if _WORKER_LEASE is not None:
+        import psutil
+        parent_resident = psutil.Process(_WORKER_LEASE[1]['pid']).memory_info().rss
+    peak += int(parent_resident*1.25)
+    additional_peak = peak
     return dict(**capacity, **estimates, **account, source_metadata_rows=metadata.num_rows,
                 scanned_rows=rows, days=days, stocks=stocks, rectangular_cells=days*(stocks+4),
                 phase=phase, measurement_profile=PROFILE,
                 index_read_columns=['trade_date','ts_code'], cutoff=cfg['end'],
                 estimated_peak_bytes=peak, estimated_disk_bytes=disk,
                 estimated_additional_peak_bytes=additional_peak,
-                method='streamed stage bounds and full-shape measured peak; 25% safety reserve; physical RAM only, subtract this process current USS once; run disk rechecked against cumulative full Q5 union',
+                controller_resident_bytes=parent_resident,
+                method='sequential worker bounds plus controller resident RSS, each with 25% reserve; physical RAM only, no resident/shared/pagefile credit; generator bound provisional pending isolated measurement; run disk rechecked against full Q5 union',
                 disk_scope='remaining account/audit/report outputs' if phase=='run' else 'shared preparation; account gate repeated before execution',
                 passed=bool(additional_peak <= capacity['physical_available_bytes'] and disk <= capacity['disk_free_bytes']))
 
@@ -287,7 +301,25 @@ def _resource_gate(root, cfg, bound, phase):
              f"disk_required={estimate['estimated_disk_bytes']} bytes, disk_free={estimate['disk_free_bytes']} bytes", 'RESOURCE_BLOCKED')
 
 
-def preflight(config: Path, out: Path, *, previous_run: Path | None = None, reason: str | None = None) -> dict:
+def _worker_memory_gate(root, operation, phase):
+    """Recheck physical capacity at each new worker boundary, without credit."""
+    estimate = read_json(root/f'resources-{phase}.json')
+    keys = {'prepare_audit':('independent_audit_peak_bytes',),
+            'run_generate':('account_peak_bytes',),
+            'run_audit':('independent_audit_peak_bytes','report_peak_bytes')}
+    import psutil
+    parent = psutil.Process(_WORKER_LEASE[1]['pid']).memory_info().rss
+    peak = int((max(estimate[k] for k in keys[operation])+parent)*1.25)
+    capacity = _capacity(root)
+    record = dict(**capacity, operation=operation, controller_resident_bytes=parent,
+                  estimated_peak_bytes=peak, safety_factor=1.25,
+                  passed=peak <= capacity['physical_available_bytes'])
+    _atomic_json(root/f'resources-{operation}.json',record)
+    _require(record['passed'], f'{operation} memory blocked: required={peak}, available={capacity["physical_available_bytes"]}', 'RESOURCE_BLOCKED')
+    _snapshot(root,pending=True)
+
+
+def _preflight(config: Path, out: Path, *, previous_run: Path | None = None, reason: str | None = None) -> dict:
     out = _run_path(out)
     _require((previous_run is None) == (reason is None), 'previous run and reason must be supplied together')
     lineage = None
@@ -300,6 +332,7 @@ def preflight(config: Path, out: Path, *, previous_run: Path | None = None, reas
             lineage = dict(previous_run=str(previous), manifest_sha256=sha256(previous/'manifest.json'), reason=reason.strip())
     with _exclusive(out):
         reserve_run(out.parent, out.name)
+        _activate('preflight')
         try:
             if lineage is not None:
                 _atomic_json(out/'technical_fix.json', lineage)
@@ -449,55 +482,45 @@ def _infer_atomic(reference, original, rows, root):
     return np.load(target/'frozen_alpha/raw_score.npy',mmap_mode='r',allow_pickle=False)
 
 
-def prepare(out: Path) -> dict:
-    out = _run_path(out)
-    with _exclusive(out):
-        cfg, status = _checkpoint(out, {'preflight_passed', 'prepared'})
-        if status['status'] == 'prepared':
-            return status  # Only complete, identically bound checkpoints are reusable.
-        try:
-            protected = _protect_stage(out,'prepare')
-            bound = read_json(out/'source_manifest.json')
-            _resource_gate(out, cfg, bound, 'prepare')
-            reference = load_reference(Path(bound['bundle']['path']))
-            panel, original = load_market(cfg, bound, scratch=out/'market-cache')
-            rows = np.arange(original['first'], len(panel.dates), dtype=np.int64)
-            raw = _infer_atomic(reference, original, rows, out)
-            stock_cols = [panel.codes.index(c) for c in original['codes']]
-            risk = panel.metadata['risk_eligible'][np.ix_(rows,stock_cols)]
-            etf_cols = [panel.codes.index(c) for c in ('511010.SH','518880.SH')]
-            ready = risk.any(axis=1) & panel.metadata['risk_eligible'][np.ix_(rows,etf_cols)].all(axis=1)
-            signals = build_signals(reference, raw, rows, panel.dates, original['codes'], risk,
-                                    membership_ready=ready, scratch=out/'signals-cache')
-            states, fits = build_states(reference, original)
-            _, points = calibrate(panel, states, cfg, reference)
-            _persist_shared(out,cfg,panel,original,signals,rows,states,fits,points)
-            from .window_storage import prepare_window_store
-            prepare_window_store(out, panel)
-            del raw, original, panel, signals, states, fits, points, risk
-            gc.collect()
-            _snapshot(out, pending=True)
-            checked = audit_inputs(out)
-            _require(checked['passed'] and checked.get('evidence_kind') == 'bound_research', f'prepared input audit failed: {checked}')
-            _verify_identity(out,cfg)
-            _check_protected(protected)
-            result = _status(out,'prepared')
-            _save_checkpoint(out,'prepared')
-            return result
-        except BaseException as error:
-            _fail(out,error,'prepare'); raise
-
+def _generate_shared(out, cfg):
+    bound = read_json(out/'source_manifest.json')
+    reference = load_reference(Path(bound['bundle']['path']))
+    panel, original = load_market(cfg, bound, scratch=out/'market-cache')
+    rows = np.arange(original['first'], len(panel.dates), dtype=np.int64)
+    raw = _infer_atomic(reference, original, rows, out)
+    stock_cols = [panel.codes.index(c) for c in original['codes']]
+    risk = panel.metadata['risk_eligible'][np.ix_(rows,stock_cols)]
+    etf_cols = [panel.codes.index(c) for c in ('511010.SH','518880.SH')]
+    ready = risk.any(axis=1) & panel.metadata['risk_eligible'][np.ix_(rows,etf_cols)].all(axis=1)
+    signals = build_signals(reference, raw, rows, panel.dates, original['codes'], risk,
+                            membership_ready=ready, scratch=out/'signals-cache')
+    states, fits = build_states(reference, original)
+    _, points = calibrate(panel, states, cfg, reference)
+    _persist_shared(out,cfg,panel,original,signals,rows,states,fits,points)
+    from .window_storage import prepare_window_store
+    prepare_window_store(out, panel)
 
 def _load_prepared(root):
     """One shared market copy; original factors are never rerun by run phase."""
     inp = root/'inputs'; schema = read_json(inp/'schema.json')
     ds = np.asarray(schema['dates'], dtype=np.int64); codes = tuple(schema['codes']); shape = (len(ds),len(codes))
     from .audit_stream import rectangular_days
-    price_values=np.empty(shape); buy=np.empty(shape,bool); sell=np.empty(shape,bool)
+    store=inp/'risk-window-store/prices.npy'
+    if store.exists():
+        from .window_storage import WindowStoreWriter
+        WindowStoreWriter(root)  # Verify source and numeric cache binding.
+        price_values=np.load(store,mmap_mode='r',allow_pickle=False)
+        _require(price_values.shape==shape,'prepared numeric price shape')
+    else:
+        price_values=np.empty(shape)  # Historical persisted fixtures remain readable.
+    buy=np.empty(shape,bool); sell=np.empty(shape,bool)
     classes=None
     for i,(_,frame) in enumerate(rectangular_days(inp/'prices.parquet',codes,ds,
             ['date','code','class','research_price'])):
-        price_values[i]=frame.research_price
+        if store.exists():
+            _require(np.array_equal(price_values[i],frame.research_price.to_numpy(),equal_nan=True), 'prepared numeric price differs')
+        else:
+            price_values[i]=frame.research_price
         if classes is None:classes=tuple(frame['class'])
         _require(tuple(frame['class'])==classes,'prepared asset class drift')
     for i,(_,frame) in enumerate(rectangular_days(inp/'quote_status.parquet',codes,ds,
@@ -509,13 +532,13 @@ def _load_prepared(root):
     stock=tuple(schema['stock_codes']);n=len(stock)
     total=pq.ParquetFile(inp/'scores.parquet').metadata.num_rows
     _require(total%n==0,'prepared score rectangle')
-    fields=('raw_score','ema_score','risk_eligible','rank','q5_weight')
-    arrays={k:np.empty((total//n,n),bool if k=='risk_eligible' else float) for k in fields}
+    fields=('q5_weight',)
+    arrays={k:np.empty((total//n,n),float) for k in fields}
     signal_ds=[]
     for i,(day,frame) in enumerate(rectangular_days(inp/'scores.parquet',stock,columns=['date','code',*fields])):
         signal_ds.append(day)
         for k in fields:arrays[k][i]=frame[k]
-    sig=SignalPanel(np.asarray(signal_ds,dtype=np.int64),stock,*(arrays[k] for k in fields))
+    sig=MembershipPanel(np.asarray(signal_ds,dtype=np.int64),stock,arrays['q5_weight'])
     return panel,sig,pd.read_parquet(inp/'states.parquet'),float(read_json(root/'calibration/budget.json')['budget'])
 
 
@@ -633,52 +656,20 @@ def _atomic_report(run, out):
     return result
 
 
-def run_matrix(out: Path) -> dict:
-    out = _run_path(out)
-    with _exclusive(out):
-        cfg, _ = _checkpoint(out, {'prepared'})
-        try:
-            protected = _protect_stage(out,'run')
-            _resource_gate(out,cfg,read_json(out/'source_manifest.json'),'run')
-            # Independently audit inputs before invoking even the first account.
-            _snapshot(out,pending=True)
-            inputs_check = audit_inputs(out)
-            _require(inputs_check['passed'] and inputs_check.get('evidence_kind')=='bound_research', f'input audit failed: {inputs_check}')
-            _status(out,'running')
-            panel, signals, states, budget = _load_prepared(out)
-            reference = load_reference(Path(read_json(out/'source_manifest.json')['bundle']['path']))
-            (out/'accounts').mkdir(exist_ok=False)
-            failures = []
-            for arm in ARMS:
-                result = run_account(arm,panel,signals,states,budget,cfg,out/'accounts'/arm,reference=reference)
-                if result.get('status') != 'completed':
-                    failures.append(arm)
-                    # Only a numerical economic projection failure is isolated.
-                    # Shared schema/source/contract errors stop all dependents.
-                    if result.get('error_code') not in ('NUMERICAL_FAILURE','CASH_INFEASIBLE'):
-                        break
-            del panel, signals, states
-            gc.collect()
-            _snapshot(out,pending=True)
-            checks = _audit_all(out,cfg,persist=True)
-            if failures:
-                _diagnostic_checks(out, checks)
-                report = _atomic_report(out,out)
-                _require(set(report['outputs'])==REPORT_FILES and
-                         not set(failures) & set(report['complete_accounts']),
-                         'failed accounts cannot be report-complete')
-                _verify_identity(out,cfg)
-                _check_protected(protected)
-            _require(not failures, f'account execution failed: {failures}')
-            _completion_checks(out,cfg,checks)
-            _status(out,'audited')
-            report = _atomic_report(out,out)
-            _require(set(report['outputs'])==REPORT_FILES and set(report['complete_accounts'])==set(ARMS), 'report incomplete')
-            _verify_identity(out,cfg)
-            _check_protected(protected)
-            return _seal_completed(out,report)
-        except BaseException as error:
-            _fail(out,error,'run'); raise
+def _generate_accounts(out, cfg):
+    panel, signals, states, budget = _load_prepared(out)
+    reference = load_regime_reference(Path(read_json(out/'source_manifest.json')['bundle']['path']))
+    (out/'accounts').mkdir(exist_ok=False)
+    failures = []
+    for arm in ARMS:
+        result = run_account(arm,panel,signals,states,budget,cfg,out/'accounts'/arm,reference=reference)
+        if result.get('status') != 'completed':
+            failures.append(arm)
+            # Only a numerical economic projection failure is isolated.
+            # Shared schema/source/contract errors stop all dependents.
+            if result.get('error_code') not in ('NUMERICAL_FAILURE','CASH_INFEASIBLE'):
+                break
+    _atomic_json(out/'account-failures.json', failures)
 
 
 def audit_run(out: Path) -> dict:
@@ -709,3 +700,96 @@ def export_report(run: Path, out: Path) -> dict:
         # the claim even on failure (including zero outputs); never reuse it.
         out.mkdir(parents=True, exist_ok=False)
         return _atomic_report(run,out)
+
+
+def _activate(phase):
+    if _WORKER_LEASE is not None:
+        from .supervisor import write
+        write(_WORKER_LEASE[2]/'active.json', dict(phase=phase))
+
+
+def _worker_stage(operation, out, arguments):
+    """One leased worker operation. All source identity checks remain mandatory."""
+    _require(_WORKER_LEASE is not None and out == _WORKER_LEASE[0], 'private stage requires controller lease')
+    if operation == 'preflight':
+        return _preflight(Path(arguments['config']), out,
+            previous_run=Path(arguments['previous_run']) if arguments.get('previous_run') else None,
+            reason=arguments.get('reason'))
+    if operation == 'abort':
+        _require((_WORKER_LEASE[2]/'active.json').is_file(), 'inactive run cannot be failed')
+        if (out/'status.json').exists() and read_json(out/'status.json')['status'] in ('failed','completed'):
+            return read_json(out/'status.json')
+        return _fail(out, ResearchError(arguments['code'], arguments['error']), arguments['phase'])
+    first = operation in ('prepare_generate','run_check')
+    phase = 'prepare' if operation.startswith('prepare_') else 'run'
+    if first:
+        cfg, status = _checkpoint(out, {'preflight_passed','prepared'} if phase=='prepare' else {'prepared'})
+        if phase == 'prepare' and status['status']=='prepared':
+            return dict(reuse=True,status=status)
+        _activate(phase)
+    else:
+        manifest(out)
+        previous = {'prepare_audit':'prepare_generate','run_generate':'run_check','run_audit':'run_generate'}[operation]
+        _require(read_json(out/'phase-checkpoint.json')['operation']==previous, 'invalid private phase sequence')
+        status = read_json(out/'status.json')
+        _require(status['status'] == ('preflight_passed' if phase=='prepare' else 'running'), 'invalid phase state')
+        cfg = validate_config(read_json(out/'config.json'))
+    try:
+        _verify_identity(out,cfg)
+        if first:
+            protected = _protect_stage(out,phase)
+            _resource_gate(out,cfg,read_json(out/'source_manifest.json'),phase)
+        else:
+            protected = read_json(out/f'protected-{phase}.json')
+            _check_protected(protected)
+            _worker_memory_gate(out,operation,phase)
+        if operation=='prepare_generate':
+            _generate_shared(out,cfg)
+        elif operation in ('prepare_audit','run_check'):
+            checked = audit_inputs(out)
+            _require(checked['passed'] and checked.get('evidence_kind')=='bound_research', f'input audit failed: {checked}')
+            if operation=='prepare_audit':
+                _atomic_json(out/'audits/inputs.json',checked)
+                _verify_identity(out,cfg); _check_protected(protected)
+                result = _status(out,'prepared'); _save_checkpoint(out,'prepared')
+                return result
+            _status(out,'running')
+        elif operation=='run_generate':
+            _generate_accounts(out,cfg)
+        elif operation=='run_audit':
+            checks = _audit_all(out,cfg,persist=True)
+            failures = read_json(out/'account-failures.json')
+            if failures:
+                _diagnostic_checks(out,checks)
+                report = _atomic_report(out,out)
+                _require(set(report['outputs'])==REPORT_FILES and not set(failures)&set(report['complete_accounts']), 'failed accounts cannot be report-complete')
+                _verify_identity(out,cfg); _check_protected(protected)
+            _require(not failures, f'account execution failed: {failures}')
+            _completion_checks(out,cfg,checks)
+            _status(out,'audited')
+            report = _atomic_report(out,out)
+            _require(set(report['outputs'])==REPORT_FILES and set(report['complete_accounts'])==set(ARMS), 'report incomplete')
+            _verify_identity(out,cfg); _check_protected(protected)
+            return _seal_completed(out,report)
+        _verify_identity(out,cfg); _check_protected(protected)
+        _atomic_json(out/'phase-checkpoint.json',dict(operation=operation))
+        _snapshot(out,pending=True)
+        return dict(operation=operation,status='worker_completed')
+    except BaseException as error:
+        _fail(out,error,phase)
+        raise
+
+
+def preflight(config, out, *, previous_run=None, reason=None):
+    from .supervisor import preflight as launch
+    return launch(config,out,previous_run=previous_run,reason=reason)
+
+
+def prepare(out):
+    from .supervisor import prepare as launch
+    return launch(out)
+
+
+def run_matrix(out):
+    from .supervisor import run_matrix as launch
+    return launch(out)

@@ -106,7 +106,7 @@ def _temporary_import_path(bundle):
         sys.dont_write_bytecode = bytecode
 
 
-def load_reference(bundle: Path):
+def load_reference(bundle: Path, *, regime_only=False):
     """Return four original modules after complete bundle integrity checks.
 
     Imports perform no training or inference; no external bytecode is written.
@@ -119,12 +119,17 @@ def load_reference(bundle: Path):
     _assert_strategy(bundle, validate_config(cfg))
     with _temporary_import_path(bundle):
         modules = {name: import_module(f'q5risk.{name}')
-                   for name in ('predict', 'model', 'regime', 'allocator')}
+                   for name in (('regime',) if regime_only else ('predict', 'model', 'regime', 'allocator'))}
     _check_loaded_reference(bundle)
     regime = modules['regime']
     if (regime.MIN_TRAIN, regime.MAX_TRAIN) != (504, 756):
         raise ResearchError('REFERENCE_PROTOCOL', 'original HMM training window changed')
     return SimpleNamespace(**modules)
+
+
+def load_regime_reference(bundle: Path):
+    """Same complete bundle validation, without loading unused model DLLs."""
+    return load_reference(bundle, regime_only=True)
 
 
 def _code_identity(repo):

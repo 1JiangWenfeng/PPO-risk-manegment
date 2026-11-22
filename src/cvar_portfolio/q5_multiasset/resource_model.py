@@ -65,7 +65,10 @@ PROFILE = dict(
     core_evidence_sha256='f5f582a944478fc986d666bd08161fdddd3171633322bc8fe8b07700b24875ca',
     downstream_evidence='artifacts/q5-stream-tech/downstream-v1/result.json',
     downstream_evidence_sha256='d1697ad6a735bd37a4fde66e2465c8745d71269521280a7cf0624c7b21aeb835',
-    scope='full 5224-stock/2611-day factors and signal shapes; three actual model prediction days; downstream HMM/calibration and independent IO with model libraries resident; no financial accounts')
+    generator_provisional_private_bytes=4052258816,
+    isolated_audit_rss_bytes=1436540928, isolated_audit_private_bytes=3077844992,
+    combined_v3_private_bytes=5409366016,
+    scope='old technical probes plus v3 historical generator boundary (provisional, not a new isolated measurement); v3 independent audit measured separately; no financial accounts')
 
 
 def account_storage(root, cfg, dates, stocks):
@@ -166,20 +169,19 @@ def stage_bounds(days, stocks, *, measured_peak, measured_cells):
     score_extension = score_cells*3*4
     analytic = max(extra_formula, core_formula) + score_extension + GiB//2
     measured = int(measured_peak*max(1., cells/measured_cells)) + score_extension
-    inference = max(analytic, measured)
+    inference = max(analytic, measured,
+        int(PROFILE['generator_provisional_private_bytes']*max(1., cells/measured_cells)))
     audit = cells*8*5 + GiB//2
-    # The prepare process retains model DLLs during the independent audit.
-    # This composite probe includes that resident baseline; only its smaller
-    # fixture q_all matrix needs extension. Full-history rows are an upper
-    # bound including warmup. Prediction maps are already released here.
-    downstream = max(PROFILE['downstream_peak_rss_bytes'], PROFILE['downstream_peak_private_bytes'])
+    # The audit starts after the generator's process has exited. Its full v3
+    # measured peak has no resident model DLLs; no old composite subtraction
+    # is used to manufacture a smaller peak.
+    downstream = max(PROFILE['isolated_audit_rss_bytes'], PROFILE['isolated_audit_private_bytes'])
     downstream = int(downstream*max(1., cells/measured_cells))
-    downstream += max(0, days-PROFILE['audit_fixture_score_rows'])*stocks*8
     # Immutable prepared arrays are copied only at their contract boundary;
     # factor/model data are released before account reconstruction and audit.
     account = cells*8*12 + GiB//2
     shared_disk = int(cells*8*(19+46+45+5) + min(days,760)*stocks*8*46 + days*(stocks+4)*256 + GiB)
     return dict(market_peak_bytes=market, inference_peak_bytes=inference,
                 prepare_audit_peak_bytes=max(audit, downstream),
-                independent_audit_peak_bytes=audit, account_peak_bytes=account,
+                independent_audit_peak_bytes=max(audit, downstream), account_peak_bytes=account,
                 shared_disk_bytes=shared_disk, score_extension_bytes=score_extension)

@@ -144,6 +144,5 @@ def test_resource_profile_downstream_floor_remains_in_force():
     result=stage_bounds(PROFILE['days'],PROFILE['stocks'],
         measured_peak=max(PROFILE['core_peak_rss_bytes'],PROFILE['core_peak_private_bytes']),
         measured_cells=PROFILE['days']*PROFILE['stocks'])
-    expected=max(PROFILE['downstream_peak_rss_bytes'],PROFILE['downstream_peak_private_bytes'])
-    expected+=(PROFILE['days']-PROFILE['audit_fixture_score_rows'])*PROFILE['stocks']*8
+    expected=max(PROFILE['isolated_audit_rss_bytes'],PROFILE['isolated_audit_private_bytes'])
     assert result['prepare_audit_peak_bytes']>=expected

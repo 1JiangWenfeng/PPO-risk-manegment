@@ -14,6 +14,29 @@ from cvar_portfolio.q5_multiasset import pipeline as p
 from test_q5ma_audit import good_run
 
 
+@pytest.fixture(autouse=True)
+def inprocess_control_fixture(monkeypatch, tmp_path):
+    """Component mocks stay in this process; lifecycle tests use real children."""
+    from cvar_portfolio.q5_multiasset.supervisor import PHASES
+    monkeypatch.setattr(p,'preflight',p._preflight)
+    monkeypatch.setattr(p,'_worker_memory_gate',lambda *args:None)
+    def execute(phase, out):
+        out=p._run_path(out)
+        with p._exclusive(out):
+            control=tmp_path/('control-'+__import__('uuid').uuid4().hex);control.mkdir()
+            owner=p.read_json(out.parent/'.locks'/(out.name+'.lock'))
+            previous=p._WORKER_LEASE
+            p._WORKER_LEASE=(out,owner,control)
+            try:
+                for operation in PHASES[phase]:
+                    result=p._worker_stage(operation,out,{})
+                    if result.get('reuse'):return result['status']
+                return result
+            finally:p._WORKER_LEASE=previous
+    monkeypatch.setattr(p,'prepare',lambda out:execute('prepare',out))
+    monkeypatch.setattr(p,'run_matrix',lambda out:execute('run',out))
+
+
 def test_no_false_completion():
     assert not p.transition_allowed('preflight_passed', 'completed')
     assert not p.transition_allowed('failed', 'completed')
@@ -176,8 +199,7 @@ def test_physical_resource_estimate_small_index_only(tmp_path,monkeypatch):
     monkeypatch.setattr(p,'_capacity',lambda root:dict(physical_total_bytes=16*1024**3,
         physical_available_bytes=512*1024**2,disk_free_bytes=100*1024**3))
     assert not p._resource_estimate({'end':'2026-09-30'},{'sources':{'stocks':{'path':str(path)}}},tmp_path)['passed']
-    # Whole-process peaks must not charge the same owned physical pages twice.
-    # Pagefile/private commit are deliberately not accepted as resident credit.
+    # No old resident/USS or pagefile credit can lower a new worker's gate.
     peak=result['estimated_peak_bytes']
     capacity=dict(physical_total_bytes=16*1024**3,physical_available_bytes=peak-100*1024**2,
                   disk_free_bytes=100*1024**3,private_commit_bytes=10*1024**3)
@@ -185,8 +207,8 @@ def test_physical_resource_estimate_small_index_only(tmp_path,monkeypatch):
     assert not p._resource_estimate({'end':'2026-09-30'},{'sources':{'stocks':{'path':str(path)}}},tmp_path)['passed']
     capacity['current_private_resident_bytes']=200*1024**2
     credited=p._resource_estimate({'end':'2026-09-30'},{'sources':{'stocks':{'path':str(path)}}},tmp_path)
-    assert credited['passed'] and credited['estimated_peak_bytes']==peak
-    assert credited['estimated_additional_peak_bytes']==peak-200*1024**2
+    assert not credited['passed'] and credited['estimated_peak_bytes']==peak
+    assert credited['estimated_additional_peak_bytes']==peak
 
 
 @pytest.fixture(scope='module')
@@ -283,7 +305,7 @@ def orchestrated(isolated,monkeypatch):
     p._csv(root/'inputs/calendar.csv',pd.DataFrame({'date':dates}))
     p._save_checkpoint(root,'prepared')
     monkeypatch.setattr(p,'_load_prepared',lambda out:(object(),object(),pd.DataFrame(),.02))
-    reference=object();monkeypatch.setattr(p,'load_reference',lambda bundle:reference)
+    reference=object();monkeypatch.setattr(p,'load_regime_reference',lambda bundle:reference)
     called=[]
     def account(arm,panel,signals,states,budget,config,out,*,reference):
         called.append(arm);out.mkdir(exist_ok=False)
