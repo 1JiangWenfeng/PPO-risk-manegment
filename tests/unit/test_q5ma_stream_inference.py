@@ -126,6 +126,19 @@ def test_disk_engine_all_factors_exact_layout_and_future_causality(reference,tmp
     np.testing.assert_array_equal(stored.at(299),later.at(299))
 
 
+def test_all_extra_formulas_future_perturbation_preserves_history(reference):
+    q=quotes(360,64)
+    dates=pd.bdate_range('2017-01-02',periods=360).strftime('%Y%m%d').to_numpy(dtype=np.int64)
+    reference.predict.prepared_market(q,dates)
+    changed={k:v.copy() for k,v in q.items()}
+    for value in changed.values(): value[330:]*=3.7
+    fields=reference.predict.f45.FULL_FIELDS
+    original=reference.predict.Factor91Extra({k:q[k] for k in fields},q['turn'])
+    future=reference.predict.Factor91Extra({k:changed[k] for k in fields},changed['turn'])
+    for name in reference.predict.EXTRA_IDS:
+        np.testing.assert_array_equal(original.factor(name)[:330],future.factor(name)[:330],err_msg=name)
+
+
 def test_original_three_models_exact_across_engine_boundaries(reference,tmp_path):
     q = quotes(n=73)  # Cross the 64-stock Wilder storage boundary.
     ds = pd.bdate_range('2017-01-02',periods=800).strftime('%Y%m%d').to_numpy(dtype=np.int64)
@@ -138,6 +151,18 @@ def test_original_three_models_exact_across_engine_boundaries(reference,tmp_path
     expected = reference.predict.model_scores(BUNDLE,selection,q,eligible,b,ds,rows,first,old)
     mapped={k:save_array(tmp_path/'quotes'/(k+'.npy'),v) for k,v in q.items()}
     actual = stream_model_scores(reference,BUNDLE,selection,mapped,eligible,b,ds,rows,first,new)
+    assert not list(new.glob('core-*/'))
+    stored=np.load(new/'core-rows.npy',mmap_mode='r')
+    for chunk in range(first,rows[-1]+1,480):
+        end=min(len(ds),chunk+480);history=max(0,chunk-280)
+        positions=np.flatnonzero((rows>=chunk)&(rows<end))
+        if not len(positions): continue
+        engine=reference.predict.f45.Factor45Engine(
+            {k:v[history:end] for k,v in q.items() if k in reference.predict.f45.FULL_FIELDS},
+            np.arange(73),q['vwap'][history:end],q['turn'][history:end],b[history:end],prepared=True)
+        engine.pre['CAL_C23-309']=reference.predict.wilder_factor(q)[history:end]
+        for i in positions:
+            np.testing.assert_array_equal(stored[i],engine.at(rows[i]-history))
     for k in q:
         np.testing.assert_array_equal(mapped[k],q[k])  # Caller mappings remain usable.
     for name in expected:

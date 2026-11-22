@@ -36,28 +36,20 @@ def _record(scratch, phase, **details):
     import psutil
     info = psutil.Process().memory_info()
     value = dict(phase=phase, wall_time=time.time(), rss_bytes=info.rss,
-                 peak_rss_bytes=getattr(info, 'peak_wset', info.rss), **details)
+                 peak_rss_bytes=getattr(info, 'peak_wset', info.rss),
+                 private_bytes=getattr(info, 'private', info.vms),
+                 peak_private_bytes=getattr(info, 'peak_pagefile', info.vms), **details)
     with (scratch/'streaming-resources.jsonl').open('a', encoding='utf-8') as stream:
         stream.write(json.dumps(value, ensure_ascii=False)+'\n')
 
 
-def stream_model_scores(reference, root, selection, quote, eligible, benchmark, dates, rows, first, scratch):
-    """Same float32 predictions and call order as original predict.model_scores."""
-    import lightgbm as lgb
-    import torch
-    import xgboost as xgb
-
+def prepare_factor_rows(reference, quote, eligible, benchmark, dates, rows, first, scratch):
+    """Finish original full-universe factors before importing model runtimes."""
     predict = reference.predict
     scratch = Path(scratch)
-    torch.set_num_threads(2)
-    lgb_model = lgb.Booster(model_str=(root/'models/lightgbm.txt').read_text(encoding='utf-8'))
-    xgb_model = xgb.Booster(params={'nthread': 2})
-    xgb_model.load_model(bytearray((root/'models/xgboost.ubj').read_bytes()))
-    mlp = predict.load_mlp(root/'models/mlp91_c.pt')
-    columns = selection['lightgbm_columns']
-    if lgb_model.num_feature() != len(columns) or xgb_model.num_features() != len(predict.IDS91):
-        raise ValueError('frozen model input dimensions changed')
     n = eligible.shape[1]
+    saved=save_array(scratch/'factor-session-rows.npy',np.asarray(rows,dtype=np.int64))
+    saved._mmap.close()
     # Own independent file handles: evict resident pages between formulas,
     # without closing the caller's market evidence or changing its lifetime.
     quote = {k: np.load(v.filename, mmap_mode='r') if isinstance(v,np.memmap) and readonly_mapping(v) else v
@@ -71,7 +63,7 @@ def stream_model_scores(reference, root, selection, quote, eligible, benchmark, 
     def fields():
         return {k:quote[k] for k in predict.f45.FULL_FIELDS}
     extra_folder = scratch/'extra'; extra_folder.mkdir(exist_ok=False)
-    _record(scratch, 'models_loaded', days=len(dates), stocks=n,
+    _record(scratch, 'factors_started', days=len(dates), stocks=n,
             factor_history='full', model_batch='full eligible cross section', engine_chunk=480, engine_overlap=280)
     for i, name in enumerate(predict.EXTRA_IDS):
         extras = predict.Factor91Extra(fields(), quote['turn'])
@@ -91,15 +83,10 @@ def stream_model_scores(reference, root, selection, quote, eligible, benchmark, 
     a.flush(); a._mmap.close()
     release_pages()
     wilder = np.load(path, mmap_mode='r')
-    predictions = {}
-    for name in ('LightGBM', 'XGBoost', 'MLP'):
-        a = np.lib.format.open_memmap(scratch/(name+'.npy'), mode='w+', dtype=np.float32, shape=(len(rows),n))
-        a[:] = np.nan
-        a.flush(); a._mmap.close()
-        predictions[name] = np.load(scratch/(name+'.npy'), mmap_mode='r+')
-    extra_rows = [predict.IDS91.index(k) for k in predict.EXTRA_IDS]
-    shared_rows = [predict.IDS91.index(k) for k in predict.f45.FROZEN_IDS]
-    raw = np.empty((len(predict.IDS91), n))
+    row_path = scratch/'core-rows.npy'
+    a = np.lib.format.open_memmap(row_path, mode='w+', dtype=float,
+        shape=(len(rows), len(predict.f45.FROZEN_IDS), n))
+    a.flush(); a._mmap.close()
     for chunk in range(first, rows[-1]+1, 480):
         end = min(len(dates), chunk+480)
         positions = np.flatnonzero((rows>=chunk)&(rows<end))
@@ -111,12 +98,85 @@ def stream_model_scores(reference, root, selection, quote, eligible, benchmark, 
             quote['vwap'][window], quote['turn'][window], benchmark[window], scratch/f'core-{chunk}')
         engine.pre['CAL_C23-309'] = wilder[window]
         _record(scratch, 'core_prepared', chunk=chunk, history=history, end=end)
-        for i in positions:
-            t = rows[i]; ok = eligible[t]
-            raw[shared_rows] = engine.at(t-history)
+        for start in range(0,len(positions),16):
+            subset=positions[start:start+16]
+            values=np.stack([engine.at(rows[i]-history) for i in subset])
+            mapped=np.load(row_path,mmap_mode='r+')
+            mapped[subset]=values
+            mapped.flush()
+            np.testing.assert_array_equal(mapped[subset],values)
+            mapped._mmap.close()
+            del values,mapped
+        folder=engine.pre.folder
+        del engine
+        release_pages()
+        gc.collect()
+        # Only this call's exclusively-created, completed intermediate cache.
+        # Row values have been read back exactly before removing its pre arrays.
+        if folder.resolve().parent != scratch.resolve() or folder.name != f'core-{chunk}':
+            raise ValueError('temporary core cache escaped scratch')
+        files=list(folder.iterdir())
+        if any(not p.is_file() or p.is_symlink() or p.suffix!='.npy' for p in files):
+            raise ValueError('unexpected temporary core cache entry')
+        removed_bytes=sum(p.stat().st_size for p in files)
+        for p in files: p.unlink()
+        folder.rmdir()
+        _record(scratch, 'core_rows_saved', chunk=chunk, rows=len(positions),
+            last_date=int(dates[rows[positions[-1]]]), removed_cache_bytes=removed_bytes,
+            removed_cache_files=[str(p.relative_to(scratch)) for p in files])
+    wilder._mmap.close()
+    for value in quote.values():
+        if isinstance(value,np.memmap): value._mmap.close()
+    gc.collect()
+    _record(scratch, 'factors_completed', rows=len(rows))
+
+
+def predict_factor_rows(reference, root, selection, eligible, rows, positions, scratch):
+    """Predict cached original rows, retaining the entire eligible-day batch.
+
+    Production uses all rows and identity positions. Technical probes may select
+    rows after complete factor preparation without changing any factor inputs.
+    """
+    import lightgbm as lgb
+    import torch
+    import xgboost as xgb
+
+    predict=reference.predict
+    scratch=Path(scratch)
+    factor_rows=np.load(scratch/'factor-session-rows.npy',allow_pickle=False)
+    positions=np.asarray(positions,dtype=np.int64)
+    if (positions.shape!=np.shape(rows) or np.any(positions<0)
+            or np.any(positions>=len(factor_rows)) or not np.array_equal(factor_rows[positions],rows)):
+        raise ValueError('factor row identity mismatch')
+    torch.set_num_threads(2)
+    lgb_model=lgb.Booster(model_str=(root/'models/lightgbm.txt').read_text(encoding='utf-8'))
+    xgb_model=xgb.Booster(params={'nthread':2})
+    xgb_model.load_model(bytearray((root/'models/xgboost.ubj').read_bytes()))
+    mlp=predict.load_mlp(root/'models/mlp91_c.pt')
+    columns=selection['lightgbm_columns']
+    if lgb_model.num_feature()!=len(columns) or xgb_model.num_features()!=len(predict.IDS91):
+        raise ValueError('frozen model input dimensions changed')
+    n=eligible.shape[1]
+    predictions={}
+    for name in ('LightGBM','XGBoost','MLP'):
+        path=scratch/(name+'.npy')
+        if path.exists(): raise FileExistsError(path)
+        a=np.lib.format.open_memmap(path,mode='w+',dtype=np.float32,shape=(len(rows),n))
+        for start in range(0,len(rows),32): a[start:start+32]=np.nan
+        a.flush();a._mmap.close()
+    extra_rows=[predict.IDS91.index(k) for k in predict.EXTRA_IDS]
+    shared_rows=[predict.IDS91.index(k) for k in predict.f45.FROZEN_IDS]
+    raw=np.empty((len(predict.IDS91),n))
+    _record(scratch,'models_loaded',rows=len(rows),stocks=n,model_batch='full eligible cross section')
+    for start in range(0,len(rows),32):
+        core=np.load(scratch/'core-rows.npy',mmap_mode='r')
+        predictions={name:np.load(scratch/(name+'.npy'),mmap_mode='r+') for name in ('LightGBM','XGBoost','MLP')}
+        for i in range(start,min(start+32,len(rows))):
+            t=rows[i];ok=eligible[t];position=positions[i]
+            raw[shared_rows]=core[position]
             for j,name in zip(extra_rows,predict.EXTRA_IDS):
-                mapped = np.load(extra_folder/(name+'.npy'), mmap_mode='r')
-                raw[j] = mapped[i]
+                mapped = np.load(scratch/'extra'/(name+'.npy'), mmap_mode='r')
+                raw[j] = mapped[position]
                 mapped._mmap.close()
             tree, linear, mask = predict.transform_day(raw,ok)
             x = np.ascontiguousarray(tree[:,ok].T)
@@ -125,11 +185,13 @@ def stream_model_scores(reference, root, selection, quote, eligible, benchmark, 
             inputs = np.ascontiguousarray(np.concatenate((linear[:,ok].T,mask[:,ok].T.astype(np.float32)),axis=1))
             with torch.inference_mode():
                 predictions['MLP'][i,ok] = mlp(torch.from_numpy(inputs)).squeeze(-1).numpy()
-        del engine
-        release_pages()
-        gc.collect()
-        _record(scratch, 'core_scored', chunk=chunk, last_date=int(dates[rows[positions[-1]]]))
-    for name,a in predictions.items():
-        a.flush(); a._mmap.close()
-        predictions[name] = np.load(scratch/(name+'.npy'), mmap_mode='r')
-    return predictions
+        core._mmap.close()
+        for a in predictions.values(): a.flush();a._mmap.close()
+    _record(scratch,'models_completed',rows=len(rows))
+    return {name:np.load(scratch/(name+'.npy'),mmap_mode='r') for name in predictions}
+
+
+def stream_model_scores(reference, root, selection, quote, eligible, benchmark, dates, rows, first, scratch):
+    """Same float32 predictions as original predict.model_scores."""
+    prepare_factor_rows(reference,quote,eligible,benchmark,dates,rows,first,scratch)
+    return predict_factor_rows(reference,root,selection,eligible,rows,np.arange(len(rows)),scratch)
