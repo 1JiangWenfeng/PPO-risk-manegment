@@ -186,6 +186,48 @@ def matrix_model(problem,phase,bound):
     return P,q,np.asarray(eq+inequalities),np.asarray(eb+bounds),len(eq),0. if phase=='min_cash' else float(offset@offset)
 
 
+def reduction_rows(solve,attempt,ai,A,b,k):
+    """Prove exact row implication on the validated original solver matrix.
+
+    This checks all original coefficient classes and their tightest RHS, not
+    a producer-provided reduced matrix. The full matrix must already have passed
+    independent economic reconstruction. No approximate comparison may justify
+    omitting a row. Legacy certificates have neither protocol nor row metadata.
+    """
+    if 'numerical_protocol' not in solve:
+        require('row_reduction' not in solve and
+                all(not any(key in a for key in ('equilibrate_enable','retry_mode','row_reduction'))
+                    for a in solve['attempts']),
+                'incomplete numerical protocol metadata')
+        return None
+    require(solve['numerical_protocol']=='exact-rows-verified-retry-v1' and
+            'row_reduction' not in solve,'unknown numerical protocol')
+    reduced=ai==0 or solve['attempts'][0]['status'] not in ('Solved','AlmostSolved')
+    require(attempt['retry_mode']==('exact_rows' if reduced else 'original') and
+            type(attempt['equilibrate_enable']) is bool and
+            attempt['equilibrate_enable']==(ai==0 or not reduced),'fixed numerical retry policy')
+    if not reduced:
+        require('row_reduction' not in attempt,'original attempt must preserve all rows')
+        return None
+    reduction=attempt['row_reduction']
+    require(set(reduction)=={'selected_rows','omitted_slack'} and
+            reduction['omitted_slack']=='b_minus_Ax','row reduction format')
+    selected=reduction['selected_rows']
+    require(isinstance(selected,list) and all(type(i) is int for i in selected),
+            'row selection integer indices')
+    # Dense exact grouping is deliberately independent of production's sparse
+    # hash map. Each group can contribute only its first minimum-bound row.
+    coefficients,groups=np.unique(A[k:],axis=0,return_inverse=True)
+    expected=list(range(k))
+    for group,row in enumerate(coefficients):
+        members=np.flatnonzero(groups==group)+k
+        tight=int(members[np.argmin(b[members])])
+        if not np.any(row) and b[tight]>=0:continue
+        expected.append(tight)
+    require(selected==sorted(expected),'row reduction must preserve exact tightest constraints')
+    return np.asarray(selected,dtype=int)
+
+
 def certificate(problem,record,target=None):
     solves=record['solves'];require(bool(solves),'missing solver attempts')
     require(solves[0]['phase']=='full','first phase must enforce full investment')
@@ -215,15 +257,31 @@ def certificate(problem,record,target=None):
                         for j in range(len(ptr)-1)),'QP sparse canonical index order')
             mat=sparse.csc_matrix((packed['data'],packed['indices'],packed['indptr']),shape=packed['shape']).toarray()
             close(mat,expected,'independent economic QP '+key,atol=2e-12)
+            if key=='A':original_A=mat
         close(model['q'],q,'QP objective q',atol=2e-12);close(model['b'],b,'QP constraints b',atol=2e-12)
+        original_b=np.asarray(model['b'],float)
         require(model['equality_rows']==k,'QP cone partition');close(model['objective_constant'],constant,'objective constant')
         attempts=solve['attempts'];require(1<=len(attempts)<=2,'numeric retry count')
         verified_status='NUMERICAL_FAILURE'
         for ai,attempt in enumerate(attempts):
             require(attempt['max_iter']==(200 if ai==0 else 400) and
                     attempt['tolerance']==(1e-9 if ai==0 else 1e-10),'same-problem retry parameters')
+            # Exact row identity uses the saved, independently checked original
+            # numeric matrix. The dense A/b above remain the independent economic
+            # coordinates for every KKT/Farkas acceptance calculation below.
+            selected=reduction_rows(solve,attempt,ai,original_A,original_b,k)
             if attempt['status']=='EXCEPTION':continue
             x=np.asarray(attempt['x'],float);z=np.asarray(attempt['z'],float)
+            if selected is not None:
+                slack=np.asarray(attempt['s'],float)
+                require(x.shape==q.shape and z.shape==b.shape and slack.shape==b.shape,
+                        'original coordinate lifted vectors')
+                omitted=np.ones(len(b),dtype=bool);omitted[selected]=False
+                require(np.all(z[omitted]==0),'omitted row dual must be exactly zero')
+                expected_slack=original_b-sparse.csc_matrix(original_A)@x
+                expected_slack[~np.isfinite(expected_slack)]=np.nan
+                require(np.array_equal(slack[omitted],expected_slack[omitted],equal_nan=True),
+                        'omitted row affine slack reconstruction')
             if attempt['status']=='PrimalInfeasible':
                 require(z.shape==b.shape and np.isfinite(z).all() and np.linalg.norm(z)>0,'Farkas vector')
                 normal=z/np.linalg.norm(z);station=float(np.max(np.abs(A.T@normal)))

@@ -200,24 +200,72 @@ def _json_evidence(value):
     return cleaned
 
 
+def _exact_inequality_rows(A, b, equality_rows):
+    """Keep original equalities and only remove provably redundant inequalities.
+
+    No rounding, norm threshold, proportional-row scaling or bound tolerance is
+    used. For identical coefficient rows, the first tightest original row is
+    retained. A constant row is discarded only when it says exactly 0 <= b>=0.
+    The original model remains the only certification coordinate system.
+    """
+    rows = A.tocsr(copy=True)
+    rows.sum_duplicates()
+    rows.eliminate_zeros()
+    rows.sort_indices()
+    tightest = {}
+    for i in range(equality_rows, len(b)):
+        start, end = rows.indptr[i:i+2]
+        if start == end and b[i] >= 0:
+            continue
+        key = (rows.indices[start:end].tobytes(), rows.data[start:end].tobytes())
+        previous = tightest.get(key)
+        if previous is None or b[i] < b[previous]:
+            tightest[key] = i
+    return np.asarray([*range(equality_rows), *sorted(tightest.values())], dtype=int)
+
+
 def solve_qp(model: dict) -> dict:
-    """At most two identical mathematical solves; never relax constraints."""
+    """Exact row subsystem, then one deterministic retry; no relaxed constraints.
+
+    An unverified primal candidate keeps the original tighter retry, needed
+    for minimum-cash KKT accuracy. Failed infeasibility/numerical attempts use
+    exact row reduction without equilibration as the fixed alternative scaling.
+    Solver status selects representation only, never the economic conclusion.
+    """
     attempts = []
     status = 'NUMERICAL_FAILURE'
     for maximum, tolerance in ((200,1e-9),(400,1e-10)):
+        reduce = not attempts or attempts[0]['status'] not in ('Solved','AlmostSolved')
+        mode = 'exact_rows' if reduce else 'original'
+        selected = (_exact_inequality_rows(model['A'], model['b'], model['equality_rows'])
+                    if reduce else np.arange(len(model['b'])))
+        A, b = model['A'][selected].tocsc(), model['b'][selected]
         settings = clarabel.DefaultSettings()
         settings.verbose = False
         settings.max_iter = maximum
         settings.tol_gap_abs = settings.tol_gap_rel = settings.tol_feas = tolerance
-        attempt = dict(max_iter=maximum, tolerance=tolerance)
+        settings.equilibrate_enable = not attempts or not reduce
+        attempt = dict(max_iter=maximum, tolerance=tolerance,
+                       equilibrate_enable=settings.equilibrate_enable, retry_mode=mode)
+        if reduce:
+            attempt['row_reduction'] = dict(selected_rows=selected.tolist(),
+                                           omitted_slack='b_minus_Ax')
         try:
             cones = [clarabel.ZeroConeT(model['equality_rows']),
-                     clarabel.NonnegativeConeT(len(model['b'])-model['equality_rows'])]
+                     clarabel.NonnegativeConeT(len(b)-model['equality_rows'])]
             result = clarabel.DefaultSolver(sparse.triu(model['P'], format='csc'), model['q'],
-                                            model['A'], model['b'], cones, settings).solve()
-            x, z = np.asarray(result.x), np.asarray(result.z)
+                                            A, b, cones, settings).solve()
+            x = np.asarray(result.x)
+            # Duals on omitted rows are exactly zero. Original solver slacks
+            # remain on selected rows; omitted slacks are affine reconstruction.
+            if reduce:
+                z = np.zeros(len(model['b'])); z[selected] = result.z
+                slack = model['b'] - model['A'] @ x
+                slack[selected] = result.s
+            else:
+                z, slack = np.asarray(result.z), np.asarray(result.s)
             attempt.update(status=str(result.status), x=x.tolist(), z=z.tolist(),
-                           s=list(result.s), primal_objective=float(result.obj_val),
+                           s=slack.tolist(), primal_objective=float(result.obj_val),
                            dual_objective=float(result.obj_val_dual),
                            primal_residual=float(result.r_prim), dual_residual=float(result.r_dual),
                            iterations=int(result.iterations))
@@ -236,6 +284,7 @@ def solve_qp(model: dict) -> dict:
             break
     last = attempts[-1]
     return _json_evidence(dict(status=status, x=last.get('x'), z=last.get('z'),
+                numerical_protocol='exact-rows-verified-retry-v1',
                 primal_objective=last.get('primal_objective'), dual_objective=last.get('dual_objective'),
                 primal_residual=last.get('primal_residual'), dual_residual=last.get('dual_residual'),
                 attempts=attempts, phase=model['phase'], cash_bound=model['cash_bound'],
