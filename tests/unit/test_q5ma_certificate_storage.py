@@ -111,6 +111,48 @@ def test_duplicate_metadata_keys_and_mutation_during_read_are_rejected(tmp_path)
     with pytest.raises(ValueError,match='changed during audit'):reader.verify_coverage()
 
 
+@pytest.mark.parametrize('shape',[[2**31,0],[65536,65536,0],[17,0]])
+@pytest.mark.parametrize('nullable',[False,True])
+def test_zero_byte_list_shape_rejected_before_numeric_allocation(tmp_path,monkeypatch,shape,nullable):
+    from cvar_portfolio.q5_multiasset import certificate_storage as codec
+    value={'empty':np.zeros((0,),dtype=np.float64)}
+    if nullable:value['mask']=np.zeros((0,),dtype=bool)
+    path,row=_write(tmp_path,value)
+    record=json.loads(path.read_text(encoding='utf-8'))
+    record['arrays'][0].update(shape=shape,logical='list')
+    if nullable:
+        record['arrays'][0]['null_mask']=1
+        record['arrays'][1].update(shape=shape,logical='mask')
+        del record['payload']['mask']
+    write_json(path,record);row['certificate_sha256']=sha(path)
+    assert record['binary']['nbytes']==0 and all(x<=2**31 for x in shape)
+    def forbidden(*args,**kwargs):
+        pytest.fail('shape validation must reject before frombuffer/reshape/astype/tolist')
+    monkeypatch.setattr(codec.np,'frombuffer',forbidden)
+    with pytest.raises(ValueError,match='certificate list container bound'):
+        CertificateReader(tmp_path).read(row['certificate_ref'],row)
+
+
+@pytest.mark.parametrize('extra',['empty_directory','nested_bin','nested_json','orphan_json'])
+def test_resealed_certificate_orphans_and_subdirectories_rejected(case,extra):
+    from cvar_portfolio.q5_multiasset.audit_inputs import manifest
+    from cvar_portfolio.q5_multiasset.audit_risk import audit_risk
+    root,cfg=case;account=root/'accounts/R2';folder=account/'certificates'
+    if extra=='orphan_json':write_json(folder/'orphan.json',{})
+    else:
+        nested=folder/'nested';nested.mkdir()
+        if extra=='nested_bin':(nested/'orphan.bin').write_bytes(b'unbound')
+        elif extra=='nested_json':write_json(nested/'orphan.json',{})
+    seal(root)
+    assert manifest(root)['scope']=='sealed'  # Outer hashes alone permit the extra evidence.
+    reader=CertificateReader(account)
+    for row in [json.loads(s) for s in (account/'solver.jsonl').read_text(encoding='utf-8').splitlines()]:
+        reader.read(row['certificate_ref'],row)
+    with pytest.raises(ValueError,match='flat files|orphan/missing certificate evidence'):
+        reader.verify_coverage()
+    assert not audit_risk(account,root/'inputs',cfg)['passed']
+
+
 @pytest.mark.parametrize('assets',[1,1000,5226])
 @pytest.mark.parametrize('nonfinite',[False,True])
 def test_disk_bound_covers_six_attempts_and_all_nonfinite_paths(tmp_path,assets,nonfinite):

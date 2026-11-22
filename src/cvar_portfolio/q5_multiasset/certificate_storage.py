@@ -224,6 +224,18 @@ class CertificateReader:
                     size <= info['nbytes']-cursor and item['order'] in ('C','F') and
                     item['logical'] in ('list','ndarray','scalar','python_float','mask'),
                     'certificate array byte bounds/layout')
+            if item['logical'] == 'list':
+                # tolist creates a container at every non-leaf prefix, even
+                # when a later zero dimension makes the binary payload empty.
+                # Bound that work before frombuffer/reshape/astype/tolist. All
+                # positive shapes satisfy this bound; zero-element lists get
+                # at most rank+1 containers rather than an unbounded prefix.
+                prefix, containers = 1, 1
+                for dim in dims[:-1]:
+                    prefix *= dim
+                    containers += prefix
+                require(containers <= (math.prod(dims)+1)*(len(dims)+1),
+                        'certificate list container bound')
             cursor += size
         require(cursor == info['nbytes'], 'certificate binary coverage')
         used = set()
@@ -293,8 +305,10 @@ class CertificateReader:
         return result
 
     def verify_coverage(self):
-        actual = {p.resolve() for p in (self.account/'certificates').iterdir()
-                  if p.is_file() and p.suffix != '.json'}
-        require(actual == self.binary_files, 'orphan/missing certificate binary evidence')
+        entries = list((self.account/'certificates').iterdir())
+        require(all(p.is_file() for p in entries), 'certificate evidence requires flat files')
+        actual = {p.resolve() for p in entries}
+        require(len(actual) == len(entries) and actual == set(self.digests),
+                'orphan/missing certificate evidence')
         for path, digest in self.digests.items():
             require(sha(path) == digest, 'certificate changed during audit')
