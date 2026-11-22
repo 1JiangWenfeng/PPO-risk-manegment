@@ -13,6 +13,7 @@ from scipy import sparse
 from .audit_inputs import (PROBS,require,close,read_json,lines,manifest,contained,
                            checked_call,verify_scores,verify_states,fingerprint,evidence_kind)
 from .audit_accounts import reconstruct,verify_dict,scalar_text
+from .window_reader import WindowStoreReader
 
 ACTIVE={'T':(False,True,False),'G':(False,False,True),'S':(True,False,False),
         'B0':(True,True,False),'B1':(True,True,False),'R0':(True,True,True),
@@ -62,7 +63,8 @@ def window(data,day,codes):
 
 
 def load_window(path,data,day,codes=None):
-    with np.load(path,allow_pickle=False) as f:s={k:f[k] for k in f.files}
+    reader=data.setdefault('_window_store_reader',WindowStoreReader(data['root']))
+    s=reader.snapshot(path)
     got=list(map(str,s['codes']))
     if codes is not None:require(got==list(codes),'risk code membership '+str(path))
     start,end,r,p=window(data,day,got)
@@ -296,7 +298,8 @@ def audit_risk(account: Path, inputs: Path, cfg: dict) -> dict:
         scores=verify_scores(data,cfg);states=verify_states(data);budget=calibration(data,cfg)
         arm=status['arm'];active=ACTIVE[arm];treasury='CBA00621' if arm=='B0' else '511010.SH'
         needed=({treasury} if active[1] else set())|({'518880.SH'} if active[2] else set())
-        byday={t['signal_date']:t for t in targets}
+        from .audit_stream import JsonRecords, JsonByKey
+        byday=JsonByKey(targets,'signal_date')
         monitor=pd.read_csv(account_path/'monitor.csv',float_precision='round_trip')
         events=pd.read_csv(account_path/'events.csv',float_precision='round_trip')
         require(not monitor.date.duplicated().any() and not events.date.duplicated().any(),'duplicate risk/event date')
@@ -304,8 +307,8 @@ def audit_risk(account: Path, inputs: Path, cfg: dict) -> dict:
         require(monitor.date.tolist()==expected,'monitor calendar coverage')
         require(status['last_monitor_date']==expected[-1],'last monitor date must cover the last booked day')
         require(set(events.date)<=set(monitor.date),'orphan event row')
-        solvers=lines(account_path/'solver.jsonl');require(len({x['date'] for x in solvers})==len(solvers),'duplicate solver date')
-        solverby={x['date']:x for x in solvers}
+        solvers=JsonRecords(account_path/'solver.jsonl')
+        solverby=JsonByKey(solvers,'date')
         q={};base=None;episode=None;refs=set();current_breaches=frozen_breaches=0;cap_breaches=0
         for row in monitor.itertuples(index=False):
             day=int(row.date);state=holdings[day];weights=state['weights']
@@ -325,9 +328,9 @@ def audit_risk(account: Path, inputs: Path, cfg: dict) -> dict:
                 frozen=load_window(contained(account_path,post),data,order['signal_date'])
                 require(str(frozen['timing'])=='posttrade_frozen' and str(frozen['order_risk_ref'])==order['risk_ref']
                         and str(frozen['order_id'])==fingerprint(order),'frozen decision identity')
-                with np.load(contained(account_path,order['risk_ref']),allow_pickle=False) as archived:
-                    for key in ('codes','start_dates','end_dates','returns','probabilities'):
-                        require(np.array_equal(frozen[key],archived[key]),'frozen risk changed after decision')
+                archived=data['_window_store_reader'].snapshot(contained(account_path,order['risk_ref']))
+                for key in ('codes','start_dates','end_dates','returns','probabilities'):
+                    require(np.array_equal(frozen[key],archived[key]),'frozen risk changed after decision')
                 close(frozen['budget'],budget,'frozen budget')
                 require(set(weights)<=set(map(str,frozen['codes'])),'frozen window omitted holdings')
                 close(frozen['actual_weights'],[weights.get(str(c),0) for c in frozen['codes']],'post-fee actual weights')
@@ -375,7 +378,8 @@ def audit_risk(account: Path, inputs: Path, cfg: dict) -> dict:
                 require(str(rs['timing'])=='order_decision','order risk timing')
                 close(rs['budget'],budget,'decision archived budget')
                 close(rs['actual_weights'],[weights.get(c,0) for c in codes],'decision actual weights')
-                problem_record=read_json(contained(account_path,problemref));snapshot=problem_record['snapshot']
+                problem_record=data['_window_store_reader'].problem(read_json(contained(account_path,problemref)))
+                snapshot=problem_record['snapshot']
                 require(problem_record['date']==day and problem_record['arm']==arm and problem_record['risk_ref']==riskref,'problem provenance')
                 require(snapshot['date']==day and snapshot['q']==q and snapshot['active_categories']==list(active),'snapshot deterministic q/categories')
                 close(snapshot['base'],base,'snapshot inverse volatility base')
@@ -440,6 +444,7 @@ def audit_risk(account: Path, inputs: Path, cfg: dict) -> dict:
         for folder in ('problems','certificates'):
             require({p.name for p in (account_path/folder).glob('*.json')}==
                     {str(day)+'.json' for day in solverby},'orphan/missing '+folder+' record')
+        data['_window_store_reader'].verify_unchanged()
         return dict(execution_completed=status['status']=='completed',current_cvar_breaches=int(current_breaches),
             frozen_cvar_breaches=int(frozen_breaches),actual_cap_breaches=int(cap_breaches),
             risk_coverage_complete=True,

@@ -25,6 +25,7 @@ from .monitor import observe_event, decision_reason
 from .regime import conditional_probabilities
 from .risk import inverse_vol, weighted_cvar
 from .sources import load_reference
+from .window_storage import WindowStoreWriter, problem_evidence
 
 
 _ACTIVE = {'T': (False, True, False), 'G': (False, False, True),
@@ -122,11 +123,15 @@ def _base(window, q, active, treasury):
     return result
 
 
-def _save_window(root, ref, window, timing, budget, weights, **extra):
+def _save_window(root, ref, window, timing, budget, weights, *, storage=None, **extra):
     payload = dict(schema_version=np.array(1), timing=np.array(timing), budget=np.array(budget),
         codes=np.asarray(window.codes), start_dates=window.start_dates, end_dates=window.end_dates,
-        returns=window.returns, probabilities=window.probabilities,
+        probabilities=window.probabilities,
         actual_weights=np.array([weights.get(c, 0.) for c in window.codes]))
+    if storage is None:
+        payload['returns'] = window.returns
+    else:
+        payload['returns_descriptor'] = np.array(_json(storage.descriptor(window)))
     payload.update(extra)
     np.savez_compressed(root / ref, **payload)
 
@@ -200,6 +205,7 @@ def run_account(arm: str, panel: MarketPanel, signals: SignalPanel, states: pd.D
     writer = _Evidence(root)
     day, observation = None, None
     try:
+        storage = WindowStoreWriter.for_account(root)
         if reference is None:
             repo = Path(__file__).resolve().parents[3]
             manifest = repo / cfg['sources']['q5_manifest']['path']
@@ -248,6 +254,7 @@ def run_account(arm: str, panel: MarketPanel, signals: SignalPanel, states: pd.D
                 order_risk = _risk(frozen_window, weights, cfg['alpha'])
                 order_ref = f'posttrade-risk/{day}.npz'
                 _save_window(root, order_ref, frozen_window, 'posttrade_frozen', budget, weights,
+                             storage=storage,
                              order_risk_ref=np.array(pending.risk_ref), order_id=np.array(fingerprint(asdict(pending))))
             pending = None
             equity_cap, single_cap = _state_caps(states, day, arm)
@@ -260,7 +267,7 @@ def run_account(arm: str, panel: MarketPanel, signals: SignalPanel, states: pd.D
             window = window_at(panel, int(row), codes, p)
             risk = _risk(window, weights, cfg['alpha'])
             monitor_ref = f'monitor-risk/{day}.npz'
-            _save_window(root, monitor_ref, window, 'current_monitor', budget, weights)
+            _save_window(root, monitor_ref, window, 'current_monitor', budget, weights, storage=storage)
             event = observe_event(event, day, None if order_risk is None else order_risk-budget,
                                   risk-budget, cfg['risk_tolerance'])
             reason = decision_reason(arm, refresh, event)
@@ -284,7 +291,7 @@ def run_account(arm: str, panel: MarketPanel, signals: SignalPanel, states: pd.D
                     can_sell={c: sells[c] for c in codes}, equity_cap=equity_cap,
                     single_cap=single_cap, budget=budget if arm in ('R1', 'R2') else None)
                 _save_window(root, risk_ref, window, 'order_decision', budget, weights,
-                             fixed=np.zeros(len(codes)))
+                             storage=storage, fixed=np.zeros(len(codes)))
                 # Save decision inputs before adapter/solver: failure must remain reconstructible.
                 problem_record = dict(schema_version=1, date=day, arm=arm, snapshot=snapshot,
                     state=asdict(state), risk_ref=risk_ref, problem=None)
@@ -294,10 +301,10 @@ def run_account(arm: str, panel: MarketPanel, signals: SignalPanel, states: pd.D
                         result = _pure_result(window, q, arm, treasury)
                     else:
                         problem = make_problem(snapshot, window, state, cfg, arm)
-                        problem_record['problem'] = {k: v.tolist() if isinstance(v, np.ndarray) else v
-                                                     for k, v in asdict(problem).items()}
+                        problem_record['problem'] = problem_evidence(problem, window, storage)
                         atomic_json(root / problem_ref, problem_record)
                         _save_window(root, risk_ref, window, 'order_decision', budget, weights,
+                            storage=storage,
                             fixed=problem.fixed, mapping=problem.mapping, lower=problem.lower,
                             upper=problem.upper, base=problem.base,
                             equity_cap=np.array(problem.equity_cap), single_cap=np.array(problem.single_cap),
@@ -332,6 +339,8 @@ def run_account(arm: str, panel: MarketPanel, signals: SignalPanel, states: pd.D
             observation = None
             writer.flush()
             atomic_json(root / 'status.json', status)
+        if storage is not None:
+            storage.verify_unchanged()
         status['status'] = 'completed'
     except Exception as error:
         if observation is not None:
