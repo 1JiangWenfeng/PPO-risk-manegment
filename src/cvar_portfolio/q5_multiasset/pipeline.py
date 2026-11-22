@@ -220,53 +220,69 @@ def _capacity(path):
     else:
         import psutil
         info = psutil.virtual_memory(); total, available = int(info.total), int(info.available)
+    # The stage bound is a whole-process peak, whereas available excludes
+    # pages this very process already owns. Credit only physically resident,
+    # private pages (USS), never shared RSS, private commit or a pagefile.
+    # If the platform cannot establish USS, keep the conservative zero credit.
+    resident = 0
+    try:
+        import psutil
+        info = psutil.Process().memory_full_info()
+        resident = max(0, min(int(getattr(info, 'uss', 0)), int(info.rss)))
+    except ImportError:
+        pass
+    except (OSError, NotImplementedError, psutil.Error):
+        pass
     return dict(physical_total_bytes=total, physical_available_bytes=available,
+                current_private_resident_bytes=resident,
                 disk_free_bytes=shutil.disk_usage(path).free)
 
 
-def _resource_estimate(cfg, bound, out):
+def _resource_estimate(cfg, bound, out, phase='preflight'):
     import polars as pl
     import pyarrow.parquet as pq
+    from .resource_model import stage_bounds, account_storage, GiB, PROFILE
     capacity = _capacity(out)
     _require(capacity['physical_available_bytes'] >= 256*1024**2,
              'resource precheck: less than 256 MiB physical RAM for bounded index scan', 'RESOURCE_BLOCKED')
     path = Path(bound['sources']['stocks']['path'])
     metadata = pq.read_metadata(path)
-    # Index-only streaming aggregation; no OHLC, labels, factors or models.
     scan = pl.scan_parquet(path).filter(pl.col('trade_date').cast(pl.Int64) <= int(cfg['end'].replace('-', '')))
     axes = scan.select(pl.col('trade_date').n_unique().alias('days'),
                        pl.col('ts_code').n_unique().alias('stocks'), pl.len().alias('rows')).collect(engine='streaming').row(0)
-    days, stocks, rows = map(int, axes); cells = days*stocks; rectangle = days*(stocks+4)
+    days, stocks, rows = map(int, axes)
     _require(days > 252 and stocks > 0, 'resource estimate lacks full market axes')
-    # Source has nine float64 quotes. T02 defensively copies quotes/evidence,
-    # masks/panel and metadata; use 64 double-equivalent arrays for that peak.
-    market = cells*8*64
-    # Original 91-factor engine includes at most 91 cached/derived full arrays;
-    # double that for intermediates, plus mapped extra-factor pages and scores.
-    inference = market + cells*8*(2*91+50)
-    # Independent audit materializes rectangular pandas object/string tables,
-    # groups, pivots and derived arrays. 2KiB/cell is the conservative budget.
-    audit = rectangle*2048
-    account = rectangle*8*30
-    overhead = 1024**3
-    peak = int(max(market, inference, audit, account)*1.25+overhead)
-    # Uncompressed long-table allowance + original factor mmap + eight daily
-    # solver/risk journals (including retry matrices); no compression credit.
-    disk = int(rectangle*2048 + cells*8*50 + days*8*4*1024**2)
-    return dict(**capacity, source_metadata_rows=metadata.num_rows, scanned_rows=rows,
-                days=days, stocks=stocks, rectangular_cells=rectangle,
+    estimates = stage_bounds(days, stocks,
+        measured_peak=max(PROFILE['core_peak_rss_bytes'], PROFILE['core_peak_private_bytes']),
+        measured_cells=PROFILE['days']*PROFILE['stocks'])
+    account = {}
+    if phase == 'run':
+        dates = pd.read_csv(Path(out)/'inputs/calendar.csv').date.to_numpy(np.int64)
+        account = account_storage(out, cfg, dates, stocks)
+        peak = int(max(estimates['independent_audit_peak_bytes'], estimates['account_peak_bytes'],
+                       account['report_peak_bytes'])*1.25)
+        disk = int((account['scenario_disk_bytes']+account['journal_disk_bytes'])*1.25+GiB)
+    else:
+        peak = int(max(estimates[k] for k in ('market_peak_bytes','inference_peak_bytes',
+                                             'prepare_audit_peak_bytes','account_peak_bytes'))*1.25)
+        disk = int(estimates['shared_disk_bytes']*1.25+GiB)
+    additional_peak = max(0, peak-capacity.get('current_private_resident_bytes', 0))
+    return dict(**capacity, **estimates, **account, source_metadata_rows=metadata.num_rows,
+                scanned_rows=rows, days=days, stocks=stocks, rectangular_cells=days*(stocks+4),
+                phase=phase, measurement_profile=PROFILE,
                 index_read_columns=['trade_date','ts_code'], cutoff=cfg['end'],
-                market_peak_bytes=market, inference_peak_bytes=inference,
-                independent_audit_peak_bytes=audit, account_peak_bytes=account,
                 estimated_peak_bytes=peak, estimated_disk_bytes=disk,
-                method='max(stage peaks) * 1.25 + 1GiB; release alpha/market before independent audits; physical RAM only',
-                passed=bool(peak <= capacity['physical_available_bytes'] and disk <= capacity['disk_free_bytes']))
+                estimated_additional_peak_bytes=additional_peak,
+                method='streamed stage bounds and full-shape measured peak; 25% safety reserve; physical RAM only, subtract this process current USS once; run disk rechecked against cumulative full Q5 union',
+                disk_scope='remaining account/audit/report outputs' if phase=='run' else 'shared preparation; account gate repeated before execution',
+                passed=bool(additional_peak <= capacity['physical_available_bytes'] and disk <= capacity['disk_free_bytes']))
 
 
 def _resource_gate(root, cfg, bound, phase):
-    estimate = _resource_estimate(cfg, bound, root)
+    estimate = _resource_estimate(cfg, bound, root, phase)
     _atomic_json(root/f'resources-{phase}.json', estimate)
     _require(estimate['passed'], f"resource blocked: peak={estimate['estimated_peak_bytes']} bytes, "
+             f"additional_peak={estimate.get('estimated_additional_peak_bytes', estimate['estimated_peak_bytes'])} bytes, "
              f"physical_available={estimate['physical_available_bytes']} bytes, "
              f"disk_required={estimate['estimated_disk_bytes']} bytes, disk_free={estimate['disk_free_bytes']} bytes", 'RESOURCE_BLOCKED')
 
@@ -345,6 +361,8 @@ def _persist_shared(root, cfg, panel, original, signals, rows, states, fits, poi
     n = len(codes); stock_columns = {c: i for i,c in enumerate(stock['codes'])}
     etf_columns = {c: i for i,c in enumerate(etf['codes'])}; etf_rows = {int(d): i for i,d in enumerate(etf['dates'])}
     descriptors = panel.metadata['instruments']
+    destinations = {code: i for i, code in enumerate(codes)}
+    stock_dest = [destinations[c] for c in stock['codes']]
     def prices():
         for i,d in enumerate(ds):
             yield pd.DataFrame({'date': np.repeat(d,n), 'code': codes, 'class': panel.classes,
@@ -358,16 +376,15 @@ def _persist_shared(root, cfg, panel, original, signals, rows, states, fits, poi
             for name in ('open','high','low','close','volume','amt','pct_chg','direction','reason_bits','volume_lots','amount_cny'):
                 frame[name] = np.nan
             frame['tradable'] = pd.array([None]*n, dtype='boolean')
-            for j,c in enumerate(codes):
-                if c in stock_columns:
-                    k = stock_columns[c]
-                    for name in ('open','high','low','close','volume','amt','pct_chg','direction'):
-                        frame.loc[j,name] = stock[name][i,k]
-                    frame.loc[j,'reason_bits'] = stock['reason'][i,k]
-                elif c in etf_columns and int(d) in etf_rows:
-                    k, r = etf_columns[c], etf_rows[int(d)]
+            for name in ('open','high','low','close','volume','amt','pct_chg','direction'):
+                frame.loc[stock_dest,name] = stock[name][i]
+            frame.loc[stock_dest,'reason_bits'] = stock['reason'][i]
+            if int(d) in etf_rows:
+                r=etf_rows[int(d)]
+                for c,k in etf_columns.items():
+                    j=destinations[c]
                     for name in ('tradable','volume_lots','amount_cny'):
-                        frame.loc[j,name] = etf[name][r,k]
+                        frame.loc[j,name]=etf[name][r,k]
             yield frame
     cache = root/'alpha/frozen_alpha'
     models = {name: np.load(cache/(name+'.npy'), mmap_mode='r', allow_pickle=False) for name in ('LightGBM','XGBoost','MLP')}
@@ -443,17 +460,20 @@ def prepare(out: Path) -> dict:
             bound = read_json(out/'source_manifest.json')
             _resource_gate(out, cfg, bound, 'prepare')
             reference = load_reference(Path(bound['bundle']['path']))
-            panel, original = load_market(cfg, bound)
+            panel, original = load_market(cfg, bound, scratch=out/'market-cache')
             rows = np.arange(original['first'], len(panel.dates), dtype=np.int64)
             raw = _infer_atomic(reference, original, rows, out)
             stock_cols = [panel.codes.index(c) for c in original['codes']]
             risk = panel.metadata['risk_eligible'][np.ix_(rows,stock_cols)]
             etf_cols = [panel.codes.index(c) for c in ('511010.SH','518880.SH')]
             ready = risk.any(axis=1) & panel.metadata['risk_eligible'][np.ix_(rows,etf_cols)].all(axis=1)
-            signals = build_signals(reference, raw, rows, panel.dates, original['codes'], risk, membership_ready=ready)
+            signals = build_signals(reference, raw, rows, panel.dates, original['codes'], risk,
+                                    membership_ready=ready, scratch=out/'signals-cache')
             states, fits = build_states(reference, original)
             _, points = calibrate(panel, states, cfg, reference)
             _persist_shared(out,cfg,panel,original,signals,rows,states,fits,points)
+            from .window_storage import prepare_window_store
+            prepare_window_store(out, panel)
             del raw, original, panel, signals, states, fits, points, risk
             gc.collect()
             _snapshot(out, pending=True)
@@ -472,17 +492,32 @@ def _load_prepared(root):
     """One shared market copy; original factors are never rerun by run phase."""
     inp = root/'inputs'; schema = read_json(inp/'schema.json')
     ds = np.asarray(schema['dates'], dtype=np.int64); codes = tuple(schema['codes']); shape = (len(ds),len(codes))
-    prices = pd.read_parquet(inp/'prices.parquet', columns=['class','research_price'])
-    quotes = pd.read_parquet(inp/'quote_status.parquet', columns=['can_buy','can_sell'])
-    panel = MarketPanel(ds,codes,tuple(prices['class'].iloc[:len(codes)]),
-                        prices.research_price.to_numpy().reshape(shape),
-                        quotes.can_buy.to_numpy().reshape(shape),quotes.can_sell.to_numpy().reshape(shape),{})
-    del prices, quotes
-    scores = pd.read_parquet(inp/'scores.parquet', columns=['date','raw_score','ema_score','risk_eligible','rank','q5_weight'])
-    stock = tuple(schema['stock_codes']); signal_ds = scores.date.unique(); shape = (len(signal_ds),len(stock))
-    sig = SignalPanel(signal_ds,stock,*(scores[c].to_numpy().reshape(shape)
-                      for c in ('raw_score','ema_score','risk_eligible','rank','q5_weight')))
-    return panel, sig, pd.read_parquet(inp/'states.parquet'), float(read_json(root/'calibration/budget.json')['budget'])
+    from .audit_stream import rectangular_days
+    price_values=np.empty(shape); buy=np.empty(shape,bool); sell=np.empty(shape,bool)
+    classes=None
+    for i,(_,frame) in enumerate(rectangular_days(inp/'prices.parquet',codes,ds,
+            ['date','code','class','research_price'])):
+        price_values[i]=frame.research_price
+        if classes is None:classes=tuple(frame['class'])
+        _require(tuple(frame['class'])==classes,'prepared asset class drift')
+    for i,(_,frame) in enumerate(rectangular_days(inp/'quote_status.parquet',codes,ds,
+            ['date','code','can_buy','can_sell'])):
+        buy[i]=frame.can_buy;sell[i]=frame.can_sell
+    panel=MarketPanel(ds,codes,classes,price_values,buy,sell,{})
+    del price_values,buy,sell
+    import pyarrow.parquet as pq
+    stock=tuple(schema['stock_codes']);n=len(stock)
+    total=pq.ParquetFile(inp/'scores.parquet').metadata.num_rows
+    _require(total%n==0,'prepared score rectangle')
+    fields=('raw_score','ema_score','risk_eligible','rank','q5_weight')
+    arrays={k:np.empty((total//n,n),bool if k=='risk_eligible' else float) for k in fields}
+    signal_ds=[]
+    for i,(day,frame) in enumerate(rectangular_days(inp/'scores.parquet',stock,columns=['date','code',*fields])):
+        signal_ds.append(day)
+        for k in fields:arrays[k][i]=frame[k]
+    sig=SignalPanel(np.asarray(signal_ds,dtype=np.int64),stock,*(arrays[k] for k in fields))
+    return panel,sig,pd.read_parquet(inp/'states.parquet'),float(read_json(root/'calibration/budget.json')['budget'])
+
 
 
 def _audit_all(root, cfg, *, persist):

@@ -185,6 +185,16 @@ def sources(root,cfg):
 
 
 def read_inputs(folder,cfg):
+    # Small engineering fixtures retain the dense reference path. The threshold
+    # bounds the rectangle (not the stock universe or research history).
+    schema=read_json(Path(folder)/'schema.json')
+    if len(schema['dates'])*len(schema['codes']) <= 262144:
+        return _read_inputs_dense(folder,cfg)
+    from .audit_stream import read_inputs_stream
+    return read_inputs_stream(folder,cfg)
+
+
+def _read_inputs_dense(folder,cfg):
     folder=Path(folder);schema=read_json(folder/'schema.json')
     require(schema['schema_version']==1,'input schema version')
     kind=schema['evidence_kind']
@@ -286,6 +296,13 @@ def verify_quotes(data):
 
 
 def verify_scores(data,cfg):
+    if data.get('streaming'):
+        from .audit_stream import verify_scores_stream
+        return verify_scores_stream(data,cfg)
+    return _verify_scores_dense(data,cfg)
+
+
+def _verify_scores_dense(data,cfg):
     f=data['tables']['scores.parquet'];stock=data['schema']['stock_codes']
     require(stock==sorted(set(stock)) and all(data['classes'][c]=='stock' for c in stock),'score stock axes')
     ds=f.date.unique(); axis=pd.MultiIndex.from_product([ds,stock],names=['date','code'])

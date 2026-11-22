@@ -152,7 +152,7 @@ def test_interrupted_prepare_leaves_failure(isolated,monkeypatch):
     root,repo,*_=isolated
     p.preflight(repo/'configs/q5-stock-bond-gold.json',root)
     monkeypatch.setattr(p,'load_reference',lambda *args:object())
-    def interrupted(*args):raise KeyboardInterrupt()
+    def interrupted(*args,**kwargs):raise KeyboardInterrupt()
     monkeypatch.setattr(p,'load_market',interrupted)
     with pytest.raises(KeyboardInterrupt):p.prepare(root)
     assert p.read_json(root/'status.json')['status']=='failed'
@@ -165,13 +165,28 @@ def test_physical_resource_estimate_small_index_only(tmp_path,monkeypatch):
     pd.DataFrame({'trade_date':np.repeat(dates,2),'ts_code':['a','b']*len(dates),
                   'close':np.ones(len(dates)*2)}).to_parquet(path,index=False)
     monkeypatch.setattr(p,'_capacity',lambda root:dict(physical_total_bytes=16*1024**3,
-        physical_available_bytes=2*1024**3,disk_free_bytes=100*1024**3))
+        physical_available_bytes=8*1024**3,disk_free_bytes=100*1024**3))
     result=p._resource_estimate({'end':'2026-09-30'},{'sources':{'stocks':{'path':str(path)}}},tmp_path)
     assert result['days']==300 and result['stocks']==2
     assert result['index_read_columns']==['trade_date','ts_code']
     assert result['estimated_peak_bytes']==int(max(result[k] for k in
-        ('market_peak_bytes','inference_peak_bytes','independent_audit_peak_bytes','account_peak_bytes'))*1.25+1024**3)
+        ('market_peak_bytes','inference_peak_bytes','prepare_audit_peak_bytes','account_peak_bytes'))*1.25)
     assert result['passed']
+    assert result['phase']=='preflight' and 'shared preparation' in result['disk_scope']
+    monkeypatch.setattr(p,'_capacity',lambda root:dict(physical_total_bytes=16*1024**3,
+        physical_available_bytes=512*1024**2,disk_free_bytes=100*1024**3))
+    assert not p._resource_estimate({'end':'2026-09-30'},{'sources':{'stocks':{'path':str(path)}}},tmp_path)['passed']
+    # Whole-process peaks must not charge the same owned physical pages twice.
+    # Pagefile/private commit are deliberately not accepted as resident credit.
+    peak=result['estimated_peak_bytes']
+    capacity=dict(physical_total_bytes=16*1024**3,physical_available_bytes=peak-100*1024**2,
+                  disk_free_bytes=100*1024**3,private_commit_bytes=10*1024**3)
+    monkeypatch.setattr(p,'_capacity',lambda root:capacity)
+    assert not p._resource_estimate({'end':'2026-09-30'},{'sources':{'stocks':{'path':str(path)}}},tmp_path)['passed']
+    capacity['current_private_resident_bytes']=200*1024**2
+    credited=p._resource_estimate({'end':'2026-09-30'},{'sources':{'stocks':{'path':str(path)}}},tmp_path)
+    assert credited['passed'] and credited['estimated_peak_bytes']==peak
+    assert credited['estimated_additional_peak_bytes']==peak-200*1024**2
 
 
 @pytest.fixture(scope='module')
@@ -446,7 +461,7 @@ def test_prepare_wires_full_axes_and_explicit_joint_readiness(isolated,monkeypat
         return np.ones_like(scores),np.ones_like(scores)
     ref=SimpleNamespace(model=SimpleNamespace(q5_panel=q5))
     monkeypatch.setattr(p,'load_reference',lambda path:ref)
-    monkeypatch.setattr(p,'load_market',lambda config,bound:(panel,original))
+    monkeypatch.setattr(p,'load_market',lambda config,bound,**kwargs:(panel,original))
     def infer(reference,inputs,rows,scratch):
         assert reference is ref and inputs is original
         assert rows.tolist()==list(range(240,400)) and scratch.parent==root and scratch.name.startswith('alpha-stage-')
@@ -465,12 +480,16 @@ def test_prepare_wires_full_axes_and_explicit_joint_readiness(isolated,monkeypat
         assert not sig.q5[:12].any() and np.all(sig.q5[12:]==1)
         p._atomic_json(out/'inputs/schema.json',{'evidence_kind':'bound_research'})
         p._atomic_json(out/'calibration/budget.json',{'budget':.02})
+        pd.DataFrame({'date':np.repeat(dates,len(codes)),
+                      'code':list(codes)*len(dates),
+                      'research_price':panel.prices.ravel()}).to_parquet(out/'inputs/prices.parquet',index=False)
         called.append('persist')
     monkeypatch.setattr(p,'_persist_shared',persist)
     monkeypatch.setattr(p,'audit_inputs',lambda out:dict(passed=True,evidence_kind='bound_research'))
     assert p.prepare(root)['status']=='prepared'
     assert called==['infer','persist']
     assert (root/'alpha/frozen_alpha/raw_score.npy').is_file()
+    np.testing.assert_array_equal(np.load(root/'inputs/risk-window-store/prices.npy'),panel.prices)
     assert not list(root.glob('alpha-stage-*'))
     assert p.prepare(root)['status']=='prepared'
     assert called==['infer','persist']  # No repeated inference or calibration.

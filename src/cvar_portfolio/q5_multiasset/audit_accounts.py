@@ -9,6 +9,7 @@ import pandas as pd
 
 from .audit_inputs import (require,close,read_json,lines,manifest,read_inputs,
                            checked_call,fingerprint,evidence_kind)
+from .audit_stream import JsonRecords, JsonByKey, RebuiltHoldings, AccountDayCursor
 
 
 def trunc(value,step):
@@ -76,7 +77,7 @@ def reconstruct(account,inputs,cfg):
     require(not any(status[k] for k in ('data_certified','promotion_allowed','live_execution')),'research status flags')
     schema=read_json(account/'schema.json')
     frames={}
-    for name in ('ledger','orders','fills','positions'):
+    for name in ('ledger',):
         file=name+('.parquet' if name=='positions' else '.csv')
         f=pd.read_parquet(account/file) if name=='positions' else pd.read_csv(account/file,float_precision='round_trip')
         fields=schema['tables'][file];keys=fields['sort_keys']
@@ -98,12 +99,12 @@ def reconstruct(account,inputs,cfg):
     require(initial['date']==int(dates[np.searchsorted(dates,planned[0])-1]) and not initial['units'],'initial date/holdings')
     close([initial['cash'],initial['previous_nav']],[cfg['initial_cash']]*2,'initial cash')
     cash=initial['cash'];units={};previous=initial['previous_nav'];fee=cfg['cost_per_side'];step=cfg['unit_step']
-    targets=lines(account/'targets.jsonl')
+    targets=JsonRecords(account/'targets.jsonl')
     require([t['signal_date'] for t in targets]==sorted(set(t['signal_date'] for t in targets)),'target date order')
-    byday={t['signal_date']:t for t in targets};pending=None;rebuilt={}
-    orders=frames['orders'];fills=frames['fills']
-    require(set(orders.date)<=set(ledger.date) and set(fills.date)<=set(ledger.date),'orphan execution date')
-    require(set(frames['positions'].date)<=set(ledger.date),'orphan position date')
+    byday=JsonByKey(targets,'signal_date');pending=None
+    rebuilt=RebuiltHoldings(directory=account.resolve().parent.parent.parent)
+    cursors={name:AccountDayCursor(account/file,schema['tables'][file],ledger.date)
+             for name,file in [('orders','orders.csv'),('fills','fills.csv'),('positions','positions.parquet')]}
     require(set(byday)<=set(ledger.date),'target outside ledger')
     for row in ledger.itertuples(index=False):
         day=int(row.date);idx=int(np.searchsorted(dates,day))
@@ -149,7 +150,8 @@ def reconstruct(account,inputs,cfg):
               [previous,pre,nav,cash,fees],'independent ledger '+str(day),atol=1e-6)
         close([row.daily_return,row.buy_scale],[nav/previous-1,scale],'daily return/funding scale')
         close(nav,pre-fees,'cash/NAV conservation',atol=1e-6)
-        dayorders=orders[orders.date==day].set_index('code')
+        orders=cursors['orders'].at(day);fills=cursors['fills'].at(day);positions=cursors['positions'].at(day)
+        dayorders=orders.set_index('code')
         require(set(dayorders.index)==set(request),'request coverage')
         for c,q in request.items():
             r=dayorders.loc[c];filled=actual[c];why=reasons[c] or ['full_fill']
@@ -164,10 +166,10 @@ def reconstruct(account,inputs,cfg):
             require(r.can_buy==flags.loc[c,'can_buy'] and r.can_sell==flags.loc[c,'can_sell'],'execution flags')
             require(r.reason==why[0] and json.loads(r.reasons)==why,'execution reason')
             require(r.side==('buy' if q>0 else 'sell'),'execution side')
-        actual_fills=fills[fills.date==day].reset_index(drop=True)
-        expected_fills=orders[(orders.date==day)&(orders.filled_delta!=0)].reset_index(drop=True)
-        require(actual_fills.equals(expected_fills),'fills not exact nonzero request subset')
-        pos=frames['positions'][frames['positions'].date==day].set_index('code')
+        actual_fills=fills.reset_index(drop=True)
+        expected_fills=orders[orders.filled_delta!=0].reset_index(drop=True)
+        require((actual_fills.empty and expected_fills.empty) or actual_fills.equals(expected_fills),'fills not exact nonzero request subset')
+        pos=positions.set_index('code')
         positive={c:u for c,u in units.items() if u>0}
         require(set(pos.index)==set(positive),'positions dropped/added held asset')
         for c,u in positive.items():
@@ -197,6 +199,7 @@ def reconstruct(account,inputs,cfg):
                 require(t['execution_date']==int(dates[idx+1]) and t['order_id']==fingerprint(expected_order),'target ID/date')
                 require(t['outcome']==('scheduled' if delta else 'no_trade_needed'),'target outcome')
                 pending=expected_order
+    for cursor in cursors.values():cursor.finish()
     last=read_json(account/'last_state.json')
     require(last['date']==int(ledger.date.iloc[-1]),'last state date')
     verify_dict(last['units'],units,'last actual units')

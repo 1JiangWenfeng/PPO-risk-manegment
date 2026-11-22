@@ -343,7 +343,7 @@ def build_report(run: Path, out: Path) -> dict:
                    data_certified=False,promotion_allowed=False,live_execution=False,
                    expected_dates=expected,accounts={},limitations=list(LIMITATIONS))
     annual,views,frames = [],{},{}
-    account_payloads=tempfile.TemporaryDirectory(prefix='q5-report-accounts-')
+    account_payloads=tempfile.TemporaryDirectory(prefix='q5-report-accounts-',dir=run.parent)
     for arm in cfg['arms']:
         require(arm in ('T','G','S','B0','B1','R0','R1','R2'), 'unknown account arm')
         folder = run/'accounts'/arm
