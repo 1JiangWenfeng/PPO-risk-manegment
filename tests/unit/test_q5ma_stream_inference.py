@@ -11,7 +11,7 @@ from cvar_portfolio.q5_multiasset.contracts import MarketPanel
 from cvar_portfolio.q5_multiasset.market import _mapped_quotes, _mapped_prepared
 from cvar_portfolio.q5_multiasset.sources import load_reference
 from cvar_portfolio.q5_multiasset.signals import build_signals
-from cvar_portfolio.q5_multiasset.streaming_inference import streaming_engine, stream_model_scores
+from cvar_portfolio.q5_multiasset.streaming_inference import streaming_engine, stream_model_scores, predict_factor_rows
 from cvar_portfolio.q5_multiasset.streaming_storage import readonly_mapping, save_array
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -97,6 +97,16 @@ def test_mapped_quotes_preparation_exact_and_duplicate_rejection(reference,tmp_p
         _mapped_quotes(pl.concat([frame,frame.head(1)]).lazy(),ds,codes,tuple(q),tmp_path/'duplicate')
 
 
+def test_mapped_signal_warmup_only_has_empty_membership(reference,tmp_path):
+    scores=np.ones((35,4));rows=np.arange(35)
+    dates=pd.bdate_range('2023-01-02',periods=35).strftime('%Y%m%d').to_numpy(dtype=np.int64)
+    risk=np.zeros(scores.shape,bool)
+    a=build_signals(reference,scores,rows,dates,('A','B','C','D'),risk)
+    b=build_signals(reference,scores,rows,dates,('A','B','C','D'),risk,scratch=tmp_path/'warmup')
+    for field in ('raw_scores','ema_scores','risk_eligible','ranks','q5'):
+        np.testing.assert_array_equal(getattr(a,field),getattr(b,field))
+
+
 def test_duplicate_rejected_across_arrow_batches(tmp_path):
     codes=np.array([f'{i:06}.SZ' for i in range(33000)])
     dates=np.array([20240101,20240102])
@@ -137,6 +147,13 @@ def test_all_extra_formulas_future_perturbation_preserves_history(reference):
     future=reference.predict.Factor91Extra({k:changed[k] for k in fields},changed['turn'])
     for name in reference.predict.EXTRA_IDS:
         np.testing.assert_array_equal(original.factor(name)[:330],future.factor(name)[:330],err_msg=name)
+
+
+def test_cached_model_rejects_misaligned_rows_before_output(reference,tmp_path):
+    np.save(tmp_path/'factor-session-rows.npy',np.array([2,3,4]))
+    with pytest.raises(ValueError,match='factor row identity mismatch'):
+        predict_factor_rows(reference,BUNDLE,{},np.ones((5,2),bool),np.array([4]),np.array([0]),tmp_path)
+    assert not (tmp_path/'LightGBM.npy').exists()
 
 
 def test_original_three_models_exact_across_engine_boundaries(reference,tmp_path):

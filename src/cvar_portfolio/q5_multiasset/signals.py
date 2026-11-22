@@ -162,30 +162,55 @@ def build_signals(reference, scores: np.ndarray, rows: np.ndarray, dates: np.nda
         raise ResearchError('SCORE_MASK', 'risk eligibility must be boolean with score shape')
     if len(codes) != values.shape[1]:
         raise ResearchError('SCORE_CODES', 'code axis differs from scores')
+    folder = None
+    if scratch is not None:
+        from .streaming_storage import readonly_mapping, save_array
+        folder = Path(scratch)
+        folder.mkdir(parents=True, exist_ok=False)
     ema = ema_panel(values, rows, span=15)
+    if folder is not None:
+        ema = save_array(folder/'ema.npy', ema)
     valid = risk & np.isfinite(ema)
     ready = risk.any(axis=1) if membership_ready is None else np.asarray(membership_ready)
     if ready.dtype != np.bool_ or ready.shape != (len(rows),):
         raise ResearchError('SCORE_READY', 'membership readiness must be row boolean vector')
-    ranks, q5 = np.full(values.shape, np.nan), np.zeros(values.shape)
+    ranks, q5 = ((np.full(values.shape, np.nan), np.zeros(values.shape))
+                 if folder is None else (None, None))
     starts = np.flatnonzero(ready)
     if len(starts):
         start = starts[0]
         if not ready[start:].all() or not valid[start:].any(axis=1).all():
             raise ResearchError('EMPTY_POOL', 'member date has no finite risk-eligible pool or ETF readiness')
         masked = np.where(valid[start:], ema[start:], np.nan)
-        ranks[start:], q5[start:] = reference.model.q5_panel(masked, rows[start:], span=1, buffer=2.25)
+        if folder is None:
+            ranks[start:], q5[start:] = reference.model.q5_panel(masked, rows[start:], span=1, buffer=2.25)
+        else:
+            active_ranks, active_q5 = reference.model.q5_panel(masked, rows[start:], span=1, buffer=2.25)
+            del masked
+            ranks = _signal_output(folder/'ranks.npy', values.shape, start, np.nan, active_ranks)
+            del active_ranks
+            q5 = _signal_output(folder/'q5.npy', values.shape, start, 0., active_q5)
+            del active_q5
         if (not np.allclose(q5[start:].sum(axis=1), 1., rtol=0., atol=1e-10)
                 or np.any((q5 > 0) & ~valid)):
             raise ResearchError('Q5_WEIGHTS', 'Q5 must sum to one and own only risk-eligible stocks')
-    if scratch is not None:
-        from .streaming_storage import readonly_mapping, save_array
-        folder = Path(scratch)
-        folder.mkdir(parents=True, exist_ok=False)
+    elif folder is not None:
+        ranks = _signal_output(folder/'ranks.npy', values.shape, len(rows), np.nan, None)
+        q5 = _signal_output(folder/'q5.npy', values.shape, len(rows), 0., None)
+    if folder is not None:
         if not readonly_mapping(values):
             values = save_array(folder/'raw_scores.npy', values)
-        ema = save_array(folder/'ema.npy', ema)
         risk = save_array(folder/'risk.npy', risk)
-        ranks = save_array(folder/'ranks.npy', ranks)
-        q5 = save_array(folder/'q5.npy', q5)
     return SignalPanel(dates[rows], codes, values, ema, risk, ranks, q5)
+
+
+def _signal_output(path, shape, start, fill, active):
+    """Copy original Q5 results without a second full in-memory destination."""
+    mapped=np.lib.format.open_memmap(path,mode='w+',dtype=float,shape=shape)
+    for row in range(0,start,32):
+        mapped[row:min(row+32,start)]=fill
+    if active is not None:
+        for row in range(0,len(active),32):
+            mapped[start+row:start+row+32]=active[row:row+32]
+    mapped.flush();mapped._mmap.close()
+    return np.load(path,mmap_mode='r',allow_pickle=False)
