@@ -287,7 +287,7 @@ def _resource_estimate(cfg, bound, out, phase='preflight'):
                 estimated_peak_bytes=peak, estimated_disk_bytes=disk,
                 estimated_additional_peak_bytes=additional_peak,
                 controller_resident_bytes=parent_resident,
-                method='sequential worker bounds plus controller resident RSS, each with 25% reserve; physical RAM only, no resident/shared/pagefile credit; generator bound provisional pending isolated measurement; run disk rechecked against full Q5 union',
+                method='full-history measured sequential worker bounds plus controller resident RSS, each with 25% reserve; physical RAM only, no resident/shared/pagefile credit; run disk rechecked against full Q5 union',
                 disk_scope='remaining account/audit/report outputs' if phase=='run' else 'shared preparation; account gate repeated before execution',
                 passed=bool(additional_peak <= capacity['physical_available_bytes'] and disk <= capacity['disk_free_bytes']))
 
@@ -746,6 +746,11 @@ def _worker_stage(operation, out, arguments):
         if operation=='prepare_generate':
             _generate_shared(out,cfg)
         elif operation in ('prepare_audit','run_check'):
+            # The run gate has just added protected-run/resources-run. Bind
+            # those control records before the strict independent manifest
+            # check, exactly as at every other worker/audit boundary.
+            if operation=='run_check':
+                _snapshot(out,pending=True)
             checked = audit_inputs(out)
             _require(checked['passed'] and checked.get('evidence_kind')=='bound_research', f'input audit failed: {checked}')
             if operation=='prepare_audit':

@@ -65,10 +65,12 @@ PROFILE = dict(
     core_evidence_sha256='f5f582a944478fc986d666bd08161fdddd3171633322bc8fe8b07700b24875ca',
     downstream_evidence='artifacts/q5-stream-tech/downstream-v1/result.json',
     downstream_evidence_sha256='d1697ad6a735bd37a4fde66e2465c8745d71269521280a7cf0624c7b21aeb835',
-    generator_provisional_private_bytes=4052258816,
-    isolated_audit_rss_bytes=1436540928, isolated_audit_private_bytes=3077844992,
+    generator_peak_rss_bytes=3503316992, generator_peak_private_bytes=4125777920,
+    isolated_audit_rss_bytes=1554587648, isolated_audit_private_bytes=3258638336,
     combined_v3_private_bytes=5409366016,
-    scope='old technical probes plus v3 historical generator boundary (provisional, not a new isolated measurement); v3 independent audit measured separately; no financial accounts')
+    isolated_evidence='artifacts/q5-stock-bond-gold-evidence/research-process-measure-v1/measurement.json',
+    isolated_evidence_sha256='f09714323c3f3237262e64a242e1116e4ed5d07cc5bf1cce83fe7ea6d4e7e170',
+    scope='complete 5224-stock/2611-day/2387-score-day isolated generation and independent audit at eebda9b; all scientific inputs byte-equivalent to v3; no financial accounts')
 
 
 def account_storage(root, cfg, dates, stocks):
@@ -170,9 +172,9 @@ def stage_bounds(days, stocks, *, measured_peak, measured_cells):
     analytic = max(extra_formula, core_formula) + score_extension + GiB//2
     measured = int(measured_peak*max(1., cells/measured_cells)) + score_extension
     inference = max(analytic, measured,
-        int(PROFILE['generator_provisional_private_bytes']*max(1., cells/measured_cells)))
+        int(max(PROFILE['generator_peak_rss_bytes'],PROFILE['generator_peak_private_bytes'])*max(1., cells/measured_cells)))
     audit = cells*8*5 + GiB//2
-    # The audit starts after the generator's process has exited. Its full v3
+    # The audit starts after the generator's process has exited. Its complete
     # measured peak has no resident model DLLs; no old composite subtraction
     # is used to manufacture a smaller peak.
     downstream = max(PROFILE['isolated_audit_rss_bytes'], PROFILE['isolated_audit_private_bytes'])

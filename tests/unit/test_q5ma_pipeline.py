@@ -209,6 +209,16 @@ def test_physical_resource_estimate_small_index_only(tmp_path,monkeypatch):
     credited=p._resource_estimate({'end':'2026-09-30'},{'sources':{'stocks':{'path':str(path)}}},tmp_path)
     assert not credited['passed'] and credited['estimated_peak_bytes']==peak
     assert credited['estimated_additional_peak_bytes']==peak
+    # A new worker must also reserve its still-resident controller, even if
+    # someone reports a large current USS or pagefile value.
+    from types import SimpleNamespace
+    import psutil
+    parent_rss=64*1024**2
+    monkeypatch.setattr(p,'_WORKER_LEASE',(tmp_path,{'pid':123},tmp_path))
+    monkeypatch.setattr(psutil,'Process',lambda pid:SimpleNamespace(memory_info=lambda:SimpleNamespace(rss=parent_rss)))
+    charged=p._resource_estimate({'end':'2026-09-30'},{'sources':{'stocks':{'path':str(path)}}},tmp_path)
+    assert charged['estimated_peak_bytes']==peak+int(parent_rss*1.25)
+    assert charged['controller_resident_bytes']==parent_rss and not charged['passed']
 
 
 @pytest.fixture(scope='module')
@@ -349,6 +359,30 @@ def test_atomic_complete_and_readonly_reaudit(orchestrated,monkeypatch):
     with pytest.raises(ValueError):p.export_report(root,root/'nested')
     with pytest.raises(ValueError):p.run_matrix(root)
     assert p._inventory(root)==before
+
+
+@pytest.mark.parametrize('tamper',[False,True])
+def test_run_check_binds_new_control_files_before_strict_manifest(orchestrated,monkeypatch,tamper):
+    root,cfg,called,_=orchestrated
+    verdict=p.audit_inputs
+    checked=[]
+    def strict_inputs(folder):
+        if not checked:
+            if tamper:
+                (folder/'inputs/calendar.csv').write_text('changed after snapshot',encoding='utf-8')
+            inventory=p.manifest(folder)
+            assert inventory['scope']=='audit_pending'
+            assert {'protected-run.json','resources-run.json'} <= inventory['files'].keys()
+            checked.append(True)
+        return verdict(folder)
+    monkeypatch.setattr(p,'audit_inputs',strict_inputs)
+    if tamper:
+        with pytest.raises(ValueError,match='SHA mismatch'):
+            p.run_matrix(root)
+        assert not called and p.read_json(root/'status.json')['status']=='failed'
+    else:
+        assert p.run_matrix(root)['status']=='completed'
+        assert checked==[True] and called==list(p.ARMS)
 
 
 @pytest.mark.parametrize('failure',['report','interrupt','failed_arm','shared_error','audit','missing_day','synthetic'])

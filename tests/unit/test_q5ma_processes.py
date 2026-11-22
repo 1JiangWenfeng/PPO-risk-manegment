@@ -20,6 +20,9 @@ ticket=json.loads(sys.stdin.buffer.read())
 root,control,operation=_authorize(ticket)
 s.write(control/'active.json', {'phase':'prepare'})
 if operation=='prepare_generate':
+    root.mkdir()
+    s.write(root/'status.json', {'status':'preflight_passed'})
+    (root/'partial-evidence.txt').write_text('retain this failed worker evidence')
     (control/'worker-pid').write_text(str(os.getpid()))
     if sys.argv[2]=='interrupt':time.sleep(30)
     if sys.argv[2]=='crash':os._exit(17)
@@ -27,7 +30,11 @@ if operation=='prepare_generate':
 if operation=='prepare_audit':
     import psutil
     assert not psutil.pid_exists(int((control/'generated').read_text()))
-if operation=='abort':(control/'aborted').write_text('sealed')
+if operation=='abort':
+    from cvar_portfolio.q5_multiasset import pipeline as p
+    p._fail(root,ValueError(ticket['arguments']['error']),'prepare')
+    p.manifest(root)
+    (control/'aborted').write_text('sealed')
 s.write(control/(operation+'-result.json'), {'result':{'operation':operation}})
 '''
 
@@ -60,23 +67,29 @@ def test_real_worker_exit_order_failure_and_reaping(tmp_path,monkeypatch,mode):
             child.wait=interrupt_once
         return child
     monkeypatch.setattr(s.subprocess,'Popen',spawn)
-    # The pytest host may contain torch from unrelated component fixtures;
-    # dispatch's lightweight assertion is tested in its own fresh process below.
-    with s.lease(root) as owner:
-        control=root.parent/'.processes'/('run-'+owner['token']);control.mkdir(parents=True)
-        if mode=='normal':
-            s._child('prepare_generate',root,owner,control)
-            s._child('prepare_audit',root,owner,control)
-            first=s.read(control/'prepare_generate.json');second=s.read(control/'prepare_audit.json')
-            assert first['exited']<=second['started'] and first['pid']!=second['pid']
-        else:
-            with pytest.raises((KeyboardInterrupt,s.ProcessError)):
-                s._child('prepare_generate',root,owner,control)
-            s._child('abort',root,owner,control)
-            assert (control/'aborted').is_file()
-            assert not (control/'prepare_audit.json').exists()
-        import psutil
-        assert not psutil.pid_exists(int((control/'worker-pid').read_text()))
+    # Component tests elsewhere may have imported models into pytest. No
+    # production setting changes: only this fixture's import registry is
+    # temporarily isolated, and child processes remain fresh interpreters.
+    for name in tuple(sys.modules):
+        if name=='torch' or name.startswith('q5risk.'):
+            monkeypatch.delitem(sys.modules,name)
+    if mode=='normal':
+        s.dispatch('prepare',root)
+    else:
+        with pytest.raises((KeyboardInterrupt,s.ProcessError)):
+            s.dispatch('prepare',root)
+    control=next((root.parent/'.processes').iterdir())
+    if mode=='normal':
+        first=s.read(control/'prepare_generate.json');second=s.read(control/'prepare_audit.json')
+        assert first['exited']<=second['started'] and first['pid']!=second['pid']
+    else:
+        assert (control/'aborted').is_file()
+        assert not (control/'prepare_audit.json').exists()
+        assert s.read(control/'abort.json')['returncode']==0
+        assert s.read(root/'status.json')['status']=='failed'
+        assert 'partial-evidence.txt' in s.read(root/'manifest.json')['files']
+    import psutil
+    assert not psutil.pid_exists(int((control/'worker-pid').read_text()))
     assert not (root.parent/'.locks/run.lock').exists()
 
 
