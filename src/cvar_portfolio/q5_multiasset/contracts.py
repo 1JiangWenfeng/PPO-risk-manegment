@@ -8,6 +8,7 @@ import json
 import numpy as np
 
 from cvar_portfolio.etf.artifacts import fingerprint
+from .streaming_storage import readonly_mapping, copy_metadata
 
 
 _CONFIG = Path(__file__).resolve().parents[3] / 'configs/q5-stock-bond-gold.json'
@@ -56,7 +57,8 @@ def _require(condition, message):
 def _array(instance, name, shape=None, finite=True, dtype=float):
     try:
         raw = np.asarray(getattr(instance, name))
-        value = np.array(raw, dtype=dtype, copy=True)
+        value = (raw if raw.dtype == np.dtype(dtype) and readonly_mapping(raw)
+                 else np.array(raw, dtype=dtype, copy=True))
     except (ValueError, TypeError, OverflowError) as error:
         raise ResearchError('CONTRACT', f'{name}: invalid array values') from error
     if dtype is bool:
@@ -132,7 +134,7 @@ class MarketPanel:
                  'prices: positive research prices or explicit missing values required')
         _array(self, 'can_buy', (t, n), dtype=bool)
         _array(self, 'can_sell', (t, n), dtype=bool)
-        object.__setattr__(self, 'metadata', deepcopy(self.metadata))
+        object.__setattr__(self, 'metadata', copy_metadata(self.metadata))
 
 
 @dataclass(frozen=True)

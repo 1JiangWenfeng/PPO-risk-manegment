@@ -131,6 +131,27 @@ def test_load_capped_axes_bound_etf_proxy_and_readonly_inference(bound):
     assert not m.metadata['risk_eligible'].any()
 
 
+def test_streamed_bound_market_matches_original(bound,monkeypatch):
+    from pathlib import Path
+    from cvar_portfolio.q5_multiasset.sources import load_reference
+    cfg,bindings,root=bound
+    reference=load_reference(Path(__file__).resolve().parents[2]/'artifacts/portable-q5/dab5064add79/bundle/portable-q5-ensemble')
+    monkeypatch.setattr(market,'load_reference',lambda path:reference)
+    expected,old=market.load_market(cfg,bindings)
+    actual,new=market.load_market(cfg,bindings,scratch=root.parent/('stream-'+root.name))
+    assert actual.codes==expected.codes and actual.classes==expected.classes
+    for name in ('dates','prices','can_buy','can_sell'):
+        np.testing.assert_array_equal(getattr(actual,name),getattr(expected,name))
+    for name in ('risk_eligible','exclusion_reason'):
+        np.testing.assert_array_equal(actual.metadata[name],expected.metadata[name])
+    for name in ('open','close','high','low','volume','amt','pct_chg','direction','reason'):
+        np.testing.assert_array_equal(actual.metadata['stock_quote_status'][name],expected.metadata['stock_quote_status'][name])
+    for name in ('eligible','returns','dates','benchmark'):
+        np.testing.assert_array_equal(new[name],old[name])
+    for name in old['quote']:
+        np.testing.assert_array_equal(new['quote'][name],old['quote'][name])
+
+
 def test_bound_child_hash_checked_before_etf_read(bound):
     cfg, bindings, root = bound
     with (root / 'unified_panel.parquet').open('ab') as f:

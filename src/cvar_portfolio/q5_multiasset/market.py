@@ -14,6 +14,7 @@ import polars as pl
 
 from .contracts import MarketPanel, ResearchError, RiskWindow, validate_config
 from .sources import _verify_file, bind_derived_dependencies, load_reference
+from .streaming_storage import readonly_mapping, save_array
 
 
 _FIELDS = ('open', 'high', 'low', 'close', 'volume', 'amt', 'vwap', 'turn', 'pct_chg')
@@ -82,6 +83,8 @@ def _dates(values, name):
 
 
 def _readonly(a):
+    if readonly_mapping(a):
+        return a
     a = np.array(a, copy=True)
     a.setflags(write=False)
     return a
@@ -179,7 +182,84 @@ def _etf_inputs(paths, dates, cfg, bindings):
         'price_basis': tuple(aligned.price_basis)}
 
 
-def load_market(cfg: dict, bindings: dict) -> tuple[MarketPanel, dict]:
+def _arrow_slabs(path, fields, end):
+    import pyarrow.parquet as pq
+    for batch in pq.ParquetFile(path).iter_batches(batch_size=65536,
+            columns=['trade_date', 'ts_code', *fields], use_threads=False):
+        slab = pl.from_arrow(batch).with_columns(pl.col('trade_date').cast(pl.Int64),
+                                                pl.col('ts_code').cast(pl.String))
+        yield slab.filter(pl.col('trade_date') <= end)
+
+
+def _mapped_quotes(scan, dates, codes, fields, folder, *, source_path=None):
+    """Bounded source slabs; every original row and all stock columns retained."""
+    folder.mkdir(parents=True, exist_ok=False)
+    shape = len(dates), len(codes)
+    for field in fields:
+        a = np.lib.format.open_memmap(folder/(field+'.npy'), mode='w+', dtype=float, shape=shape)
+        a[:] = np.nan
+        a.flush(); a._mmap.close()
+    seen = np.zeros(shape, dtype=bool)
+    batches = (_arrow_slabs(source_path, fields, int(dates[-1])) if source_path is not None
+               else scan.select('trade_date', 'ts_code', *fields).collect_batches(chunk_size=65536, engine='streaming'))
+    for slab in batches:
+        row = np.searchsorted(dates, slab['trade_date'].to_numpy())
+        col = np.searchsorted(codes, slab['ts_code'].to_numpy())
+        if np.unique(row*len(codes)+col).size != len(row) or seen[row,col].any():
+            raise ResearchError('MARKET_DUPLICATE', 'duplicate stock date/code')
+        seen[row,col] = True
+        for field in fields:
+            a = np.load(folder/(field+'.npy'), mmap_mode='r+')
+            a[row, col] = slab[field].to_numpy()
+            a._mmap.close()
+    for field in fields:
+        a = np.load(folder/(field+'.npy'), mmap_mode='r+')
+        a.flush(); a._mmap.close()
+    return {field: np.load(folder/(field+'.npy'), mmap_mode='r') for field in fields}
+
+
+def _remap_quotes(quote):
+    """Release resident file pages between stages; no ndarray view may escape."""
+    for key, value in quote.items():
+        path = value.filename
+        value._mmap.close()
+        quote[key] = np.load(path, mmap_mode='r', allow_pickle=False)
+
+
+def _mapped_prepared(quote, dates, folder):
+    """Original prepared_market arithmetic in date slabs, preserving raw quotes."""
+    folder.mkdir(parents=True, exist_ok=False)
+    first = max(0, int(np.searchsorted(dates, 20170101))-20)
+    shape = quote['close'].shape
+    eligible = np.lib.format.open_memmap(folder/'eligible.npy', mode='w+', dtype=bool, shape=shape)
+    eligible[:] = True
+    prepared = dict(quote)
+    for field in ('open','high','low','close','volume','amt'):
+        target = np.lib.format.open_memmap(folder/(field+'.npy'), mode='w+', dtype=float, shape=shape)
+        for start in range(0, len(dates), 32):
+            part = np.array(quote[field][start:start+32], copy=True)
+            finite = np.isfinite(part)
+            eligible[start:start+32] &= finite & (part > 0.)
+            invalid = part <= 0. if field in ('open','high','low','close') else part < 0.
+            part[invalid | ~finite] = np.nan
+            target[start:start+32] = part
+        target.flush(); target._mmap.close()
+        path = quote[field].filename
+        quote[field]._mmap.close()
+        quote[field] = np.load(path, mmap_mode='r')
+        prepared[field] = np.load(folder/(field+'.npy'), mmap_mode='r')
+    eligible[:first] = False
+    eligible.flush(); eligible._mmap.close()
+    forward = np.lib.format.open_memmap(folder/'returns.npy', mode='w+', dtype=float, shape=shape)
+    forward[:] = np.nan
+    for start in range(first, len(dates)-1, 32):
+        stop = min(start+32, len(dates)-1)
+        forward[start:stop] = prepared['close'][start+1:stop+1]/prepared['close'][start:stop]-1.
+    forward.flush(); forward._mmap.close()
+    return prepared, np.load(folder/'eligible.npy', mmap_mode='r'), np.load(folder/'returns.npy', mmap_mode='r'), first
+
+
+def load_market(cfg: dict, bindings: dict, *, scratch: Path | None = None) -> tuple[MarketPanel, dict]:
     """Load only bound sources, cap before axes, retain original HMM history.
 
     The second return contains original *start-aligned* HMM returns and Q5
@@ -192,19 +272,54 @@ def load_market(cfg: dict, bindings: dict) -> tuple[MarketPanel, dict]:
              ('stocks', 'benchmark', 'etf_manifest', 'etf_prices', 'etf_calendar', 'treasury_levels')}
     predict = load_reference(Path(bindings['bundle']['path'])).predict
     scan = _stock_scan(paths['stocks'], int(cfg['end'].replace('-', '')))
-    dates = scan.select(pl.col('trade_date').unique().sort()).collect()['trade_date'].to_numpy()
-    dates = _dates(dates, 'stock observations')
-    codes = tuple(scan.select(pl.col('ts_code').unique().sort()).collect()['ts_code'].to_list())
+    if scratch is not None and paths['stocks'].suffix.lower()=='.parquet':
+        day_set, code_set = set(), set()
+        for slab in _arrow_slabs(paths['stocks'], (), int(cfg['end'].replace('-', ''))):
+            day_set.update(slab['trade_date'].to_list())
+            code_set.update(slab['ts_code'].to_list())
+        dates, codes = _dates(sorted(day_set), 'stock observations'), tuple(sorted(code_set))
+    else:
+        dates = scan.select(pl.col('trade_date').unique().sort()).collect(engine='streaming')['trade_date'].to_numpy()
+        dates = _dates(dates, 'stock observations')
+        codes = tuple(scan.select(pl.col('ts_code').unique().sort()).collect(engine='streaming')['ts_code'].to_list())
     if not codes or any(not isinstance(c, str) or not c for c in codes) or set(codes) & {*_ETFS, _INDEX}:
         raise ResearchError('MARKET_CODES', 'empty/invalid stock axis or collision with fixed instruments')
-    if scan.group_by('trade_date', 'ts_code').len().filter(pl.col('len') > 1).limit(1).collect().height:
-        raise ResearchError('MARKET_DUPLICATE', 'duplicate stock date/code')
-    quote = predict.load_quotes(scan, dates, np.asarray(codes), _FIELDS)
+    if scratch is None:
+        if scan.group_by('trade_date', 'ts_code').len().filter(pl.col('len') > 1).limit(1).collect().height:
+            raise ResearchError('MARKET_DUPLICATE', 'duplicate stock date/code')
+        quote = predict.load_quotes(scan, dates, np.asarray(codes), _FIELDS)
+    else:
+        scratch = Path(scratch).resolve()
+        bundle = Path(bindings['bundle']['path']).resolve()
+        if scratch.is_relative_to(bundle) or bundle.is_relative_to(scratch):
+            raise ResearchError('MARKET_CACHE_PATH', 'market scratch must be separate from original bundle')
+        if any(scratch.is_relative_to(p.parent.resolve()) for p in paths.values()):
+            raise ResearchError('MARKET_CACHE_PATH', 'market scratch must not write into any source directory')
+        scratch.mkdir(parents=True, exist_ok=False)
+        quote = _mapped_quotes(scan, dates, np.asarray(codes), _FIELDS, scratch/'raw',
+            source_path=paths['stocks'] if paths['stocks'].suffix.lower()=='.parquet' else None)
     stock_prices = quote['close'].copy()
     stock_prices[~np.isfinite(stock_prices) | (stock_prices <= 0)] = np.nan
-    buy, sell, reasons, direction = _stock_flags(quote)
-    quote_evidence = {k: _readonly(quote[k]) for k in ('open', 'high', 'low', 'close', 'volume', 'amt', 'pct_chg')}
-    eligible, forward, first = predict.prepared_market(quote, dates)
+    if scratch is None:
+        buy, sell, reasons, direction = _stock_flags(quote)
+    else:
+        buy, sell = np.zeros(stock_prices.shape,bool), np.zeros(stock_prices.shape,bool)
+        reasons, direction = np.zeros(stock_prices.shape,np.uint8), np.full(stock_prices.shape,np.nan)
+        for start in range(0,len(dates),32):
+            history = max(0,start-1)
+            parts = _stock_flags({k:v[history:start+32] for k,v in quote.items()})
+            for output,part in zip((buy,sell,reasons,direction),parts):
+                output[start:start+32] = part[start-history:]
+            del parts, part
+            _remap_quotes(quote)
+    if scratch is None:
+        quote_evidence = {k: _readonly(quote[k]) for k in ('open', 'high', 'low', 'close', 'volume', 'amt', 'pct_chg')}
+        eligible, forward, first = predict.prepared_market(quote, dates)
+    else:
+        _remap_quotes(quote)
+        raw_quote = quote
+        quote, eligible, forward, first = _mapped_prepared(raw_quote, dates, scratch/'prepared')
+        quote_evidence = {k: raw_quote[k] for k in ('open', 'high', 'low', 'close', 'volume', 'amt', 'pct_chg')}
     benchmark = predict.benchmark_close(paths['benchmark'], dates)
     etf_dates, levels, etf_flags, etf_evidence = _etf_inputs(paths, dates, cfg, bindings)
     treasury = pd.read_csv(paths['treasury_levels'], float_precision='round_trip')
@@ -266,6 +381,16 @@ def load_market(cfg: dict, bindings: dict) -> tuple[MarketPanel, dict]:
                     'reason_bits': {1: 'invalid_ohlc_or_volume_amount', 2: 'one_price_up_or_unknown', 4: 'one_price_down_or_unknown'},
                     'verified': False, **quote_evidence},
                 'etf_quote_status': {'codes': _ETFS, 'dates': etf_dates, 'verified': False, **etf_evidence}}
+    if scratch is not None:
+        # Map each independent output before contract construction; metadata
+        # dictionaries still copy defensively, while immutable files are shared.
+        prices = save_array(scratch/'prices.npy', prices)
+        can_buy = save_array(scratch/'can_buy.npy', can_buy)
+        can_sell = save_array(scratch/'can_sell.npy', can_sell)
+        for name in ('risk_eligible', 'exclusion_reason'):
+            metadata[name] = save_array(scratch/(name+'.npy'), metadata[name])
+        for name in ('reason', 'direction'):
+            metadata['stock_quote_status'][name] = save_array(scratch/(name+'.npy'), metadata['stock_quote_status'][name])
     panel = MarketPanel(dates, all_codes, classes, prices, can_buy, can_sell, metadata)
     # T01 deep-copies metadata; mark its evidence arrays read-only afterwards.
     def freeze_arrays(value):

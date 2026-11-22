@@ -102,8 +102,15 @@ def infer_scores(reference, inputs: dict, rows: np.ndarray, scratch: Path) -> np
         cache.mkdir(parents=True, exist_ok=False)
     except FileExistsError as error:
         raise ResearchError('SCORE_CACHE_EXISTS', f'score cache already exists: {cache}') from error
-    raw = reference.predict.model_scores(root, selection, inputs['quote'], inputs['eligible'],
-                                         inputs['benchmark'], dates, rows, inputs['first'], cache)
+    # Synthetic references keep the compact original API as a numerical
+    # oracle; verified real bundles expose the frozen factor engine.
+    if hasattr(reference.predict, 'Factor91Extra') and hasattr(reference.predict, 'f45'):
+        from .streaming_inference import stream_model_scores
+        raw = stream_model_scores(reference, root, selection, inputs['quote'], inputs['eligible'],
+                                  inputs['benchmark'], dates, rows, inputs['first'], cache)
+    else:
+        raw = reference.predict.model_scores(root, selection, inputs['quote'], inputs['eligible'],
+                                             inputs['benchmark'], dates, rows, inputs['first'], cache)
     if not isinstance(raw, dict) or set(raw) != set(selection['weights']):
         raise ResearchError('MODEL_SCORES', 'three original model outputs required')
     for name in selection['weights']:
@@ -111,9 +118,15 @@ def infer_scores(reference, inputs: dict, rows: np.ndarray, scratch: Path) -> np
         if (values.dtype != np.float32 or values.shape != (len(rows), len(codes)) or np.isinf(values).any()
                 or not np.array_equal(np.isfinite(values), original_eligible[rows])):
             raise ResearchError('MODEL_SCORES', f'{name}: output dtype, shape or finite mask changed')
-        np.save(cache / f'{name}.npy', values, allow_pickle=False)
-    fused = sum(weight * raw[name].astype(np.float64) for name, weight in selection['weights'].items())
-    np.save(cache / 'raw_score.npy', fused, allow_pickle=False)
+        target = cache/f'{name}.npy'
+        if not target.exists():
+            np.save(target, values, allow_pickle=False)
+    fused = np.lib.format.open_memmap(cache/'raw_score.npy', mode='w+', dtype=np.float64,
+                                     shape=(len(rows), len(codes)))
+    for start in range(0, len(rows), 32):
+        fused[start:start+32] = sum(weight * raw[name][start:start+32].astype(np.float64)
+                                   for name, weight in selection['weights'].items())
+    fused.flush(); fused._mmap.close()
     np.save(cache / 'rows.npy', rows, allow_pickle=False)
     np.save(cache / 'dates.npy', dates[rows], allow_pickle=False)
     np.save(cache / 'codes.npy', np.asarray(codes, dtype=str), allow_pickle=False)
@@ -121,14 +134,15 @@ def infer_scores(reference, inputs: dict, rows: np.ndarray, scratch: Path) -> np
                 'model_order': list(selection['weights']), 'weights': selection['weights'],
                 'strategy_sha256': sha256(root / 'configs/strategy.json'),
                 'blend': 'sum(weight * raw[name].astype(np.float64) in strategy order)',
-                'files': {p.name: sha256(p) for p in sorted(cache.iterdir()) if p.is_file()}}
+                'files': {p.relative_to(cache).as_posix(): sha256(p) for p in sorted(cache.rglob('*')) if p.is_file()}}
     (cache / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
     return np.load(cache / 'raw_score.npy', mmap_mode='r', allow_pickle=False)
 
 
 def build_signals(reference, scores: np.ndarray, rows: np.ndarray, dates: np.ndarray,
                   codes: tuple[str, ...], eligible: np.ndarray, *,
-                  membership_ready: np.ndarray | None = None) -> SignalPanel:
+                  membership_ready: np.ndarray | None = None,
+                  scratch: Path | None = None) -> SignalPanel:
     """EMA over all score rows, then original Q5 with a risk-masked EMA/span=1.
 
     dates is the full T02 observation axis; scores/eligible/readiness are aligned
@@ -164,4 +178,14 @@ def build_signals(reference, scores: np.ndarray, rows: np.ndarray, dates: np.nda
         if (not np.allclose(q5[start:].sum(axis=1), 1., rtol=0., atol=1e-10)
                 or np.any((q5 > 0) & ~valid)):
             raise ResearchError('Q5_WEIGHTS', 'Q5 must sum to one and own only risk-eligible stocks')
+    if scratch is not None:
+        from .streaming_storage import readonly_mapping, save_array
+        folder = Path(scratch)
+        folder.mkdir(parents=True, exist_ok=False)
+        if not readonly_mapping(values):
+            values = save_array(folder/'raw_scores.npy', values)
+        ema = save_array(folder/'ema.npy', ema)
+        risk = save_array(folder/'risk.npy', risk)
+        ranks = save_array(folder/'ranks.npy', ranks)
+        q5 = save_array(folder/'q5.npy', q5)
     return SignalPanel(dates[rows], codes, values, ema, risk, ranks, q5)
