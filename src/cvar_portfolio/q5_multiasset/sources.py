@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 from cvar_portfolio.etf.artifacts import contained, fingerprint, sha256
 from .contracts import ResearchError, validate_config
+from .output_paths import output_root, run_name, run_path
 
 
 _REPO = Path(__file__).resolve().parents[3]
@@ -206,19 +207,12 @@ def bind_sources(cfg: dict, repo: Path) -> dict:
 
 
 def reserve_run(root: Path, run_id: str) -> Path:
-    """Create one exclusive run under the only approved output root."""
-    root = Path(root).resolve()
-    if (root != (_REPO / 'artifacts/q5-stock-bond-gold').resolve() or
-            not root.is_relative_to(_REPO.resolve())):
-        raise ResearchError('OUTPUT_PATH', 'output root must be repository artifacts/q5-stock-bond-gold')
-    name = PureWindowsPath(run_id) if isinstance(run_id, str) else None
-    if (not run_id or name is None or name.name != run_id or name.drive or
-            run_id in ('.', '..') or any(c in run_id for c in '<>:"/\\|?*') or
-            run_id.endswith((' ', '.')) or any(ord(c) < 32 for c in run_id) or name.is_reserved()):
-        raise ResearchError('OUTPUT_PATH', 'invalid run_id')
-    target = (root / run_id).resolve()
-    if target == root or not target.is_relative_to(root):
-        raise ResearchError('OUTPUT_PATH', 'output escapes root')
+    """Create one exclusive run under either explicitly approved output root."""
+    try:
+        root = output_root(root, _REPO)
+        target = run_path(root / run_name(run_id), _REPO)
+    except ValueError as error:
+        raise ResearchError('OUTPUT_PATH', str(error)) from error
     try:
         target.mkdir(parents=True, exist_ok=False)
     except FileExistsError as error:

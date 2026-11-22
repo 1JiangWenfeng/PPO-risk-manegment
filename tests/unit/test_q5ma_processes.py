@@ -8,19 +8,24 @@ import sys
 import pytest
 
 from cvar_portfolio.q5_multiasset import supervisor as s
+from cvar_portfolio.q5_multiasset import output_paths
 
 
 WORKER = r'''
 import json,os,sys,time
 from pathlib import Path
 from cvar_portfolio.q5_multiasset import supervisor as s
+from cvar_portfolio.q5_multiasset import output_paths
 from cvar_portfolio.q5_multiasset.phase_worker import _authorize
 s.REPO=Path(sys.argv[1])
+output_paths.EXTERNAL_OUTPUT_ROOT=Path(sys.argv[3])
 ticket=json.loads(sys.stdin.buffer.read())
 root,control,operation=_authorize(ticket)
 s.write(control/'active.json', {'phase':'prepare'})
 if operation=='prepare_generate':
-    root.mkdir()
+    from cvar_portfolio.q5_multiasset import sources
+    sources._REPO=s.REPO
+    assert sources.reserve_run(root.parent,root.name)==root
     s.write(root/'status.json', {'status':'preflight_passed'})
     (root/'partial-evidence.txt').write_text('retain this failed worker evidence')
     (control/'worker-pid').write_text(str(os.getpid()))
@@ -40,12 +45,17 @@ s.write(control/(operation+'-result.json'), {'result':{'operation':operation}})
 
 
 @pytest.mark.parametrize('mode',['normal','crash','interrupt'])
-def test_real_worker_exit_order_failure_and_reaping(tmp_path,monkeypatch,mode):
+@pytest.mark.parametrize('external',[False,True])
+def test_real_worker_exit_order_failure_and_reaping(tmp_path_factory,monkeypatch,mode,external):
+    # Evidence filenames include operation names and two UUIDs on Windows.
+    tmp_path=tmp_path_factory.mktemp('w')
     monkeypatch.setattr(s,'REPO',tmp_path)
-    root=tmp_path/'artifacts/q5-stock-bond-gold/run'
+    output=tmp_path/'external/q5-stock-bond-gold'
+    monkeypatch.setattr(output_paths,'EXTERNAL_OUTPUT_ROOT',output)
+    root=(output if external else tmp_path/'artifacts/q5-stock-bond-gold')/'run'
     actual_popen=subprocess.Popen
     def spawn(command,**kwargs):
-        child=actual_popen([sys.executable,'-B','-c',WORKER,str(tmp_path),mode],
+        child=actual_popen([sys.executable,'-B','-c',WORKER,str(tmp_path),mode,str(output)],
             **{**kwargs,'cwd':Path.cwd(),'env':{**os.environ,'PYTHONPATH':str(Path('src').resolve())}})
         if mode=='interrupt' and not (root.parent/'.processes').exists():
             pytest.fail('controller evidence missing')

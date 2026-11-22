@@ -29,6 +29,7 @@ from .audit_inputs import ARMS, PENDING, manifest, read_json, audit_inputs
 from .audit_accounts import audit_account
 from .audit_risk import audit_risk
 from .report import build_report
+from .output_paths import run_path as checked_run_path
 
 REPO = Path(__file__).resolve().parents[3]
 ALLOWED = {'preflight_passed': {'prepared', 'failed'},
@@ -92,12 +93,10 @@ def _atomic_file(path):
 
 
 def _run_path(out):
-    supplied = Path(out).absolute()
-    root = (REPO/'artifacts/q5-stock-bond-gold').resolve()
-    out = supplied.resolve()
-    _require(out.parent == root and out.name != '.locks' and supplied == out,
-             'output must be a direct, nonlinked run under artifacts/q5-stock-bond-gold', 'OUTPUT_PATH')
-    return out
+    try:
+        return checked_run_path(out, REPO)
+    except ValueError as error:
+        raise ResearchError('OUTPUT_PATH', str(error)) from error
 
 
 @contextmanager

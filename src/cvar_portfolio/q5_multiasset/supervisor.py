@@ -15,6 +15,8 @@ import sys
 import time
 from uuid import uuid4
 
+from .output_paths import run_path as checked_run_path
+
 REPO = Path(__file__).resolve().parents[3]
 PHASES = {'preflight': ('preflight',),
           'prepare': ('prepare_generate', 'prepare_audit'),
@@ -41,12 +43,10 @@ def write(path, value):
 
 
 def run_path(out):
-    supplied = Path(out).absolute()
-    resolved = supplied.resolve()
-    if (supplied != resolved or resolved.parent != (REPO/'artifacts/q5-stock-bond-gold').resolve()
-            or resolved.name.startswith('.')):
-        raise ProcessError('output must be a direct, nonlinked research run', 'OUTPUT_PATH')
-    return resolved
+    try:
+        return checked_run_path(out, REPO)
+    except ValueError as error:
+        raise ProcessError(str(error), 'OUTPUT_PATH') from error
 
 
 @contextmanager
