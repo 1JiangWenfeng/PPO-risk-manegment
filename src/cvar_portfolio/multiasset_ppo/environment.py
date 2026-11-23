@@ -148,15 +148,19 @@ class PortfolioEnv:
             raise ValueError('nonfinite account observation')
         return result
 
-    def step(self,z):
+    def allocation(self, z, q, ranks, previous, scenarios, probabilities, equity, cap):
         from .allocation import allocate
+        proposal = proposal_from_latent(z)
+        target = allocate(q, ranks, previous, scenarios, probabilities, equity, cap, proposal, self.controlled)
+        return proposal, target
+
+    def step(self,z):
         if self.k>=len(self.signals):
             raise ValueError('episode already terminated')
         start_nav, previous=self.actual_weights()
         old_mdd=self.mdd
         q,ranks,r,probabilities,e,cap,budget,_=self.snapshot(self.day,previous)
-        proposal=proposal_from_latent(z)
-        target=allocate(q,ranks,previous,r,probabilities,e,cap,proposal,self.controlled)
+        proposal,target=self.allocation(z,q,ranks,previous,r,probabilities,e,cap)
         weights=np.asarray(target['weights'],float)
         if weights.shape!=(self.market.n+3,):
             raise ValueError('allocator did not return full individual weights')
