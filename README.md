@@ -373,3 +373,8 @@ run失败封存：T/G/S生成完整666日，B0/B1/R0/R1/R2数值失败；八账�
 30项限定相关测试通过。v1在加载后重复要求完整4GiB而资源阻断，保留旧目录与原代码字节；v2同4GiB及25%预算移至加载前，不调低门槛。run/audit峰值工作集541.91/543.05MiB，非private、串行不相加。
 
 报告：[实验二回测](docs/Q5实验二HMM固定仓位四类配置回测报告.md)；协议：[实施协议](docs/Q5实验二HMM固定仓位四类配置实施协议.md)；完整JSON/CSV为docs/experiment-results/q5-hmm-four-experiment2-v2.*。新产物D:/AI风险管理/q5-hmm-four/experiment2-v2，report标记SHA为a902bbe002293acef3f7e272a990b6f54a86f900e9e429ee6064fa21b41b63ab。原固定对照及旧结果保持；历史非盲、数据未认证，不实盘、不自动化。
+
+
+### 2026-11-23：原个股桶优化股债金双账户
+
+[回测报告](docs/Q5个股桶优化股债金双账户回测报告.md)与[完整指标](docs/experiment-results/q5-bucket-four-stock-cvar-both-v1.json)已保留。两账户均有股票层CVaR，C1再加上层CVaR；夏普1.248393/1.226162，日CVaR95为3.458360%/3.457292%。上层减少成交后超限但无收益风险共同改善，不晋升；D写入通道未返回，结果暂存工作区，旧对照保持。

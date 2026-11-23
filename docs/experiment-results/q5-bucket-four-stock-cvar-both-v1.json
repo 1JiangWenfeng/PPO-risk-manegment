@@ -1,0 +1,279 @@
+{
+  "C1_minus_N0": {
+    "annualized_half_gross_turnover": 0.06669524472039168,
+    "annualized_return": -0.006642305261016279,
+    "annualized_volatility": -0.0001700378567567884,
+    "calmar": -0.0260119917627748,
+    "fees": -147.0845481925062,
+    "final_nav": -26579.03590641683,
+    "max_drawdown": -0.00007244600129263645,
+    "monthly_win_rate": -0.030303030303030276,
+    "realized_cvar95": -0.000010674490879727938,
+    "sharpe": -0.022230844061285726,
+    "total_return": -0.026579035906411308,
+    "worst_day_return": -4.04334343784285e-11
+  },
+  "accounts": {
+    "C1": {
+      "annualized_half_gross_turnover": 8.02097353191244,
+      "annualized_return": 0.28390307779965074,
+      "annualized_volatility": 0.2246047111681042,
+      "average_category_weights": [
+        0.7621273637272648,
+        0.23421109709594173,
+        0.003061464990012094,
+        0.0006000741867804494
+      ],
+      "calmar": 1.0983267549131492,
+      "current_exceedance_days": 343,
+      "daily_mean": 0.0010928638357540143,
+      "days": 666,
+      "execution_exceedance_count": 68,
+      "executions": 142,
+      "fees": 29966.5905158665,
+      "final_nav": 1935687.3219905049,
+      "frozen_exceedance_days": 329,
+      "max_drawdown": -0.2584868997588068,
+      "metric_reasons": {},
+      "monthly_win_rate": 0.696969696969697,
+      "months": 33,
+      "positive_months": 23,
+      "realized_cvar95": 0.03457292094630875,
+      "rejected_requests": 694,
+      "sharpe": 1.2261616649879115,
+      "total_return": 0.935687321990506,
+      "unfilled_requests": 52146,
+      "worst_day_return": -0.1047806397203771,
+      "yearly_returns": {
+        "2024": 0.15606415183177727,
+        "2025": 0.5621984681913037,
+        "2026": 0.07180817086997353
+      }
+    },
+    "N0": {
+      "annualized_half_gross_turnover": 7.954278287192047,
+      "annualized_return": 0.290545383060667,
+      "annualized_volatility": 0.224774749024861,
+      "average_category_weights": [
+        0.7620813660293564,
+        0.2161943925291584,
+        0.02111847033602715,
+        0.0006057711054589463
+      ],
+      "calmar": 1.124338746675924,
+      "current_exceedance_days": 362,
+      "daily_mean": 0.0011135202893097214,
+      "days": 666,
+      "execution_exceedance_count": 77,
+      "executions": 142,
+      "fees": 30113.675064059007,
+      "final_nav": 1962266.3578969217,
+      "frozen_exceedance_days": 362,
+      "max_drawdown": -0.25841445375751415,
+      "metric_reasons": {},
+      "monthly_win_rate": 0.7272727272727273,
+      "months": 33,
+      "positive_months": 24,
+      "realized_cvar95": 0.034583595437188475,
+      "rejected_requests": 698,
+      "sharpe": 1.2483925090491972,
+      "total_return": 0.9622663578969173,
+      "unfilled_requests": 52177,
+      "worst_day_return": -0.10478063967994367,
+      "yearly_returns": {
+        "2024": 0.16472312227362662,
+        "2025": 0.5718582817534987,
+        "2026": 0.07182004106155847
+      }
+    }
+  },
+  "limitations": [
+    "historical nonblind; uncertified research units; no alpha retraining or promotion",
+    "both accounts have original lower stock-bucket CVaR; N0 means no ADDITIONAL defensive-layer CVaR",
+    "previous bond and gold aggregate into reference bond for lower turnover; actual execution unchanged",
+    "independent constraint verification is not an independent optimizer optimality certificate"
+  ],
+  "previous_fixed_basket": {
+    "C1": {
+      "annualized_half_gross_turnover": 5.850593712278388,
+      "annualized_return": 0.2795185634944914,
+      "annualized_volatility": 0.22438199058948075,
+      "average_category_weights": [
+        0.7622071469601565,
+        0.23537510310610585,
+        0.001874564984508015,
+        0.0005431849492300605
+      ],
+      "calmar": 1.0827613695041098,
+      "current_exceedance_days": 354,
+      "daily_mean": 0.0010790792231967152,
+      "days": 666,
+      "execution_exceedance_count": 85,
+      "executions": 142,
+      "fees": 21733.10802300751,
+      "final_nav": 1918266.0822104348,
+      "frozen_exceedance_days": 379,
+      "max_drawdown": -0.25815343192610124,
+      "metric_reasons": {},
+      "monthly_win_rate": 0.696969696969697,
+      "months": 33,
+      "positive_months": 23,
+      "realized_cvar95": 0.034506068887577915,
+      "rejected_requests": 643,
+      "sharpe": 1.211897459021475,
+      "total_return": 0.9182660822104367,
+      "unfilled_requests": 61662,
+      "worst_day_return": -0.1049320836168901,
+      "yearly_returns": {
+        "2024": 0.15009719988607367,
+        "2025": 0.5554783335127771,
+        "2026": 0.07228525902250926
+      }
+    },
+    "N0": {
+      "annualized_half_gross_turnover": 5.8337861790344485,
+      "annualized_return": 0.2867265469005519,
+      "annualized_volatility": 0.2246033475827949,
+      "average_category_weights": [
+        0.7621742233384554,
+        0.21616351947215515,
+        0.021112581034738846,
+        0.0005496761546516093
+      ],
+      "calmar": 1.11099412602159,
+      "current_exceedance_days": 379,
+      "daily_mean": 0.0011015970784292487,
+      "days": 666,
+      "execution_exceedance_count": 93,
+      "executions": 142,
+      "fees": 21958.397564473846,
+      "final_nav": 1946957.8399711063,
+      "frozen_exceedance_days": 416,
+      "max_drawdown": -0.25808106468330677,
+      "metric_reasons": {},
+      "monthly_win_rate": 0.7272727272727273,
+      "months": 33,
+      "positive_months": 24,
+      "realized_cvar95": 0.03450673731600449,
+      "rejected_requests": 640,
+      "sharpe": 1.2359676146938945,
+      "total_return": 0.9469578399711087,
+      "unfilled_requests": 61890,
+      "worst_day_return": -0.10493208364318429,
+      "yearly_returns": {
+        "2024": 0.1608885422525886,
+        "2025": 0.5642638321955007,
+        "2026": 0.07215115676525516
+      }
+    }
+  },
+  "references": {
+    "full_q5": {
+      "actual_bond": 0,
+      "actual_cash": 0.000487861328189802,
+      "actual_stock": 0.9995121386718101,
+      "annualized_half_gross_turnover": 4.694225947758675,
+      "bond_fees": 0,
+      "cagr": 0.3444525021515421,
+      "calmar": 0.8907467786359774,
+      "cumulative_return": 1.1863883119706435,
+      "cvar95": 0.04992327796468973,
+      "days": 666,
+      "fee_identity_error": 5.684341886080802e-14,
+      "fees_rmb": 17589.41257263847,
+      "final_nav": 2186388.311970605,
+      "max_drawdown": -0.38670081151347047,
+      "monthly_win_rate": 0.7272727272727273,
+      "months": 33,
+      "nav_identity_error": 6.984919309616089e-10,
+      "pnl_identity_error": 1.229636836796999e-9,
+      "positive_months": 24,
+      "sharpe": 1.093149263223213,
+      "stock_fees": 17589.41257263847,
+      "volatility": 0.31745775376396707,
+      "worst_day": -0.12243396364352,
+      "yearly_returns": {
+        "2024": 0.13548273385481813,
+        "2025": 0.7498186398338469,
+        "2026": 0.10040796130590435
+      }
+    },
+    "hmm_conditional_cvar": {
+      "actual_bond": 0.23671370631325833,
+      "actual_cash": 0.0007770019810089032,
+      "actual_stock": 0.7625092917057328,
+      "annualized_half_gross_turnover": 7.9132393065693485,
+      "bond_fees": 5080.1963169548135,
+      "cagr": 0.2825951603492012,
+      "calmar": 1.0943055108891888,
+      "cumulative_return": 0.9304802509709742,
+      "cvar95": 0.03456597836065196,
+      "days": 666,
+      "fee_identity_error": 8.526512829121202e-14,
+      "fees_rmb": 29587.49469390774,
+      "final_nav": 1930480.25097095,
+      "max_drawdown": -0.2582415582642691,
+      "monthly_win_rate": 0.696969696969697,
+      "months": 33,
+      "nav_identity_error": 6.984919309616089e-10,
+      "pnl_identity_error": 9.040377335622907e-10,
+      "positive_months": 23,
+      "sharpe": 1.222059677848796,
+      "stock_fees": 24507.298376952924,
+      "volatility": 0.22450348372519965,
+      "worst_day": -0.1042600153007898,
+      "yearly_returns": {
+        "2024": 0.15363755122814116,
+        "2025": 0.5607058683532444,
+        "2026": 0.07219780976944024
+      }
+    }
+  },
+  "targets": {
+    "C1": {
+      "fallbacks": 0,
+      "initial_references": 1,
+      "lower_almost_solved": 0,
+      "lower_solved": 141,
+      "lower_target_exceedances": 0,
+      "numerical_endpoints": 0,
+      "signals": 142,
+      "upper_binding": 114,
+      "upper_target_exceedances": 0
+    },
+    "N0": {
+      "fallbacks": 0,
+      "initial_references": 1,
+      "lower_almost_solved": 0,
+      "lower_solved": 141,
+      "lower_target_exceedances": 0,
+      "numerical_endpoints": 0,
+      "signals": 142,
+      "upper_binding": 0,
+      "upper_target_exceedances": 93
+    }
+  },
+  "source": {
+    "run": "E:/AI+风险管理/github-project/artifacts/q5-bucket-four/stock-cvar-both-v1",
+    "report_marker_sha256": "0d996fd310f3e35acb7d4de17fd08bbbe040ef4b8c3369b361cd6d906a227db5",
+    "config": "configs/q5-bucket-four.json",
+    "protocol": "docs/Q5个股桶优化股债金双账户实施协议.md",
+    "data_certified": false,
+    "nonblind": true,
+    "alpha_retrained": false,
+    "promotion": false
+  },
+  "verification": {
+    "limited_tests_passed": 23,
+    "independent_accounts": 2,
+    "days_per_account": 666,
+    "max_cash_error": 0,
+    "independent_metric_formulas_passed": true,
+    "sealed_inventory_phases": 4
+  },
+  "storage": {
+    "bytes": 643550385,
+    "files": 25,
+    "temporary_workspace_output": true
+  }
+}
