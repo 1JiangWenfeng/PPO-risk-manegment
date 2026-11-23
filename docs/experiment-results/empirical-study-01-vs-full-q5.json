@@ -1,0 +1,164 @@
+{
+  "study_id": "empirical-study-01-v1",
+  "analysis": "满仓Q5基准对照",
+  "date": "2026-11-23",
+  "evaluation": {
+    "start": 20240102,
+    "end": 20260930,
+    "days": 666,
+    "initial_cash": 1000000,
+    "cost_per_side": 0.0005,
+    "nonblind": true,
+    "data_certified": false
+  },
+  "accounts": {
+    "full_q5_5bp": {
+      "total_return": 1.1863883119706435,
+      "annualized_return": 0.3444525021515421,
+      "annualized_volatility": 0.31745775376396707,
+      "sharpe": 1.093149263223213,
+      "realized_cvar95": 0.04992327796468973,
+      "max_drawdown": -0.38670081151347047,
+      "worst_day_return": -0.12243396364352,
+      "calmar": 0.8907467786359774,
+      "monthly_win_rate": 0.7272727272727273,
+      "annualized_half_gross_turnover": 4.694225947758675,
+      "fees": 17589.41257263847,
+      "final_nav": 2186388.311970605,
+      "average_stock_weight": 0.9995121386718101,
+      "yearly_returns": {
+        "2024": 0.13548273385481813,
+        "2025": 0.7498186398338469,
+        "2026": 0.10040796130590435
+      }
+    },
+    "original_hmm_cvar": {
+      "total_return": 0.9304802509709742,
+      "annualized_return": 0.2825951603492012,
+      "annualized_volatility": 0.22450348372519965,
+      "sharpe": 1.222059677848796,
+      "realized_cvar95": 0.03456597836065196,
+      "max_drawdown": -0.2582415582642691,
+      "worst_day_return": -0.1042600153007898,
+      "calmar": 1.0943055108891888,
+      "monthly_win_rate": 0.696969696969697,
+      "annualized_half_gross_turnover": 7.9132393065693485,
+      "fees": 29587.49469390774,
+      "final_nav": 1930480.25097095,
+      "average_stock_weight": 0.7625092917057328,
+      "yearly_returns": {
+        "2024": 0.15363755122814116,
+        "2025": 0.5607058683532444,
+        "2026": 0.07219780976944024
+      }
+    },
+    "N0": {
+      "annualized_half_gross_turnover": 7.954278287192047,
+      "annualized_return": 0.290545383060667,
+      "annualized_volatility": 0.224774749024861,
+      "average_category_weights": [
+        0.7620813660293564,
+        0.2161943925291584,
+        0.02111847033602715,
+        0.0006057711054589463
+      ],
+      "calmar": 1.124338746675924,
+      "current_exceedance_days": 362,
+      "daily_mean": 0.0011135202893097214,
+      "days": 666,
+      "execution_exceedance_count": 77,
+      "executions": 142,
+      "fees": 30113.675064059007,
+      "final_nav": 1962266.3578969217,
+      "frozen_exceedance_days": 362,
+      "max_drawdown": -0.25841445375751415,
+      "metric_reasons": {},
+      "monthly_win_rate": 0.7272727272727273,
+      "months": 33,
+      "positive_months": 24,
+      "realized_cvar95": 0.034583595437188475,
+      "rejected_requests": 698,
+      "sharpe": 1.2483925090491972,
+      "total_return": 0.9622663578969173,
+      "unfilled_requests": 52177,
+      "worst_day_return": -0.10478063967994367,
+      "yearly_returns": {
+        "2024": 0.16472312227362662,
+        "2025": 0.5718582817534987,
+        "2026": 0.07182004106155847
+      },
+      "average_stock_weight": 0.7620813660293564
+    },
+    "C1": {
+      "annualized_half_gross_turnover": 8.02097353191244,
+      "annualized_return": 0.28390307779965074,
+      "annualized_volatility": 0.2246047111681042,
+      "average_category_weights": [
+        0.7621273637272648,
+        0.23421109709594173,
+        0.003061464990012094,
+        0.0006000741867804494
+      ],
+      "calmar": 1.0983267549131492,
+      "current_exceedance_days": 343,
+      "daily_mean": 0.0010928638357540143,
+      "days": 666,
+      "execution_exceedance_count": 68,
+      "executions": 142,
+      "fees": 29966.5905158665,
+      "final_nav": 1935687.3219905049,
+      "frozen_exceedance_days": 329,
+      "max_drawdown": -0.2584868997588068,
+      "metric_reasons": {},
+      "monthly_win_rate": 0.696969696969697,
+      "months": 33,
+      "positive_months": 23,
+      "realized_cvar95": 0.03457292094630875,
+      "rejected_requests": 694,
+      "sharpe": 1.2261616649879115,
+      "total_return": 0.935687321990506,
+      "unfilled_requests": 52146,
+      "worst_day_return": -0.1047806397203771,
+      "yearly_returns": {
+        "2024": 0.15606415183177727,
+        "2025": 0.5621984681913037,
+        "2026": 0.07180817086997353
+      },
+      "average_stock_weight": 0.7621273637272648
+    }
+  },
+  "effects_vs_full_q5": {
+    "original_hmm_cvar": {
+      "sharpe_change": 0.12891041462558306,
+      "sharpe_relative_gain": 0.11792572063350559,
+      "cvar_relative_reduction": 0.30761801368291264,
+      "drawdown_absolute_reduction": 0.12845925324920138,
+      "drawdown_relative_reduction": 0.33219287217535765,
+      "annualized_return_change": -0.061857341802340926
+    },
+    "N0": {
+      "sharpe_change": 0.15524324582598426,
+      "sharpe_relative_gain": 0.14201468276001084,
+      "cvar_relative_reduction": 0.3072651306741291,
+      "drawdown_absolute_reduction": 0.12828635775595632,
+      "drawdown_relative_reduction": 0.3317457681401518,
+      "annualized_return_change": -0.05390711909087509
+    },
+    "C1": {
+      "sharpe_change": 0.13301240176469853,
+      "sharpe_relative_gain": 0.12167816988917313,
+      "cvar_relative_reduction": 0.30747894858262614,
+      "drawdown_absolute_reduction": 0.12821391175466368,
+      "drawdown_relative_reduction": 0.3315584243354954,
+      "annualized_return_change": -0.06054942435189137
+    }
+  },
+  "source_sha256": {
+    "docs/experiment-results/empirical-study-01-v1.json": "588a13a9b6f87a358e2059323f0789b26d9f7deeedac202af45a9f53c3cfcf2d",
+    "docs/experiment-results/q5-5bp-511010-reference-v1.json": "b1c7bba642c973646fc2044de71ebb7e0e00bb7f5ba94ee2cc298eaa44ac1f6e",
+    "docs/experiment-results/q5-bucket-four-stock-cvar-both-v1.json": "f2815045326049df73c87908b36ee652d1b07f83c6fb6efbc73cda1364c17069",
+    "configs/q5-bucket-four.json": "dfa5b4f66b94eac3b7fb84774eeacae8531462219bf68d7ff0ed2ff4d09bb652"
+  },
+  "interpretation": "含HMM与CVaR的整体资产配置方案相对满仓Q5改善夏普及尾部风险，同时降低年化收益；无法独立识别CVaR单层的因果作用。C1相对N0的边际比较不改写。",
+  "new_training_or_backtest": false
+}
