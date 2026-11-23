@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "reference_id": "q5-5bp-511010-reference-v1",
+  "saved_on": "2026-11-23",
+  "status": "frozen_research_comparison",
+  "model_promoted": false,
+  "new_training_or_backtest": false,
+  "period": {
+    "start": 20240102,
+    "end": 20260930,
+    "days": 666,
+    "initial_cash_cny": 1000000,
+    "annualization": 252,
+    "risk_free_rate": 0
+  },
+  "cost_per_side": {
+    "stock": 0.0005,
+    "treasury": 0.0005
+  },
+  "accounts": {
+    "full_q5": {
+      "days": 666,
+      "cumulative_return": 1.1863883119706435,
+      "cagr": 0.3444525021515421,
+      "sharpe": 1.093149263223213,
+      "volatility": 0.31745775376396707,
+      "max_drawdown": -0.38670081151347047,
+      "calmar": 0.8907467786359774,
+      "cvar95": 0.04992327796468973,
+      "worst_day": -0.12243396364352,
+      "monthly_win_rate": 0.7272727272727273,
+      "positive_months": 24,
+      "months": 33,
+      "annualized_half_gross_turnover": 4.694225947758675,
+      "fees_rmb": 17589.41257263847,
+      "stock_fees": 17589.41257263847,
+      "bond_fees": 0.0,
+      "final_nav": 2186388.311970605,
+      "actual_stock": 0.9995121386718101,
+      "actual_bond": 0.0,
+      "actual_cash": 0.000487861328189802,
+      "yearly_returns": {
+        "2024": 0.13548273385481813,
+        "2025": 0.7498186398338469,
+        "2026": 0.10040796130590435
+      },
+      "nav_identity_error": 6.984919309616089e-10,
+      "pnl_identity_error": 1.229636836796999e-09,
+      "fee_identity_error": 5.684341886080802e-14
+    },
+    "hmm_conditional_cvar": {
+      "days": 666,
+      "cumulative_return": 0.9304802509709742,
+      "cagr": 0.2825951603492012,
+      "sharpe": 1.222059677848796,
+      "volatility": 0.22450348372519965,
+      "max_drawdown": -0.2582415582642691,
+      "calmar": 1.0943055108891888,
+      "cvar95": 0.03456597836065196,
+      "worst_day": -0.1042600153007898,
+      "monthly_win_rate": 0.696969696969697,
+      "positive_months": 23,
+      "months": 33,
+      "annualized_half_gross_turnover": 7.9132393065693485,
+      "fees_rmb": 29587.49469390774,
+      "stock_fees": 24507.298376952924,
+      "bond_fees": 5080.1963169548135,
+      "final_nav": 1930480.25097095,
+      "actual_stock": 0.7625092917057328,
+      "actual_bond": 0.23671370631325833,
+      "actual_cash": 0.0007770019810089032,
+      "yearly_returns": {
+        "2024": 0.15363755122814116,
+        "2025": 0.5607058683532444,
+        "2026": 0.07219780976944024
+      },
+      "nav_identity_error": 6.984919309616089e-10,
+      "pnl_identity_error": 9.040377335622907e-10,
+      "fee_identity_error": 8.526512829121202e-14
+    }
+  },
+  "instruments": {
+    "full_q5": "原冻结评分Q5股票；不持有国债或黄金",
+    "hmm_conditional_cvar": "原HMM目标股票仓位与桶式CVaR；国债511010.SH；无黄金"
+  },
+  "risk_audit": {
+    "hmm_conditional_cvar": {
+      "rebalances": 142,
+      "target_exceedances": 0,
+      "executed_exceedances": 76
+    },
+    "full_q5": {
+      "same_budget_exceedances": null,
+      "reason": "未计算，不能将未计算写成0"
+    }
+  },
+  "source": {
+    "run": "D:\\AI风险管理\\q5-original-hmm-cvar\\stock5bp-511010-v1",
+    "publish_marker_sha256": "1db3c9556b31c8ee5efab858cffadfa16a91d52fd85b2c284aa26afec94de128",
+    "daily_ledgers": {
+      "full_q5": {
+        "path": "D:\\AI风险管理\\q5-original-hmm-cvar\\stock5bp-511010-v1\\changed-stock5-etf511010\\full_q5_daily.csv",
+        "sha256": "4b3a70f71d4b9e5a3493013537a48072e40a7265f367ff6c95f5fc27c8c434d3"
+      },
+      "hmm_conditional_cvar": {
+        "path": "D:\\AI风险管理\\q5-original-hmm-cvar\\stock5bp-511010-v1\\changed-stock5-etf511010\\hmm_conditional_cvar_daily.csv",
+        "sha256": "605295bad60127f2bfc34c4486e8691a6d7c020c2797c20c350de361b0f59ccb"
+      }
+    }
+  },
+  "limitations": [
+    "历史非盲",
+    "数据与真实份额执行未认证",
+    "仓位不同，不是等风险或单独CVaR因果消融",
+    "保留为研究对照，不替换正式晋升基线"
+  ]
+}
