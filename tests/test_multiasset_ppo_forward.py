@@ -28,8 +28,8 @@ def test_labels_filter_requires_valid_entry_exit_and_signal_eligibility():
 
 
 def test_year_guard_excludes_final_test():
-    with pytest.raises(ValueError,match='2019..2022'):
-        annual_rows(np.arange(30),np.arange(30),2024)
+    with pytest.raises(ValueError,match='2019 through 2026'):
+        annual_rows(np.arange(30),np.arange(30),2027)
 
 
 def test_factor_cache_day_only_reads_selected_day(tmp_path):

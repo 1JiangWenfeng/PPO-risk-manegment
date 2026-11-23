@@ -26,8 +26,8 @@ def write_json(path, value):
 def annual_rows(dates, factor_rows, year):
     """2018 begins the maturity window, not necessarily the signal window."""
     dates, rows = np.asarray(dates), np.asarray(factor_rows)
-    if year not in (2019, 2020, 2021, 2022):
-        raise ValueError('first experiment permits prediction years 2019..2022 only')
+    if not 2019 <= year <= 2026:
+        raise ValueError('annual Q5 experiment supports prediction years 2019 through 2026')
     if np.any(np.diff(dates) <= 0) or np.any(np.diff(rows) <= 0):
         raise ValueError('date/session order')
     safe = rows[rows + 6 < len(dates)]

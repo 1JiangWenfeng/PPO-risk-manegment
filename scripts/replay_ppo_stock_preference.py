@@ -75,10 +75,8 @@ def read_rows(path):
 
 def audit_account(env, dates, expected_budget):
     """Reconcile the saved net value and executed trades, and summarize the risk certificates."""
-    ledger = read_rows(next(env.record_dir.glob('*-ledger.jsonl')))
+    ledger_path = next(env.record_dir.glob('*-ledger.jsonl'))
     decisions = read_rows(next(env.record_dir.glob('*-decisions.jsonl')))
-    if [row['date'] for row in ledger] != dates:
-        raise ValueError('accounts must cover identical trading days')
     if [row['signal_date'] for row in decisions] != list(map(int, env.market.dates[env.signals])):
         raise ValueError('weekly decision calendar differs')
     if len(decisions) != len(expected_budget):
@@ -87,35 +85,42 @@ def audit_account(env, dates, expected_budget):
     prior_units = {}
     turnover = 0.
     max_cash_error = max_nav_error = 0.
-    for row in ledger:
-        day = int(np.searchsorted(env.market.dates, row['date']))
-        units = row['units']
-        names = prior_units.keys() | units.keys()
-        quotes = env.market.quotes(day, sorted(names))
-        cashflows = [(units.get(code, 0.) - prior_units.get(code, 0.)) * quotes[code] for code in names]
-        notional = math.fsum(abs(x) for x in cashflows)
-        fee = notional * EXECUTION['cost_per_side']
-        turnover += notional / (2 * prior_nav)
-        cash = prior_cash - math.fsum(cashflows) - fee
-        nav = cash + math.fsum(units[code] * quotes[code] for code in units)
-        max_cash_error = max(max_cash_error, abs(cash - row['cash']))
-        max_nav_error = max(max_nav_error, abs(nav - row['nav']))
-        if abs(fee - row['fee']) > 1e-6 or abs(row['nav'] / prior_nav - 1 - row['return_net']) > 1e-12:
-            raise ValueError('fee/return reconciliation failed')
-        prior_nav, prior_cash, prior_units = row['nav'], row['cash'], units
+    daily_metrics = []
+    with ledger_path.open(encoding='utf-8') as stream:
+        for date, line in zip(dates, stream, strict=True):
+            row = json.loads(line)
+            if row['date'] != date:
+                raise ValueError('accounts must cover identical trading days')
+            day = int(np.searchsorted(env.market.dates, date))
+            units = row['units']
+            names = prior_units.keys() | units.keys()
+            quotes = env.market.quotes(day, sorted(names))
+            cashflows = [(units.get(code, 0.) - prior_units.get(code, 0.)) * quotes[code] for code in names]
+            notional = math.fsum(abs(x) for x in cashflows)
+            fee = notional * EXECUTION['cost_per_side']
+            turnover += notional / (2 * prior_nav)
+            cash = prior_cash - math.fsum(cashflows) - fee
+            nav = cash + math.fsum(units[code] * quotes[code] for code in units)
+            max_cash_error = max(max_cash_error, abs(cash - row['cash']))
+            max_nav_error = max(max_nav_error, abs(nav - row['nav']))
+            if abs(fee - row['fee']) > 1e-6 or abs(row['nav'] / prior_nav - 1 - row['return_net']) > 1e-12:
+                raise ValueError('fee/return reconciliation failed')
+            prior_nav, prior_cash, prior_units = row['nav'], row['cash'], units
+            daily_metrics.append({k: row[k] for k in ('date', 'return_net', 'fee', 'maximum_drawdown',
+                                                     'excess', 'categories')})
     if max(max_cash_error, max_nav_error) > 1e-6:
         raise ValueError('cash/NAV reconciliation failed')
     certificates = [d['target']['certificate'] for d in decisions]
     np.testing.assert_allclose([c['budget'] for c in certificates], expected_budget, atol=1e-12, rtol=0)
     target_excess = np.array([c['target_cvar'] - c['budget'] for c in certificates])
     target_stock = np.array([c['category_weights'][0] for c in certificates])
-    return dict(**metrics(ledger), ending_nav=prior_nav, total_return=prior_nav / 1e6 - 1,
-                decisions=len(decisions), annual_turnover=turnover * 252 / len(ledger),
+    return dict(**metrics(daily_metrics), ending_nav=prior_nav, total_return=prior_nav / 1e6 - 1,
+                decisions=len(decisions), annual_turnover=turnover * 252 / len(daily_metrics),
                 q5_stock_target_mean=float(target_stock.mean()), first_stock_target=float(target_stock[0]),
                 stock_targets_at_50=int(np.sum(np.abs(target_stock - .5) <= 2e-6)),
                 target_breach_signals=int(np.sum(target_excess > 2e-6)),
                 target_binding_signals=int(np.sum(np.abs(target_excess) <= 2e-6)),
-                max_daily_budget_excess=max(row['excess'] for row in ledger),
+                max_daily_budget_excess=max(row['excess'] for row in daily_metrics),
                 turnover_relaxations=sum(c['turnover_relaxed'] for c in certificates),
                 max_target_turnover=max(c['target_turnover'] for c in certificates),
                 fallback_counts=dict(Counter(c.get('fallback', 'none') for c in certificates)),

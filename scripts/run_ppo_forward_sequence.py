@@ -1,4 +1,5 @@
 """Serial foreground workers: every stage exits before the next acquires memory."""
+import argparse
 import json
 import os
 from pathlib import Path
@@ -14,19 +15,26 @@ ROOT=REPO/'artifacts/multiasset-ppo'
 
 
 def main():
-    evidence=ROOT/'forward-sequence-v1'
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--annual', action='store_true', help='extend forward scores through 2026-09-30')
+    args = parser.parse_args()
+    end_year = 2026 if args.annual else 2022
+    evidence=ROOT/('forward-annual-2026-v1' if args.annual else 'forward-sequence-v1')
+    panel=ROOT/('forward-complete-2026-v1' if args.annual else 'forward-complete-v1')
     evidence.mkdir(exist_ok=False)
     status=dict(status='running',completed=[])
     def save():
-        (evidence/'status.json').write_text(json.dumps(status,indent=2),encoding='utf-8')
+        tmp = evidence/'status.tmp'
+        tmp.write_text(json.dumps(status,indent=2),encoding='utf-8')
+        tmp.replace(evidence/'status.json')
     save()
     stages=[]
-    for year in range(2019,2023):
+    for year in range(2019,end_year+1):
         folder=ROOT/f'forward-{year}-v1'
         stages.extend([(year,'prepare',None,folder/'prepared.json'),(year,'audit-source',None,folder/'source-audit.json')])
         for model in ('LightGBM','XGBoost','MLP'):
             stages.extend([(year,'train',model,folder/model/'trained.json'),(year,'predict',model,folder/model/'predicted.json')])
-    stages.append((0,'assemble',None,ROOT/'forward-complete-v1/complete.json'))
+    stages.append((0,'assemble',None,panel/'complete.json'))
     env=dict(os.environ,PYTHONPATH=str(REPO/'src'),OPENBLAS_NUM_THREADS='2',OMP_NUM_THREADS='2',PYTHONIOENCODING='utf-8')
     for year,phase,model,marker in stages:
         name=f'{year}-{phase}-{model or "all"}'
@@ -41,7 +49,7 @@ def main():
             save(); raise RuntimeError('Less than 3 GiB RAM or 12 GiB disk for serial supervision stage')
         args=[sys.executable,str(REPO/'scripts/prepare_ppo_forward.py'),phase]
         if phase=='assemble':
-            args+=['--out',str(ROOT/'forward-complete-v1'),'--years',*[str(ROOT/f'forward-{y}-v1') for y in range(2019,2023)]]
+            args+=['--out',str(panel),'--years',*[str(ROOT/f'forward-{y}-v1') for y in range(2019,end_year+1)]]
         else:
             args+=['--out',str(ROOT/f'forward-{year}-v1')]
         if phase=='prepare':
@@ -57,9 +65,10 @@ def main():
             proc=subprocess.Popen(args,cwd=REPO,env=env,stdout=log,stderr=subprocess.STDOUT)
             while proc.poll() is None:
                 try:
-                    memory=psutil.Process(proc.pid).memory_info()
-                    peak=max(peak,memory.rss,getattr(memory,'peak_wset',0))
-                    private=max(private,getattr(memory,'private',0),getattr(memory,'peak_pagefile',0))
+                    launcher=psutil.Process(proc.pid)
+                    samples=[worker.memory_info() for worker in [launcher, *launcher.children(recursive=True)]]
+                    peak=max(peak,sum(m.rss for m in samples))
+                    private=max(private,sum(getattr(m,'private',m.vms) for m in samples))
                 except psutil.NoSuchProcess:pass
                 time.sleep(.5)
         record=dict(stage=name,exit_code=proc.returncode,seconds=time.monotonic()-start,
