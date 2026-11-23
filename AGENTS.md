@@ -664,3 +664,8 @@ T12真实预检`research-v1`已执行，封存为`failed / RESOURCE_BLOCKED`：�
 N0/C1年化29.054538%/28.390308%、夏普1.248393/1.226162、实现日CVaR95为3.458360%/3.457292%、回撤−25.841445%/−25.848690%。相对固定篮子夏普略升而CVaR略差，无共同改善；C1相对N0实现CVaR只降低0.106745bp、夏普少0.022231，成交后超限77/142→68/142。两者实际股票均约76.21%；C1上层目标超限0但实际仍超限，不晋升。
 
 报告：[个股桶优化双账户](docs/Q5个股桶优化股债金双账户回测报告.md)；全精度JSON/CSV为docs/experiment-results/q5-bucket-four-stock-cvar-both-v1.*。独立模块q5_bucket_four，配置q5-bucket-four.json。D盘写入终端通道未返回，本轮25文件643,550,385字节暂存E盘artifacts/q5-bucket-four/stock-cvar-both-v1；D盘旧来源只读，未迁移。report标记SHA为0d996fd310f3e35acb7d4de17fd08bbbe040ef4b8c3369b361cd6d906a227db5。check/run/audit/report峰值工作集576.51/759.33/765.15/419.83MiB，串行不相加。原固定对照、旧实验和用户原修改保持；历史非盲、数据未认证、不实盘、不自动化。
+
+
+## 2026-11-23：用户确认结果保留E盘
+
+用户确认“写入E盘就行，不用写入D盘”。本轮个股桶优化双账户结果确定保留在E:/AI+风险管理/github-project/artifacts/q5-bucket-four/stock-cvar-both-v1，取消D盘迁移，前文“暂存E盘”的待迁移状态以本条为准。后续新输出默认使用项目E盘artifacts目录；已有D盘来源与历史结果保持原址只读。仅更新保存位置说明，冻结配置、运行清单、指标和原始数据不改，无新增训练或回测。
