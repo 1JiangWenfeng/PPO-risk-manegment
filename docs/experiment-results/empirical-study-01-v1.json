@@ -1,0 +1,497 @@
+{
+  "schema_version": 1,
+  "study_id": "empirical-study-01-v1",
+  "title": "实证研究一：HMM＋CVaR分层资产配置与尾部风险管理",
+  "archived_on": "2026-11-23",
+  "status": "已归档的描述性研究证据，非正式晋升模型",
+  "primary_experiment": "q5-bucket-four/stock-cvar-both-v1",
+  "source_runtime_commit": "aae4288bed426c7392ff1b1f535b4aff536e317c",
+  "output_directory": "E:/AI+风险管理/github-project/artifacts/q5-bucket-four/stock-cvar-both-v1",
+  "storage_decision": "用户确认保留E盘，无待迁移要求；冻结旧记录中的temporary字段仅为生成时历史",
+  "period": {
+    "start": 20240102,
+    "end": 20260930,
+    "trading_days": 666,
+    "signals": 142
+  },
+  "arms": {
+    "N0": "原股票桶HMM＋CVaR；无额外上层CVaR",
+    "C1": "原股票桶HMM＋CVaR；追加上层股债金CVaR"
+  },
+  "config": {
+    "alpha": 0.95,
+    "arms": [
+      "N0",
+      "C1"
+    ],
+    "budget_mode": "dynamic_original_hmm_stock_plus_511010_reference",
+    "cash_policy": "minimum_cash_then_minimum_squared_deviation",
+    "cost_per_side": 0.0005,
+    "data_certified": false,
+    "days": 666,
+    "defensive_base": "60day_inverse_vol_bond_gold",
+    "end": 20260930,
+    "execution": "four_bucket_research_frozen_units_proportional_buys",
+    "initial_cash": 1000000,
+    "live_execution": false,
+    "lower_cvar_in_N0": true,
+    "lower_fallback_policy": "reject_any_fallback_keep_evidence",
+    "lower_previous_defensive": "actual_bond_plus_gold_folded_into_reference_bond",
+    "lower_turnover_cap": 0.5,
+    "nonblind": true,
+    "output": "E:/AI+风险管理/github-project/artifacts/q5-bucket-four/stock-cvar-both-v1",
+    "promotion_allowed": false,
+    "risk_tolerance": 0.000002,
+    "risk_window": 252,
+    "start": 20240102,
+    "stock_basket": "original_evaluation_q5_five_score_buckets_with_incumbents",
+    "stock_policy": "fixed_original_hmm_target",
+    "storage_note": "D write execution channel did not return; temporary workspace output only; prior D inputs remain read-only",
+    "unit_step": 1e-8,
+    "upper_cvar_in_C1": true,
+    "upper_cvar_in_N0": false,
+    "version": "q5-bucket-four-v1",
+    "vol_window": 60
+  },
+  "metrics": {
+    "C1": {
+      "annualized_half_gross_turnover": 8.02097353191244,
+      "annualized_return": 0.28390307779965074,
+      "annualized_volatility": 0.2246047111681042,
+      "average_category_weights": [
+        0.7621273637272648,
+        0.23421109709594173,
+        0.003061464990012094,
+        0.0006000741867804494
+      ],
+      "calmar": 1.0983267549131492,
+      "current_exceedance_days": 343,
+      "daily_mean": 0.0010928638357540143,
+      "days": 666,
+      "execution_exceedance_count": 68,
+      "executions": 142,
+      "fees": 29966.5905158665,
+      "final_nav": 1935687.3219905049,
+      "frozen_exceedance_days": 329,
+      "max_drawdown": -0.2584868997588068,
+      "metric_reasons": {},
+      "monthly_win_rate": 0.696969696969697,
+      "months": 33,
+      "positive_months": 23,
+      "realized_cvar95": 0.03457292094630875,
+      "rejected_requests": 694,
+      "sharpe": 1.2261616649879115,
+      "total_return": 0.935687321990506,
+      "unfilled_requests": 52146,
+      "worst_day_return": -0.1047806397203771,
+      "yearly_returns": {
+        "2024": 0.15606415183177727,
+        "2025": 0.5621984681913037,
+        "2026": 0.07180817086997353
+      }
+    },
+    "N0": {
+      "annualized_half_gross_turnover": 7.954278287192047,
+      "annualized_return": 0.290545383060667,
+      "annualized_volatility": 0.224774749024861,
+      "average_category_weights": [
+        0.7620813660293564,
+        0.2161943925291584,
+        0.02111847033602715,
+        0.0006057711054589463
+      ],
+      "calmar": 1.124338746675924,
+      "current_exceedance_days": 362,
+      "daily_mean": 0.0011135202893097214,
+      "days": 666,
+      "execution_exceedance_count": 77,
+      "executions": 142,
+      "fees": 30113.675064059007,
+      "final_nav": 1962266.3578969217,
+      "frozen_exceedance_days": 362,
+      "max_drawdown": -0.25841445375751415,
+      "metric_reasons": {},
+      "monthly_win_rate": 0.7272727272727273,
+      "months": 33,
+      "positive_months": 24,
+      "realized_cvar95": 0.034583595437188475,
+      "rejected_requests": 698,
+      "sharpe": 1.2483925090491972,
+      "total_return": 0.9622663578969173,
+      "unfilled_requests": 52177,
+      "worst_day_return": -0.10478063967994367,
+      "yearly_returns": {
+        "2024": 0.16472312227362662,
+        "2025": 0.5718582817534987,
+        "2026": 0.07182004106155847
+      }
+    }
+  },
+  "target_diagnostics": {
+    "C1": {
+      "fallbacks": 0,
+      "initial_references": 1,
+      "lower_almost_solved": 0,
+      "lower_solved": 141,
+      "lower_target_exceedances": 0,
+      "numerical_endpoints": 0,
+      "signals": 142,
+      "upper_binding": 114,
+      "upper_target_exceedances": 0
+    },
+    "N0": {
+      "fallbacks": 0,
+      "initial_references": 1,
+      "lower_almost_solved": 0,
+      "lower_solved": 141,
+      "lower_target_exceedances": 0,
+      "numerical_endpoints": 0,
+      "signals": 142,
+      "upper_binding": 0,
+      "upper_target_exceedances": 93
+    }
+  },
+  "C1_minus_N0": {
+    "annualized_half_gross_turnover": 0.06669524472039168,
+    "annualized_return": -0.006642305261016279,
+    "annualized_volatility": -0.0001700378567567884,
+    "calmar": -0.0260119917627748,
+    "fees": -147.0845481925062,
+    "final_nav": -26579.03590641683,
+    "max_drawdown": -0.00007244600129263645,
+    "monthly_win_rate": -0.030303030303030276,
+    "realized_cvar95": -0.000010674490879727938,
+    "sharpe": -0.022230844061285726,
+    "total_return": -0.026579035906411308,
+    "worst_day_return": -4.04334343784285e-11
+  },
+  "comparators": {
+    "original_hmm_cvar_5bp_511010": {
+      "actual_bond": 0.23671370631325833,
+      "actual_cash": 0.0007770019810089032,
+      "actual_stock": 0.7625092917057328,
+      "annualized_half_gross_turnover": 7.9132393065693485,
+      "bond_fees": 5080.1963169548135,
+      "cagr": 0.2825951603492012,
+      "calmar": 1.0943055108891888,
+      "cumulative_return": 0.9304802509709742,
+      "cvar95": 0.03456597836065196,
+      "days": 666,
+      "fee_identity_error": 8.526512829121202e-14,
+      "fees_rmb": 29587.49469390774,
+      "final_nav": 1930480.25097095,
+      "max_drawdown": -0.2582415582642691,
+      "monthly_win_rate": 0.696969696969697,
+      "months": 33,
+      "nav_identity_error": 6.984919309616089e-10,
+      "pnl_identity_error": 9.040377335622907e-10,
+      "positive_months": 23,
+      "sharpe": 1.222059677848796,
+      "stock_fees": 24507.298376952924,
+      "volatility": 0.22450348372519965,
+      "worst_day": -0.1042600153007898,
+      "yearly_returns": {
+        "2024": 0.15363755122814116,
+        "2025": 0.5607058683532444,
+        "2026": 0.07219780976944024
+      }
+    },
+    "full_q5_5bp": {
+      "actual_bond": 0,
+      "actual_cash": 0.000487861328189802,
+      "actual_stock": 0.9995121386718101,
+      "annualized_half_gross_turnover": 4.694225947758675,
+      "bond_fees": 0,
+      "cagr": 0.3444525021515421,
+      "calmar": 0.8907467786359774,
+      "cumulative_return": 1.1863883119706435,
+      "cvar95": 0.04992327796468973,
+      "days": 666,
+      "fee_identity_error": 5.684341886080802e-14,
+      "fees_rmb": 17589.41257263847,
+      "final_nav": 2186388.311970605,
+      "max_drawdown": -0.38670081151347047,
+      "monthly_win_rate": 0.7272727272727273,
+      "months": 33,
+      "nav_identity_error": 6.984919309616089e-10,
+      "pnl_identity_error": 1.229636836796999e-9,
+      "positive_months": 24,
+      "sharpe": 1.093149263223213,
+      "stock_fees": 17589.41257263847,
+      "volatility": 0.31745775376396707,
+      "worst_day": -0.12243396364352,
+      "yearly_returns": {
+        "2024": 0.13548273385481813,
+        "2025": 0.7498186398338469,
+        "2026": 0.10040796130590435
+      }
+    },
+    "fixed_basket": {
+      "C1": {
+        "annualized_half_gross_turnover": 5.850593712278388,
+        "annualized_return": 0.2795185634944914,
+        "annualized_volatility": 0.22438199058948075,
+        "average_category_weights": [
+          0.7622071469601565,
+          0.23537510310610585,
+          0.001874564984508015,
+          0.0005431849492300605
+        ],
+        "calmar": 1.0827613695041098,
+        "current_exceedance_days": 354,
+        "daily_mean": 0.0010790792231967152,
+        "days": 666,
+        "execution_exceedance_count": 85,
+        "executions": 142,
+        "fees": 21733.10802300751,
+        "final_nav": 1918266.0822104348,
+        "frozen_exceedance_days": 379,
+        "max_drawdown": -0.25815343192610124,
+        "metric_reasons": {},
+        "monthly_win_rate": 0.696969696969697,
+        "months": 33,
+        "positive_months": 23,
+        "realized_cvar95": 0.034506068887577915,
+        "rejected_requests": 643,
+        "sharpe": 1.211897459021475,
+        "total_return": 0.9182660822104367,
+        "unfilled_requests": 61662,
+        "worst_day_return": -0.1049320836168901,
+        "yearly_returns": {
+          "2024": 0.15009719988607367,
+          "2025": 0.5554783335127771,
+          "2026": 0.07228525902250926
+        }
+      },
+      "N0": {
+        "annualized_half_gross_turnover": 5.8337861790344485,
+        "annualized_return": 0.2867265469005519,
+        "annualized_volatility": 0.2246033475827949,
+        "average_category_weights": [
+          0.7621742233384554,
+          0.21616351947215515,
+          0.021112581034738846,
+          0.0005496761546516093
+        ],
+        "calmar": 1.11099412602159,
+        "current_exceedance_days": 379,
+        "daily_mean": 0.0011015970784292487,
+        "days": 666,
+        "execution_exceedance_count": 93,
+        "executions": 142,
+        "fees": 21958.397564473846,
+        "final_nav": 1946957.8399711063,
+        "frozen_exceedance_days": 416,
+        "max_drawdown": -0.25808106468330677,
+        "metric_reasons": {},
+        "monthly_win_rate": 0.7272727272727273,
+        "months": 33,
+        "positive_months": 24,
+        "realized_cvar95": 0.03450673731600449,
+        "rejected_requests": 640,
+        "sharpe": 1.2359676146938945,
+        "total_return": 0.9469578399711087,
+        "unfilled_requests": 61890,
+        "worst_day_return": -0.10493208364318429,
+        "yearly_returns": {
+          "2024": 0.1608885422525886,
+          "2025": 0.5642638321955007,
+          "2026": 0.07215115676525516
+        }
+      }
+    }
+  },
+  "evidence": {
+    "raw_files": {
+      "audit.claim.json": {
+        "sha256": "434c40952f5a3f41b66ab6f4ff2742abe3451188f5cd8045629274c9331881c7",
+        "bytes": 12
+      },
+      "audit.done.json": {
+        "sha256": "17be9048c7a8c87961b488f2e0665cb24c68f2ef357c088958985e22f7663aed",
+        "bytes": 5959
+      },
+      "audit.json": {
+        "sha256": "673d1862dbe8b91b288c87ff9e77f400cf8bc46ec239ff71a2f8abf812366e56",
+        "bytes": 181
+      },
+      "audit.resources.json": {
+        "sha256": "7ee175b0ed5dfbc2a3572fea7d0420d8204daf5cae4ae93b2ca739447bd6b6e5",
+        "bytes": 285
+      },
+      "C1.jsonl": {
+        "sha256": "3b617799b7e248d393e515eed6b9adcdec07992d8f40292928fe5f00094d1291",
+        "bytes": 257365035
+      },
+      "check.claim.json": {
+        "sha256": "58d86309fc94b07962b3f874f665a8411b06e6d3ef5f91d11c6adbbfd1666237",
+        "bytes": 13
+      },
+      "check.done.json": {
+        "sha256": "6534592ebeec6da2c257d955cec502a1fc208db0bdc33ee5ab0ec24ca9420e48",
+        "bytes": 5747
+      },
+      "check.resources.json": {
+        "sha256": "7eb51c88e0dca5b1566a92adee401f7892afa0141691cdd18a4b1698f5d56cf1",
+        "bytes": 285
+      },
+      "comparison.csv": {
+        "sha256": "c8ce79dff165022c658870fa5b054a51428c81804d87396b132354beb6ba47a1",
+        "bytes": 1624
+      },
+      "gate.jsonl": {
+        "sha256": "ecd63287e86f0929494f49b3193b3d5ec3b4ffa1c2f012a367b77105cb51f440",
+        "bytes": 37870657
+      },
+      "identity.json": {
+        "sha256": "3419e9a24eef0dbd28856f24b2c3aee496adca23b757903fc86877db43ad5483",
+        "bytes": 4949
+      },
+      "initial_orders.json": {
+        "sha256": "0f3aa28acdbd6a5dae1f761b3ae1973646831b5982ced3ec7866f4461dac414c",
+        "bytes": 47993
+      },
+      "metrics.json": {
+        "sha256": "4e5bef8b75721c4805501b2a19c7fbbbd81e508c26a69a431663e7c2b8a04753",
+        "bytes": 6624
+      },
+      "N0.jsonl": {
+        "sha256": "fb8ca0b9537d386136b1e7177a02223ac2aac880e1509b8674e3d35f630a4efc",
+        "bytes": 257127624
+      },
+      "nav-drawdown.png": {
+        "sha256": "ae5b9b0af6a4177a94cfeba63098c03a2f1c843a371f1512731d4e1157bddb7b",
+        "bytes": 165110
+      },
+      "precheck_path.jsonl": {
+        "sha256": "e4e1e6a9e62279e819607b0ad483dd604772d9acf49a3fea1181db96a56680ca",
+        "bytes": 115884
+      },
+      "report.claim.json": {
+        "sha256": "661e95e92d7ffeadc74fc761aeba3e157a36ba9ac278098f3eb7a8a9b4b5cee7",
+        "bytes": 13
+      },
+      "report.done.json": {
+        "sha256": "0d996fd310f3e35acb7d4de17fd08bbbe040ef4b8c3369b361cd6d906a227db5",
+        "bytes": 5824
+      },
+      "report.md": {
+        "sha256": "90404e1c293426be26e9ed65b98f5e21979a5cf6a94b678e93a751d2c60081d8",
+        "bytes": 5566
+      },
+      "report.resources.json": {
+        "sha256": "2efefef4de388fc3a02e0c31b76e49c0726e825602fc2c1ce5678504c3d0eb02",
+        "bytes": 285
+      },
+      "run.claim.json": {
+        "sha256": "fa72b4c879371401b8625f045c6af199b9b15c7ee0122aa209660561791c99f2",
+        "bytes": 13
+      },
+      "run.done.json": {
+        "sha256": "6053c5444028df766511d7dd4c5c6f6a8cdfbfc7035849fb2903bece625e55a4",
+        "bytes": 5782
+      },
+      "run.resources.json": {
+        "sha256": "81b2e7f6ce07fcf1c0e9049d957f3d5f6b65a87642df75d794ee1bb9a90453a9",
+        "bytes": 285
+      },
+      "sources.json": {
+        "sha256": "3d3f4dcad0be5a48f96765e0ac3c959ee1cd1cf596ca3a9b9bb2c00ab9f459b2",
+        "bytes": 35261
+      },
+      "targets.jsonl": {
+        "sha256": "4b3f363962eb8da51175d3c42df5400b1acff05eb22a1a92509de2194ec30300",
+        "bytes": 90779374
+      }
+    },
+    "bytes": 643550385,
+    "phase_markers": {
+      "check": {
+        "marker_sha256": "6534592ebeec6da2c257d955cec502a1fc208db0bdc33ee5ab0ec24ca9420e48",
+        "pid": 28748,
+        "result": {
+          "actual_signals": 142,
+          "days": 666,
+          "passed": true,
+          "path_dependent_precheck": true,
+          "potential_signals": 667,
+          "stock_targets": 284
+        }
+      },
+      "run": {
+        "marker_sha256": "6053c5444028df766511d7dd4c5c6f6a8cdfbfc7035849fb2903bece625e55a4",
+        "pid": 11828,
+        "result": {
+          "arms": [
+            "N0",
+            "C1"
+          ],
+          "complete": true,
+          "days": 666,
+          "precheck_exact": true,
+          "signals": 142
+        }
+      },
+      "audit": {
+        "marker_sha256": "17be9048c7a8c87961b488f2e0665cb24c68f2ef357c088958985e22f7663aed",
+        "pid": 5856,
+        "result": {
+          "accounts": {
+            "C1": {
+              "days": 666,
+              "max_cash_error": 0,
+              "passed": true,
+              "signals": 142
+            },
+            "N0": {
+              "days": 666,
+              "max_cash_error": 0,
+              "passed": true,
+              "signals": 142
+            }
+          },
+          "gate_targets": 284,
+          "passed": true
+        }
+      },
+      "report": {
+        "marker_sha256": "0d996fd310f3e35acb7d4de17fd08bbbe040ef4b8c3369b361cd6d906a227db5",
+        "pid": 30144,
+        "result": {
+          "accounts": [
+            "N0",
+            "C1"
+          ],
+          "days": 666,
+          "published": true
+        }
+      }
+    },
+    "repository_reference_sha256": {
+      "docs/experiment-results/q5-bucket-four-stock-cvar-both-v1.json": "f2815045326049df73c87908b36ee652d1b07f83c6fb6efbc73cda1364c17069",
+      "docs/experiment-results/q5-bucket-four-stock-cvar-both-v1.csv": "c8ce79dff165022c658870fa5b054a51428c81804d87396b132354beb6ba47a1",
+      "docs/experiment-results/q5-hmm-four-experiment2-v2.json": "41d23ab0bafe24ed3c569ac7b503a770f853530c2d7ab017bf7a7b7e632f032e",
+      "docs/experiment-results/q5-5bp-511010-reference-v1.json": "b1c7bba642c973646fc2044de71ebb7e0e00bb7f5ba94ee2cc298eaa44ac1f6e",
+      "docs/Q5个股桶优化股债金双账户回测报告.md": "ab716a033df98a7aa9b075a334076899e208bd94b70458b1e001a67e83fa2f81",
+      "docs/Q5个股桶优化股债金双账户实施协议.md": "ab77a2acf7f2ead9f1d4ec318ab2b6abbfe8a317202c47cf3167de90cebd4a4b",
+      "configs/q5-bucket-four.json": "dfa5b4f66b94eac3b7fb84774eeacae8531462219bf68d7ff0ed2ff4d09bb652"
+    },
+    "verification": "本次逐文件重算25项SHA并复核四阶段文件清单；核对配置及两账户指标。未重新训练、回测或重做金融审计。"
+  },
+  "historical_verification": {
+    "limited_tests_passed": 23,
+    "independent_accounts": 2,
+    "days_per_account": 666,
+    "max_cash_error": 0,
+    "independent_metric_formulas_passed": true,
+    "sealed_inventory_phases": 4
+  },
+  "limitations": [
+    "评价历史已被查看，非盲且无统计显著性检验",
+    "数据复权/时点/公司行为/研究份额等未认证，原训练前向证据未闭合",
+    "N0已含股票层CVaR，仅比较额外上层CVaR的边际效果",
+    "桶优化较固定篮子改变方法，历史版本比较不能单独归因CVaR",
+    "目标风险合规不能代替成交后及持有期间风险合规"
+  ],
+  "retention_policy": "保留原始账本、目标、审计、图表、配置及源码版本；不覆盖现有运行/对照，不以清理缓存名义删除研究证据；后续新实验另设ID。"
+}
