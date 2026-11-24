@@ -66,6 +66,32 @@ def test_small_qp_recovery_has_independent_objective_certificate(monkeypatch):
     assert records[-1]["gap_abs"] < 1e-8
 
 
+def test_small_qp_restarts_from_certified_feasible_point(monkeypatch):
+    def failed_solver(*args):
+        raise allocation.AllocationError("iteration limit")
+
+    real_minimize = allocation.minimize
+    starts = []
+
+    def stall_once(objective, initial, **kwargs):
+        starts.append(initial.copy())
+        if len(starts) == 1:
+            from scipy.optimize import OptimizeResult
+            return OptimizeResult(x=initial)
+        return real_minimize(objective, initial, **kwargs)
+
+    monkeypatch.setattr(allocation, "_qp", failed_solver)
+    monkeypatch.setattr(allocation, "minimize", stall_once)
+    x, records = allocation._certified_small_qp(
+        sparse.eye(2, format="csc"), np.array([-1., 0.]),
+        sparse.csc_matrix([[1., 0.], [0., -1.]]), np.array([.3, 0.]),
+        sparse.csc_matrix([[1., 1.]]), np.array([.5]), np.array([.4, .1]), 1e-8)
+    assert len(starts) == 2 and starts[1][0] <= .3+1.1e-8
+    np.testing.assert_allclose(x, [.3, .2], atol=2e-8, rtol=0)
+    assert records[-1]["feasible_restart"]
+    assert records[-1]["gap_abs"] < 1e-8
+
+
 def test_execution_cash_uses_trade_price_and_nav_uses_valuation():
     state = AccountState(20240102, {}, 1000., 1000.)
     order = FrozenOrder(20240102, 20240103, {"B": 2.}, "weekly", "test", .5)

@@ -4,6 +4,7 @@ import argparse
 import json
 import math
 from pathlib import Path
+from shutil import copytree
 import time
 
 import numpy as np
@@ -22,6 +23,8 @@ ARTIFACTS = REPO / "artifacts"
 ETF = ARTIFACTS / "multiasset-ppo/inputs-2026-v1/etf"
 BOND = ARTIFACTS / "treasury-top10/research-v2"
 CORRECTED = (ARTIFACTS / "multiasset-ppo/without-a500-v2/forward-complete-2026-v1")
+FIXED_ARMS = (("fixed_etf_etf", False, False), ("fixed_etf_au", False, True),
+              ("fixed_top10_au", True, True))
 
 
 def _read(path):
@@ -140,29 +143,53 @@ def _evaluate(market, folder, annual_policies=None):
     return report
 
 
-def run(forward, bond_source, gold_source, output, *, fixed_only=False):
+def run(forward, bond_source, gold_source, output, *, fixed_only=False, resume_from=None):
     base, bonds, gold, sources = _inputs(forward, bond_source, gold_source)
     save_json(output / "inputs.json", sources)
-    comparisons = {}
-    for label, direct, spot in (("fixed_etf_etf", False, False),
-                                 ("fixed_etf_au", False, True), ("fixed_top10_au", True, True)):
-        print(f"START {label}", flush=True)
-        result = _evaluate(JointMarket(base, bonds, gold, direct_bonds=direct, spot_gold=spot),
-                           output / label)
-        comparisons[label] = result
+    if resume_from is None:
+        comparisons = {}
+        for label, direct, spot in FIXED_ARMS:
+            print(f"START {label}", flush=True)
+            comparisons[label] = _evaluate(
+                JointMarket(base, bonds, gold, direct_bonds=direct, spot_gold=spot),
+                output / label)
+            save_json(output / "fixed-comparisons.json", comparisons)
+    else:
+        if not (resume_from / "failed.json").is_file() or _read(resume_from / "inputs.json") != sources:
+            raise ValueError("resume input is not a stopped run with identical data hashes")
+        comparisons = _read(resume_from / "fixed-comparisons.json")
+        if set(comparisons) != {label for label, _, _ in FIXED_ARMS}:
+            raise ValueError("the resume run lacks the fixed arms")
+        for label in comparisons:
+            prior = resume_from / label
+            if _read(prior / "complete.json") != comparisons[label]:
+                raise ValueError(f"fixed control report changed: {label}")
+            copytree(prior, output / label)
         save_json(output / "fixed-comparisons.json", comparisons)
     if fixed_only:
         return
     market = JointMarket(base, bonds, gold, direct_bonds=True, spot_gold=True)
     signals, _ = calendar(base.dates, BEGIN, END, market.ready)
     policies = {}
+    resumed = dict(source=str(resume_from.resolve()), checkpoints={}) if resume_from else None
     for year in YEARS:
         first = next(i for i in signals if market.dates[i+1]//10000 == year)
         through = int(market.dates[first-1])
         env = JointEnvironment(market, HISTORY_START, through, True)
         folder = output / f"policy-{year}"
         print(f"START PPO {year}, last training {through}, {len(env.signals)} decisions", flush=True)
-        train_ppo(env, folder, config=PPOConfig())
+        checkpoint = None
+        if resume_from is not None:
+            previous = resume_from / f"policy-{year}"
+            candidates = sorted(previous.glob("checkpoint-*.pt"))
+            if candidates:
+                checkpoint = candidates[-1]
+                rollout = previous / checkpoint.with_suffix(".npz").name.replace("checkpoint-", "rollout-")
+                resumed["checkpoints"][str(year)] = dict(file=checkpoint.name,
+                    sha256=digest(checkpoint), previous_rollout_sha256=digest(rollout))
+                save_json(output / "resume.json", resumed)
+                print(f"RESUME PPO {year} from {checkpoint.name}", flush=True)
+        train_ppo(env, folder, config=PPOConfig(), resume_checkpoint=checkpoint)
         policy, normalizer, _, _ = load_checkpoint(folder / "checkpoint-20.pt", restore_rng=False)
         save_json(folder / "complete.json", {
             "last_training_date": through, "first_signal": int(market.dates[first]),
@@ -183,6 +210,7 @@ def main():
     parser.add_argument("--gold", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--fixed-only", action="store_true")
+    parser.add_argument("--resume-from", type=Path)
     parser.add_argument("--wait-for-forward", type=Path,
                         help="Wait for the named in-progress corrected-forward status file")
     args = parser.parse_args()
@@ -197,7 +225,8 @@ def main():
                     raise RuntimeError(f"corrected stock scores stopped at {state.get('stage')}: "
                                        f"{state['status']}")
                 time.sleep(10)
-        run(args.forward, args.bonds, args.gold, args.output, fixed_only=args.fixed_only)
+        run(args.forward, args.bonds, args.gold, args.output, fixed_only=args.fixed_only,
+            resume_from=args.resume_from)
     except Exception as exc:
         save_json(args.output / "failed.json", dict(status="failed", reason=repr(exc)))
         raise

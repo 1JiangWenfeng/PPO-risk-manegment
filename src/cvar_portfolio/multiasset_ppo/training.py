@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import random
+from shutil import copyfile
 import time
 
 import numpy as np
@@ -162,26 +163,58 @@ def load_checkpoint(path, *, restore_rng=True):
     return policy, normalizer, optimizer, payload
 
 
-def train_ppo(env, output_dir, *, config=PPOConfig(), validation_env=None):
+def train_ppo(env, output_dir, *, config=PPOConfig(), validation_env=None, resume_checkpoint=None):
     if min(config.episodes, config.epochs, config.batch_size, config.cpu_threads) < 1:
         raise ValueError("positive training counts required")
     if validation_env is env:
         raise ValueError("validation requires an independent environment")
     output_dir = Path(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=False)
     seed_everything(config.seed, config.cpu_threads)
     observation = np.asarray(env.reset())
     if observation.ndim != 1:
         raise ValueError("environment observation must be 1D")
-    policy = ActorCritic(len(observation))
-    normalizer = ObservationNormalizer(len(observation))
-    optimizer = torch.optim.Adam(policy.parameters(), lr=config.learning_rate)
-    initial_hash = hashlib.sha256(b"".join(p.detach().numpy().tobytes() for p in policy.parameters())).hexdigest()
-    (output_dir / "config.json").write_text(json.dumps({**asdict(config), "initial_parameter_sha256": initial_hash,
-        "normalizer": "identity first rollout; previous training rollout moments thereafter; clip +/-10; variance floor 1e-8",
-        "log_std_bounds": [-5, 2]}, indent=2), encoding="utf-8")
+    first_episode = 0
     diagnostics, previous_observations = [], None
-    for episode in range(config.episodes):
+    if resume_checkpoint is None:
+        policy = ActorCritic(len(observation))
+        normalizer = ObservationNormalizer(len(observation))
+        optimizer = torch.optim.Adam(policy.parameters(), lr=config.learning_rate)
+        initial_hash = hashlib.sha256(b"".join(p.detach().numpy().tobytes()
+                                               for p in policy.parameters())).hexdigest()
+        run_config = {**asdict(config), "initial_parameter_sha256": initial_hash,
+            "normalizer": "identity first rollout; previous training rollout moments thereafter; clip +/-10; variance floor 1e-8",
+            "log_std_bounds": [-5, 2]}
+    else:
+        checkpoint = Path(resume_checkpoint)
+        policy, normalizer, optimizer, payload = load_checkpoint(checkpoint)
+        first_episode = payload["completed_episodes"]
+        diagnostics = list(payload["diagnostics"])
+        if (payload["config"] != asdict(config) or policy.observation_dim != len(observation)
+                or not 1 <= first_episode <= config.episodes
+                or [d["episode"] for d in diagnostics] != list(range(1, first_episode+1))
+                or checkpoint.name != f"checkpoint-{first_episode:02d}.pt"):
+            raise ValueError("resume checkpoint does not match the current training schedule")
+        if hasattr(env, "signals") and len(env.signals) != diagnostics[-1]["decisions"]:
+            raise ValueError("resume checkpoint decision calendar changed")
+        source = checkpoint.parent
+        with np.load(source / f"rollout-{first_episode:02d}.npz", allow_pickle=False) as prior:
+            previous_observations = prior["observations"]
+        if (previous_observations.shape != (diagnostics[-1]["decisions"], len(observation))
+                or not np.isfinite(previous_observations).all()):
+            raise ValueError("resume checkpoint does not match the previous rollout")
+        run_config = json.loads((source / "config.json").read_text(encoding="utf-8"))
+        if any(run_config.get(k) != v for k, v in asdict(config).items()):
+            raise ValueError("resume run configuration changed")
+
+    output_dir.mkdir(parents=True, exist_ok=False)
+    (output_dir / "config.json").write_text(json.dumps(run_config, indent=2), encoding="utf-8")
+    if first_episode:
+        for count in range(1, first_episode+1):
+            for name in (f"checkpoint-{count:02d}.pt", f"rollout-{count:02d}.npz"):
+                copyfile(source / name, output_dir / name)
+        (output_dir / "training.jsonl").write_text(
+            "".join(json.dumps(row, allow_nan=False)+"\n" for row in diagnostics), encoding="utf-8")
+    for episode in range(first_episode, config.episodes):
         started = time.monotonic()
         if previous_observations is not None:
             normalizer.update(previous_observations)

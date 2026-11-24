@@ -120,27 +120,42 @@ def _certified_small_qp(P, c, A, b, E, f, anchor, roundoff):
     except AllocationError as original:
         dense = P.toarray()
         bounds = b + roundoff
-        x = minimize(lambda v: .5*v @ dense @ v + c @ v, anchor,
-                     jac=lambda v: dense @ v + c, method='SLSQP',
-                     constraints=[LinearConstraint(A, -np.inf, bounds),
-                                  LinearConstraint(E, f, f)],
-                     options={'ftol': 1e-12, 'maxiter': 400}).x
-        grad = dense @ x + c
-        certificate = linprog(grad, A_ub=A, b_ub=bounds, A_eq=E, b_eq=f,
-                              bounds=[(None, None)]*len(c), method='highs',
-                              options={'primal_feasibility_tolerance': 1e-10,
-                                       'dual_feasibility_tolerance': 1e-10})
-        residual = float(max(np.max(A @ x-b), np.max(np.abs(E @ x-f))))
-        gap = max(0., float(grad @ x-certificate.fun)) if certificate.success else np.inf
-        if (not np.isfinite(x).all() or not np.isfinite(residual)
-                or residual > roundoff+1e-9 or not np.isfinite(gap) or gap > OPTIMALITY_TOL):
-            raise AllocationError(f'Joint QP recovery not certified: residual={residual}, '
-                                  f'objective gap bound={gap}') from original
-        value = float(.5*x @ dense @ x+c @ x)
-        return x, [dict(status='CertifiedSLSQP', gap_abs=gap,
-                        gap_rel=gap/max(1., abs(value)), r_prim=residual,
-                        primal_objective=value, dual_objective=value-gap,
-                        numerical_roundoff=roundoff)]
+        constraints = [LinearConstraint(A, -np.inf, bounds), LinearConstraint(E, f, f)]
+        lp = dict(A_ub=A, b_ub=bounds, A_eq=E, b_eq=f, bounds=[(None, None)]*len(c),
+                  method='highs', options={'primal_feasibility_tolerance': 1e-10,
+                                           'dual_feasibility_tolerance': 1e-10})
+        start = anchor
+        residual = gap = np.inf
+        for attempt in range(2):
+            if attempt:
+                # A boundary iterate can make SLSQP report success or stall
+                # outside its tolerance. Restart on the same feasible region.
+                feasible = linprog(np.zeros_like(c), **lp)
+                if not feasible.success:
+                    break
+                start = feasible.x
+            x = minimize(lambda v: .5*v @ dense @ v + c @ v, start,
+                         jac=lambda v: dense @ v + c, method='SLSQP',
+                         constraints=constraints, options={'ftol': 1e-12, 'maxiter': 400}).x
+            if not np.isfinite(x).all():
+                continue
+            residual = float(max(np.max(A @ x-b), np.max(np.abs(E @ x-f))))
+            if residual > roundoff+1e-9:
+                continue
+            grad = dense @ x + c
+            certificate = linprog(grad, **lp)
+            raw_gap = float(grad @ x-certificate.fun) if certificate.success else np.inf
+            if not np.isfinite(raw_gap) or abs(raw_gap) > OPTIMALITY_TOL:
+                gap = raw_gap
+                continue
+            gap = max(0., raw_gap)
+            value = float(.5*x @ dense @ x+c @ x)
+            return x, [dict(status='CertifiedSLSQP', gap_abs=gap,
+                            gap_rel=gap/max(1., abs(value)), r_prim=residual,
+                            primal_objective=value, dual_objective=value-gap,
+                            numerical_roundoff=roundoff, feasible_restart=bool(attempt))]
+        raise AllocationError(f'Joint QP recovery not certified: residual={residual}, '
+                              f'objective gap bound={gap}') from original
 
 
 def _compact_qp(P, c, E, f, profile, limits, previous, returns, probabilities,

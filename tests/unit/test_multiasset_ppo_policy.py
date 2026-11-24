@@ -106,3 +106,22 @@ def test_training_refuses_existing_output_and_shared_validation(tmp_path):
         train_ppo(env, tmp_path / "new", validation_env=env)
     with pytest.raises(FileExistsError):
         train_ppo(env, tmp_path)
+
+
+def test_resume_matches_uninterrupted_training(tmp_path):
+    config = PPOConfig(episodes=3, epochs=2, batch_size=4)
+    uninterrupted = tmp_path / "original"
+    continued = tmp_path / "continued"
+    expected = train_ppo(ToyEnv(), uninterrupted, config=config)
+    actual = train_ppo(ToyEnv(), continued, config=config,
+                       resume_checkpoint=uninterrupted / "checkpoint-01.pt")
+    for lhs, rhs in zip(expected.policy.parameters(), actual.policy.parameters(), strict=True):
+        assert torch.equal(lhs, rhs)
+    assert actual.normalizer.count == expected.normalizer.count
+    np.testing.assert_array_equal(actual.normalizer.mean, expected.normalizer.mean)
+    assert (continued / "checkpoint-01.pt").read_bytes() == (
+        uninterrupted / "checkpoint-01.pt").read_bytes()
+    with np.load(continued / "rollout-03.npz") as resumed, np.load(
+            uninterrupted / "rollout-03.npz") as full:
+        np.testing.assert_array_equal(resumed["actions"], full["actions"])
+        np.testing.assert_array_equal(resumed["inputs"], full["inputs"])
