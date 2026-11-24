@@ -5,7 +5,7 @@ gold and all stock buckets share one problem; no defensive holdings folding.
 """
 import numpy as np
 from scipy import sparse
-from scipy.optimize import linprog
+from scipy.optimize import LinearConstraint, linprog, minimize
 
 TOL = 2e-6
 OPTIMALITY_TOL = 1e-7
@@ -113,6 +113,80 @@ def _lp(c, A, b, E, f):
     raise AllocationError('Numerical feasibility failure (no relaxation)')
 
 
+def _certified_small_qp(P, c, A, b, E, f, anchor, roundoff):
+    """Independent small-QP recovery, certified by a linearized lower bound."""
+    try:
+        return _qp(P, c, A, b, E, f)
+    except AllocationError as original:
+        dense = P.toarray()
+        bounds = b + roundoff
+        x = minimize(lambda v: .5*v @ dense @ v + c @ v, anchor,
+                     jac=lambda v: dense @ v + c, method='SLSQP',
+                     constraints=[LinearConstraint(A, -np.inf, bounds),
+                                  LinearConstraint(E, f, f)],
+                     options={'ftol': 1e-12, 'maxiter': 400}).x
+        grad = dense @ x + c
+        certificate = linprog(grad, A_ub=A, b_ub=bounds, A_eq=E, b_eq=f,
+                              bounds=[(None, None)]*len(c), method='highs',
+                              options={'primal_feasibility_tolerance': 1e-10,
+                                       'dual_feasibility_tolerance': 1e-10})
+        residual = float(max(np.max(A @ x-b), np.max(np.abs(E @ x-f))))
+        gap = max(0., float(grad @ x-certificate.fun)) if certificate.success else np.inf
+        if (not np.isfinite(x).all() or not np.isfinite(residual)
+                or residual > roundoff+1e-9 or not np.isfinite(gap) or gap > OPTIMALITY_TOL):
+            raise AllocationError(f'Joint QP recovery not certified: residual={residual}, '
+                                  f'objective gap bound={gap}') from original
+        value = float(.5*x @ dense @ x+c @ x)
+        return x, [dict(status='CertifiedSLSQP', gap_abs=gap,
+                        gap_rel=gap/max(1., abs(value)), r_prim=residual,
+                        primal_objective=value, dual_objective=value-gap,
+                        numerical_roundoff=roundoff)]
+
+
+def _compact_qp(P, c, E, f, profile, limits, previous, returns, probabilities,
+                turnover_cap, budget, controlled, *, anchor, roundoff):
+    """Optimize bucket weights with exact supporting cuts for the two hard limits."""
+    m = profile.shape[1]
+    eye = np.eye(m)
+    inequalities = [*eye, *(-eye)]
+    upper = [*limits, *np.zeros(m)]
+    # Scale the risk half-spaces the same way as the original VaR epigraph.
+    loss_rows = -100. * (returns @ profile[:-1]) if controlled else None
+    tolerance = roundoff+1e-9
+
+    def check(x, *, seed=False):
+        changes = profile @ x - previous
+        direction = np.sign(changes)
+        turnover = np.abs(changes).sum()/2
+        if seed or turnover > turnover_cap+tolerance:
+            inequalities.append(.5 * direction @ profile)
+            upper.append(turnover_cap + .5 * float(direction @ previous))
+        risk = 0.
+        if controlled:
+            loss = loss_rows @ x
+            order = np.argsort(-loss, kind='stable')
+            mass = np.diff(np.minimum(np.r_[0., np.cumsum(probabilities[order])],
+                                      1-ALPHA))/(1-ALPHA)
+            risk = float(mass @ loss[order])
+            if seed or risk > 100.*budget+tolerance:
+                inequalities.append(mass @ loss_rows[order])
+                upper.append(100.*budget)
+        return turnover <= turnover_cap+tolerance and (not controlled or
+                                                       risk <= 100.*budget+tolerance)
+
+    check(anchor, seed=True)
+    start = anchor
+    for iteration in range(1, 257):
+        x, statuses = _certified_small_qp(P, c, sparse.csc_matrix(inequalities),
+                                          np.asarray(upper), E, f, start, roundoff)
+        if check(x):
+            statuses[-1].update(formulation='bucket_supporting_cuts',
+                                cut_iterations=iteration, constraint_count=len(upper))
+            return x, statuses
+        start = x
+    raise AllocationError('Bucket supporting cuts did not certify the original limits')
+
+
 def allocate(q, ranks, previous, scenarios, probabilities, equity_reference,
              single_cap, proposal, controlled, *, bond_weights=None, reference_bond=None):
     """Return ``weights`` (N stocks, bond, gold, cash) and JSON certificate.
@@ -203,16 +277,30 @@ def allocate(q, ranks, previous, scenarios, probabilities, equity_reference,
     category[0, :m] = profile[:n].sum(axis=0)
     category[1, :m] = profile[n:n+nb].sum(axis=0)
     category[2:, :m] = profile[n+nb:]
-    C = sparse.csc_matrix(category)
-    x, statuses1 = _qp(2*(C.T @ C), -2*category.T @ proposal, A, b, E, f)
-    preferred = category @ x
-    # Freeze all four categories exactly; only stock distribution is optimized.
-    E2 = sparse.vstack((E, C), format='csc'); f2 = np.r_[f, preferred]
     stock = sparse.csc_matrix(profile[:n])
-    P = sparse.block_diag((200*(stock.T @ stock), sparse.csc_matrix((total-m, total-m))), format='csc')
+    stock_hessian = 200*(stock.T @ stock)
     signal = np.where((q > 0) & np.isfinite(ranks), ranks, 0.)
-    objective = np.r_[-profile[:n].T @ signal, np.zeros(total-m)]
-    x, statuses2 = _qp(P, objective, A, b, E2, f2)
+    stock_objective = -profile[:n].T @ signal
+    if reference_bond is not None:
+        categories = category[:, :m]
+        C = sparse.csc_matrix(categories)
+        arguments = (profile, limits, previous, r, p, cap, budget, controlled)
+        x, statuses1 = _compact_qp(2*(C.T @ C), -2*categories.T @ proposal,
+                                   E[:, :m], f, *arguments, anchor=feasibility.x[:m]
+                                   if not relaxed else minimum_result.x[:m], roundoff=1e-8)
+        preferred = categories @ x
+        # The four category rows already imply the funds equality.
+        x, statuses2 = _compact_qp(stock_hessian, stock_objective, C, preferred,
+                                   *arguments, anchor=x, roundoff=3e-8)
+    else:
+        C = sparse.csc_matrix(category)
+        x, statuses1 = _qp(2*(C.T @ C), -2*category.T @ proposal, A, b, E, f)
+        preferred = category @ x
+        E2 = sparse.vstack((E, C), format='csc')
+        f2 = np.r_[f, preferred]
+        P = sparse.block_diag((stock_hessian, sparse.csc_matrix((total-m, total-m))), format='csc')
+        objective = np.r_[stock_objective, np.zeros(total-m)]
+        x, statuses2 = _qp(P, objective, A, b, E2, f2)
     # Remove only solver roundoff; all economic constraints are rechecked below.
     buckets = np.maximum(x[:m], 0.)
     buckets /= buckets.sum()

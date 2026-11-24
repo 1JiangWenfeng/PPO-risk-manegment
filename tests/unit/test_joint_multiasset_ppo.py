@@ -1,6 +1,8 @@
 import numpy as np
 import pytest
+from scipy import sparse
 
+from cvar_portfolio.multiasset_ppo import allocation
 from cvar_portfolio.multiasset_ppo.allocation import allocate
 from cvar_portfolio.multiasset_ppo.joint_market import fill_bond_scenarios
 from cvar_portfolio.q5_multiasset.contracts import AccountState, FrozenOrder
@@ -29,6 +31,39 @@ def test_joint_allocation_keeps_bond_weights_equal_and_counts_old_bond_sales():
     assert cert["budget"] == pytest.approx(.01)
     assert cert["fixed_turnover_from_exclusions"] == pytest.approx(.1)
     assert cert["target_turnover"] == pytest.approx(np.abs(w-previous).sum()/2)
+
+
+def test_compact_joint_solve_matches_epigraph_when_risk_and_turnover_bind():
+    q = np.full(10, .1)
+    r = np.column_stack((np.full((252, 10), -.04), np.zeros((252, 2))))
+    p = np.full(252, 1/252)
+    previous = np.r_[np.zeros(12), 1.]
+    preferred = np.array([.92, .04, .03, .01])
+    args = (q, np.arange(10.), previous, r, p, .2, .07, preferred, True)
+    original = allocate(*args)
+    compact = allocate(*args, bond_weights=[1.], reference_bond=r[:, -2])
+    np.testing.assert_allclose(compact["weights"], original["weights"], atol=2e-6, rtol=0)
+    cert = compact["certificate"]
+    assert cert["target_cvar"] == pytest.approx(cert["budget"], abs=1e-8)
+    assert cert["target_turnover"] == pytest.approx(.5, abs=1e-8)
+    assert cert["stock_objective"] == pytest.approx(
+        original["certificate"]["stock_objective"], abs=1e-8)
+    assert all(stage[-1]["formulation"] == "bucket_supporting_cuts"
+               for stage in cert["solver_precision"])
+
+
+def test_small_qp_recovery_has_independent_objective_certificate(monkeypatch):
+    def failed_solver(*args):
+        raise allocation.AllocationError("iteration limit")
+
+    monkeypatch.setattr(allocation, "_qp", failed_solver)
+    x, records = allocation._certified_small_qp(
+        sparse.eye(2, format="csc"), np.array([-1., 0.]),
+        sparse.csc_matrix([[1., 0.], [0., -1.]]), np.array([.3, 0.]),
+        sparse.csc_matrix([[1., 1.]]), np.array([.5]), np.array([.25, .25]), 1e-8)
+    np.testing.assert_allclose(x, [.3, .2], atol=2e-8, rtol=0)
+    assert records[-1]["status"] == "CertifiedSLSQP"
+    assert records[-1]["gap_abs"] < 1e-8
 
 
 def test_execution_cash_uses_trade_price_and_nav_uses_valuation():

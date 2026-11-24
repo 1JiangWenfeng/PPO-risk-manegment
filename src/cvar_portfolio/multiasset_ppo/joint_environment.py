@@ -9,7 +9,7 @@ import numpy as np
 from cvar_portfolio.q5_four_bucket.allocation import freeze_request
 from cvar_portfolio.q5_multiasset.contracts import AccountState
 from cvar_portfolio.q5_multiasset.execution import execute_order, mark_weights
-from .allocation import allocate, weighted_cvar
+from .allocation import AllocationError, allocate, weighted_cvar
 from .environment import EXECUTION, PortfolioEnv, proposal_from_latent
 
 
@@ -74,9 +74,12 @@ class JointEnvironment(PortfolioEnv):
         preference = proposal_from_latent(latent)
         prior = np.r_[stock[ids], [held.get(c, 0.) for c in bonds], gold, cash]
         profile = np.array([1./len(basket) if c in basket else 0. for c in bonds])
-        result = allocate(q[ids], ranks[ids], prior, rows, p, equity, cap,
-                          preference, self.controlled, bond_weights=profile,
-                          reference_bond=reference)
+        try:
+            result = allocate(q[ids], ranks[ids], prior, rows, p, equity, cap,
+                              preference, self.controlled, bond_weights=profile,
+                              reference_bond=reference)
+        except AllocationError as exc:
+            raise AllocationError(f"joint signal {m.dates[day]}, decision {self.k+1}: {exc}") from exc
         if abs(budget-result["certificate"]["budget"]) > 1e-10:
             raise ArithmeticError("inconsistent joint CVaR budget")
         codes = [m.stocks[i] for i in ids] + bonds + [m.gold_code]
