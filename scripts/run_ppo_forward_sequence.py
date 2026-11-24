@@ -17,10 +17,14 @@ ROOT=REPO/'artifacts/multiasset-ppo'
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--annual', action='store_true', help='extend forward scores through 2026-09-30')
-    args = parser.parse_args()
-    end_year = 2026 if args.annual else 2022
-    evidence=ROOT/('forward-annual-2026-v1' if args.annual else 'forward-sequence-v1')
-    panel=ROOT/('forward-complete-2026-v1' if args.annual else 'forward-complete-v1')
+    parser.add_argument('--exclude-a500', action='store_true',
+                        help='retrain all annual models with A500-dependent features removed')
+    options = parser.parse_args()
+    end_year = 2026 if options.annual else 2022
+    root = ROOT / 'without-a500-v2' if options.exclude_a500 else ROOT
+    root.mkdir(exist_ok=True)
+    evidence=root/('forward-annual-2026-v1' if options.annual else 'forward-sequence-v1')
+    panel=root/('forward-complete-2026-v1' if options.annual else 'forward-complete-v1')
     evidence.mkdir(exist_ok=False)
     status=dict(status='running',completed=[])
     def save():
@@ -30,7 +34,7 @@ def main():
     save()
     stages=[]
     for year in range(2019,end_year+1):
-        folder=ROOT/f'forward-{year}-v1'
+        folder=root/f'forward-{year}-v1'
         stages.extend([(year,'prepare',None,folder/'prepared.json'),(year,'audit-source',None,folder/'source-audit.json')])
         for model in ('LightGBM','XGBoost','MLP'):
             stages.extend([(year,'train',model,folder/model/'trained.json'),(year,'predict',model,folder/model/'predicted.json')])
@@ -49,12 +53,14 @@ def main():
             save(); raise RuntimeError('Less than 3 GiB RAM or 12 GiB disk for serial supervision stage')
         args=[sys.executable,str(REPO/'scripts/prepare_ppo_forward.py'),phase]
         if phase=='assemble':
-            args+=['--out',str(panel),'--years',*[str(ROOT/f'forward-{y}-v1') for y in range(2019,end_year+1)]]
+            args+=['--out',str(panel),'--years',*[str(root/f'forward-{y}-v1') for y in range(2019,end_year+1)]]
         else:
-            args+=['--out',str(ROOT/f'forward-{year}-v1')]
+            args+=['--out',str(root/f'forward-{year}-v1')]
         if phase=='prepare':
             args+=['--source','D:/AI风险管理/q5-stock-bond-gold/research-d-v1',
                    '--bundle',str(REPO/'artifacts/portable-q5/dab5064add79/bundle/portable-q5-ensemble'),'--year',str(year)]
+            if options.exclude_a500:
+                args.append('--exclude-a500')
         if model:args+=['--model',model]
         source=REPO/'src/cvar_portfolio/multiasset_ppo/forward.py'
         source_hash=hashlib.sha256(source.read_bytes()).hexdigest()

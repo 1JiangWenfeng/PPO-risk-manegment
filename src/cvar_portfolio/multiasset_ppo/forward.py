@@ -10,6 +10,9 @@ import json
 import hashlib
 import numpy as np
 
+A500_COLUMNS = ("CAL_C26-185", "CAL_C26-216", "CAL_C23-030",
+                "CAL_C26-273", "CAL_C26-135")
+
 
 def digest(path):
     h = hashlib.sha256()
@@ -45,7 +48,7 @@ def labels_day(close, eligible, t):
 
 
 class FactorCache:
-    def __init__(self, source, bundle):
+    def __init__(self, source, bundle, *, excluded_features=()):
         from cvar_portfolio.q5_multiasset.sources import load_reference
         self.source, self.bundle = Path(source), Path(bundle)
         self.reference = load_reference(self.bundle)
@@ -56,6 +59,7 @@ class FactorCache:
         self.eligible = np.load(self.source / 'market-cache/prepared/eligible.npy', mmap_mode='r')
         self.close = np.load(self.source / 'market-cache/prepared/close.npy', mmap_mode='r')
         self.predict = self.reference.predict
+        self.excluded_ids = [self.predict.IDS91.index(k) for k in excluded_features]
         self.core_ids = [self.predict.IDS91.index(k) for k in self.predict.f45.FROZEN_IDS]
         self.extra_ids = [self.predict.IDS91.index(k) for k in self.predict.EXTRA_IDS]
         if self.close.shape != self.eligible.shape or self.close.shape != (len(self.dates), len(self.codes)):
@@ -76,18 +80,22 @@ class FactorCache:
         raw[self.core_ids] = core[i]
         core._mmap.close()
         for j, name in zip(self.extra_ids, self.predict.EXTRA_IDS):
+            if j in self.excluded_ids:
+                raw[j] = np.nan
+                continue
             a = np.load(self.factor/'extra'/(name+'.npy'), mmap_mode='r')
             if a.shape != (len(self.rows), len(self.codes)):
                 raise ValueError('extra factor axes')
             raw[j] = a[i]
             a._mmap.close()
+        raw[self.excluded_ids] = np.nan
         return self.predict.transform_day(raw, self.eligible[t])
 
 
-def prepare(source, bundle, out, year):
+def prepare(source, bundle, out, year, *, excluded_features=()):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=False)
-    cache = FactorCache(source, bundle)
+    cache = FactorCache(source, bundle, excluded_features=excluded_features)
     train, prediction = annual_rows(cache.dates, cache.rows, year)
     counts = [int(labels_day(cache.close, cache.eligible, t)[0].sum()) for t in train]
     total = sum(counts)
@@ -128,6 +136,9 @@ def prepare(source, bundle, out, year):
                 'source_manifest_sha256':digest(Path(source)/'manifest.json'),
                 'factor_manifest_sha256':digest(cache.factor/'manifest.json'),
                 'files':{p.name:digest(p) for p in out.iterdir() if p.is_file()}}
+    if excluded_features:
+        evidence['excluded_features'] = list(excluded_features)
+        evidence['exclusion_policy'] = 'always missing in train and prediction'
     write_json(out/'prepared.json', evidence)
     print(json.dumps(evidence), flush=True)
     return evidence
@@ -293,7 +304,8 @@ def predict_model(out, name):
     if (trained['name'] != name or trained['year'] != evidence['year']
             or trained['last_maturity'] >= trained['cutoff_exclusive']):
         raise ValueError('annual checkpoint cutoff mismatch')
-    cache = FactorCache(evidence['source'], evidence['bundle'])
+    cache = FactorCache(evidence['source'], evidence['bundle'],
+                        excluded_features=evidence.get('excluded_features', ()))
     strategy = json.loads((Path(evidence['bundle'])/'configs/strategy.json').read_text(encoding='utf-8'))
     if name == 'LightGBM':
         import lightgbm as lgb
@@ -339,6 +351,8 @@ def assemble(year_dirs, out):
     years = [e['year'] for e in evidence]
     if years != list(range(2019, max(years)+1)):
         raise ValueError('annual panels must be contiguous from 2019')
+    if len({tuple(e.get('excluded_features', ())) for e in evidence}) != 1:
+        raise ValueError('annual panels must share a single feature exclusion policy')
     codes = json.loads((year_dirs[0]/'stock_codes.json').read_text(encoding='utf-8'))
     scores, dates, rows = [],[],[]
     for p,e in zip(year_dirs,evidence):

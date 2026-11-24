@@ -128,7 +128,7 @@ def make_order(state: AccountState, result: AllocationResult, prices: dict[str, 
 
 def execute_order(state: AccountState, order: FrozenOrder | None, prices: dict[str, float],
                   can_buy: dict[str, bool], can_sell: dict[str, bool], day: int,
-                  cfg: dict) -> FillResult:
+                  cfg: dict, *, execution_prices: dict[str, float] | None = None) -> FillResult:
     """Mark a new observed day and expire that day's order after one fill.
 
     Input state.previous_nav is the preceding close's post-fee NAV. The returned
@@ -144,7 +144,8 @@ def execute_order(state: AccountState, order: FrozenOrder | None, prices: dict[s
     pretrade_nav, _ = mark_weights(state, prices)
     units = dict(state.units)
     requests = {} if order is None else dict(sorted(order.delta.items()))
-    quotes = {code: _price(prices, code) for code in requests}
+    trade_prices = prices if execution_prices is None else execution_prices
+    quotes = {code: _price(trade_prices, code) for code in requests}
     actual, reasons, observed = {}, {}, {}
     for code, requested in requests.items():
         # Both flags are persisted as execution-day direction evidence.
@@ -187,7 +188,11 @@ def execute_order(state: AccountState, order: FrozenOrder | None, prices: dict[s
     marked = AccountState(day, units, cash, state.previous_nav)
     nav, _ = mark_weights(marked, prices)
     tolerance = max(1e-6, abs(nav) * 1e-12)
-    _require(abs(nav - (pretrade_nav - fees)) <= tolerance, 'posttrade NAV conservation failed')
+    repricing = 0. if execution_prices is None else math.fsum(
+        quantity * (prices[code] - quotes[code]) for code, quantity in actual.items()
+        if quantity != 0)
+    _require(abs(nav - (pretrade_nav - fees + repricing)) <= tolerance,
+             'posttrade NAV conservation failed')
     final = AccountState(day, units, cash, nav)
     order_id = None if order is None else fingerprint({
         'signal_date': order.signal_date, 'execution_date': order.execution_date,

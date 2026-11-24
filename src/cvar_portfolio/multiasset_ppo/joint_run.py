@@ -1,0 +1,207 @@
+"""Run the common-calendar joint research controls and annual PPO-CVaR."""
+
+import argparse
+import json
+import math
+from pathlib import Path
+import time
+
+import numpy as np
+
+from .data import CACHE, REPO, Market, digest, save_json
+from .environment import calendar, metrics
+from .forward import A500_COLUMNS
+from .joint_environment import JointEnvironment
+from .joint_market import BondHistory, JointMarket, read_gold
+from .training import PPOConfig, load_checkpoint, train_ppo
+
+BEGIN, END = 20240102, 20260930
+HISTORY_START = 20210104
+YEARS = (2024, 2025, 2026)
+ARTIFACTS = REPO / "artifacts"
+ETF = ARTIFACTS / "multiasset-ppo/inputs-2026-v1/etf"
+BOND = ARTIFACTS / "treasury-top10/research-v2"
+CORRECTED = (ARTIFACTS / "multiasset-ppo/without-a500-v2/forward-complete-2026-v1")
+
+
+def _read(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _inputs(forward, treasury, gold):
+    marker = _read(forward / "complete.json")
+    evidence = marker["annual_evidence"]
+    if (marker["years"] != list(range(2019, 2027))
+            or any(tuple(e.get("excluded_features", ())) != A500_COLUMNS
+                   or e["last_maturity"] >= e["cutoff_exclusive"] for e in evidence)):
+        raise ValueError("the corrected causal stock scores have not completed")
+    for name, expected in marker["files"].items():
+        if digest(forward / name) != expected:
+            raise ValueError(f"changed corrected forward score artifact: {name}")
+    base = Market(forward, ETF)
+    if _read(forward / "stock_codes.json") != base.stocks:
+        raise ValueError("stock identifiers differ from the annual forward panel")
+    dates = np.load(forward / "dates.npy")
+    rows = np.searchsorted(base.dates, dates)
+    if not np.array_equal(base.dates[rows], dates) or not np.all(np.diff(rows) == 1):
+        raise ValueError("stock calendar skips a joint information date")
+    base.q = np.load(forward / "q.npy", mmap_mode="r")
+    base.ranks = np.load(forward / "ranks.npy", mmap_mode="r")
+    if base.q.shape != (len(rows), base.n) or base.ranks.shape != base.q.shape:
+        raise ValueError("invalid stock signal panel shape")
+    base.score_positions = {int(row): i for i, row in enumerate(rows)}
+    bonds = BondHistory.read(treasury, BOND, base.dates)
+    spot = read_gold(gold, base.dates)
+    sources = dict(
+        corrected_forward=digest(forward / "complete.json"),
+        treasury=digest(treasury), treasury_model_manifest=digest(BOND / "complete.json"),
+        gold=digest(gold), stock_market_manifest=digest(CACHE / "manifest.json"),
+        etf={n: digest(ETF / n) for n in ("manifest.json", "dates.npy", "prices.npy", "tradable.npy")})
+    return base, bonds, spot, sources
+
+
+def _verify_ledger(folder, env):
+    prev = 1_000_000.
+    cash = prev
+    units = {}
+    max_error = 0.
+    for line in (folder / "ledger.jsonl").open(encoding="utf-8"):
+        d = json.loads(line)
+        for cf in d["cashflows"]:
+            if abs(units[cf["code"]]-cf["units"]) > 1e-7:
+                raise ArithmeticError("contract cash flow not based on old holding")
+            cash += cf["credit"]
+            if cf["kind"] == "principal":
+                units.pop(cf["code"])
+        for order in d["trades"]:
+            qty = order["filled_delta"]
+            code = order["code"]
+            if not qty:
+                continue
+            units[code] = units.get(code, 0.)+qty
+            cash -= qty*order["price"]+order["fee"]
+        actual_nav = math.fsum([cash, *(u*d["markets"][c] for c, u in units.items() if u > 0)])
+        amount_error = max(abs(units.get(c, 0.)-d["units"].get(c, 0.))
+                           for c in set(units) | set(d["units"])) if units or d["units"] else 0.
+        error = max(abs(actual_nav-d["nav"]), abs(cash-d["cash"]), amount_error)
+        if error > 1e-6 or abs(d["return_net"]-(actual_nav/prev-1)) > 1e-11:
+            raise ArithmeticError(f"persisted book does not reconcile on {d['date']}")
+        max_error = max(error, max_error)
+        units = {c: u for c, u in units.items() if u > 0}
+        prev = actual_nav
+    for step in env.decisions:
+        cert = step["target"]["certificate"]
+        if cert["target_cvar"]-cert["budget"] > 2e-6:
+            raise ArithmeticError("target CVaR exceeded")
+        weights = dict(zip(step["target_codes"], step["target"]["weights"]))
+        if not np.allclose([weights[c] for c in step["bond_top10"]],
+                           cert["category_weights"][1]/len(step["bond_top10"]),
+                           atol=1e-9, rtol=0):
+            raise ArithmeticError("target government-bond basket is not equal weight")
+    return max_error
+
+
+def _evaluate(market, folder, annual_policies=None):
+    folder.mkdir()
+    env = JointEnvironment(market, BEGIN, END, True, record_dir=folder)
+    expected, _ = calendar(market.dates, BEGIN, END, lambda _: True)
+    if len(expected) != 142 or not np.array_equal(env.signals, expected):
+        raise ValueError("incomplete sample-out joint signal calendar")
+    observation = env.reset()
+    for i in env.signals:
+        if annual_policies is None:
+            action = np.zeros(3)
+        else:
+            import torch
+            policy, normalizer = annual_policies[int(market.dates[i+1])//10000]
+            with torch.inference_mode():
+                z, _, _ = policy.act(torch.from_numpy(normalizer.transform(observation)),
+                                     deterministic=True)
+                action = z.detach().numpy()
+        observation, _, _, _ = env.step(action)
+    if len(env.daily) != 666:
+        raise ValueError("joint account did not reach all 666 dates")
+    full = metrics(env.daily)
+    annual = {}
+    for year in YEARS:
+        rows = [dict(d) for d in env.daily if d["date"]//10000 == year]
+        wealth = np.cumprod([1+r["return_net"] for r in rows])
+        dd = 1-wealth/np.maximum.accumulate(np.r_[1., wealth])[1:]
+        for r, value in zip(rows, dd):
+            r["maximum_drawdown"] = float(value)
+        annual[str(year)] = metrics(rows)
+    report = dict(full=full, annual=annual, max_ledger_residual=_verify_ledger(folder, env),
+                  execution_breaches=sum(s["execution_excess"] > 2e-6 for s in env.decisions),
+                  turnover_relaxations=sum(s["target"]["certificate"]["turnover_relaxed"]
+                                           for s in env.decisions),
+                  average_target_proxy_cells=float(np.mean([s["scenario_proxy_cells"]
+                                                            for s in env.decisions])))
+    save_json(folder / "complete.json", report)
+    return report
+
+
+def run(forward, bond_source, gold_source, output, *, fixed_only=False):
+    base, bonds, gold, sources = _inputs(forward, bond_source, gold_source)
+    save_json(output / "inputs.json", sources)
+    comparisons = {}
+    for label, direct, spot in (("fixed_etf_etf", False, False),
+                                 ("fixed_etf_au", False, True), ("fixed_top10_au", True, True)):
+        print(f"START {label}", flush=True)
+        result = _evaluate(JointMarket(base, bonds, gold, direct_bonds=direct, spot_gold=spot),
+                           output / label)
+        comparisons[label] = result
+        save_json(output / "fixed-comparisons.json", comparisons)
+    if fixed_only:
+        return
+    market = JointMarket(base, bonds, gold, direct_bonds=True, spot_gold=True)
+    signals, _ = calendar(base.dates, BEGIN, END, market.ready)
+    policies = {}
+    for year in YEARS:
+        first = next(i for i in signals if market.dates[i+1]//10000 == year)
+        through = int(market.dates[first-1])
+        env = JointEnvironment(market, HISTORY_START, through, True)
+        folder = output / f"policy-{year}"
+        print(f"START PPO {year}, last training {through}, {len(env.signals)} decisions", flush=True)
+        train_ppo(env, folder, config=PPOConfig())
+        policy, normalizer, _, _ = load_checkpoint(folder / "checkpoint-20.pt", restore_rng=False)
+        save_json(folder / "complete.json", {
+            "last_training_date": through, "first_signal": int(market.dates[first]),
+            "checkpoint_sha256": digest(folder / "checkpoint-20.pt")})
+        policies[year] = (policy.eval(), normalizer)
+    comparisons["ppo_cvar_top10_au"] = _evaluate(market, output / "ppo_cvar_top10_au", policies)
+    save_json(output / "metrics.json", comparisons)
+    save_json(output / "complete.json", dict(
+        status="completed_research_unverified",
+        files={p.relative_to(output).as_posix(): digest(p)
+               for p in sorted(output.rglob("*")) if p.is_file()}))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--forward", default=CORRECTED, type=Path)
+    parser.add_argument("--bonds", required=True, type=Path)
+    parser.add_argument("--gold", required=True, type=Path)
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--fixed-only", action="store_true")
+    parser.add_argument("--wait-for-forward", type=Path,
+                        help="Wait for the named in-progress corrected-forward status file")
+    args = parser.parse_args()
+    args.output.mkdir(parents=True, exist_ok=False)
+    try:
+        if args.wait_for_forward is not None:
+            save_json(args.output / "waiting.json", dict(status="waiting_corrected_stock_scores",
+                                                        dependency=str(args.wait_for_forward)))
+            while not (args.forward / "complete.json").exists():
+                state = _read(args.wait_for_forward)
+                if state["status"] != "running":
+                    raise RuntimeError(f"corrected stock scores stopped at {state.get('stage')}: "
+                                       f"{state['status']}")
+                time.sleep(10)
+        run(args.forward, args.bonds, args.gold, args.output, fixed_only=args.fixed_only)
+    except Exception as exc:
+        save_json(args.output / "failed.json", dict(status="failed", reason=repr(exc)))
+        raise
+
+
+if __name__ == "__main__":
+    main()

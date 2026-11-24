@@ -84,7 +84,7 @@ class PortfolioEnv:
         q,ranks=m.signal(self.day)
         cat,probabilities,equity,cap,budget=m.context(self.day)
         values, names = [], []
-        for j, code in enumerate(('Q5','511010','518880')):
+        for j, code in enumerate(getattr(m, 'category_names', ('Q5','511010','518880'))):
             for window in (5,20,60):
                 values.append(float(np.prod(1+cat[-window:,j])-1))
                 names.append(f'{code}_momentum_{window}')
@@ -113,7 +113,8 @@ class PortfolioEnv:
             names.extend([f'bucket_{i}_rank',f'bucket_{i}_volatility'])
         if len(order)<5:
             raise ValueError('too few Q5 stocks for agreed five-bucket state')
-        amount=np.asarray(m.raw['amt'][self.day,selected],float)
+        amount=np.asarray(m.observation_amount(self.day, selected) if hasattr(m, 'observation_amount')
+                          else m.raw['amt'][self.day,selected],float)
         finite=np.isfinite(amount)&(amount>0)
         values.extend([float(np.log1p(amount[finite]).mean()) if finite.any() else 0.,float(finite.mean())])
         names.extend(['q5_log_amount','q5_amount_valid_fraction'])

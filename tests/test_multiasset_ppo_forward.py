@@ -43,7 +43,7 @@ def test_factor_cache_day_only_reads_selected_day(tmp_path):
     np.save(p/'x.npy',np.ones((3,4)))
     c=object.__new__(FactorCache)
     c.rows=np.array([5,6,7]);c.factor=tmp_path;c.codes=np.arange(4)
-    c.core_ids=list(range(45));c.extra_ids=[45]
+    c.core_ids=list(range(45));c.extra_ids=[45];c.excluded_ids=[]
     # Fill all remaining factor channels in this synthetic cache.
     c.predict=SimpleNamespace(EXTRA_IDS=['x']*46,transform_day=transform)
     c.extra_ids=list(range(45,91));c.eligible=np.ones((8,4),dtype=bool)
@@ -52,6 +52,8 @@ def test_factor_cache_day_only_reads_selected_day(tmp_path):
     a=np.load(p/'x.npy',mmap_mode='r+');a[1:]=np.nan;a.flush();a._mmap.close()
     after=c.day(5)
     for x,y in zip(before,after): np.testing.assert_array_equal(x,y)
+    c.excluded_ids = [2, 45]
+    assert np.isnan(c.day(5)[2][c.excluded_ids]).all()
 
 
 def test_mlp_checkpoint_roundtrip(tmp_path):
