@@ -1,0 +1,2010 @@
+{
+  "study_id": "empirical-study-02-v1",
+  "title": "实证研究二：PPO-CVaR多资产配置及配置偏好对照",
+  "date": "2026-11-24",
+  "report": "docs/实证研究二_PPO与CVaR多资产配置研究.md",
+  "status": "archived_descriptive_with_known_data_availability_bias",
+  "promoted": false,
+  "interval": [
+    20240102,
+    20260930
+  ],
+  "days": 666,
+  "signals": 142,
+  "initial_cash": 1000000,
+  "cost_per_side": 0.0005,
+  "seed": 42,
+  "main_accounts": [
+    "ppo_cvar",
+    "ppo_stock50_cvar",
+    "hmm_cvar"
+  ],
+  "additional_accounts": [
+    "equal_cvar",
+    "turnover75",
+    "cash10"
+  ],
+  "source_runs": {
+    "annual-compare-2024-2026-v1": {
+      "path": "E:\\AI+风险管理\\github-project\\artifacts\\multiasset-ppo\\annual-compare-2024-2026-v1",
+      "marker_sha256": "1a8f5f24a11ea5b580d407ec45d2a7d6a36356a37dc59013ffc25ad8d64561c8",
+      "verified_files": {
+        "fit-2024.log": {
+          "sha256": "ece505fd044e083cfb10d58a46ed7f84df8da78f725e6f65cef51366b7c440b5",
+          "bytes": 9496
+        },
+        "fit-2025.log": {
+          "sha256": "9cf8f63bcded793696a3ec2297a75deeaae818dbee03fc934db4d021f312a259",
+          "bytes": 9545
+        },
+        "fit-2026.log": {
+          "sha256": "5bf1d1a6d83222b8016e048dfce1f35652fecdb51c870e7e1724d066cea555c8",
+          "bytes": 9577
+        },
+        "inputs.json": {
+          "sha256": "34c2fb83424aa1e11172fb57f72c843538501e7dc8f72ac0d21dbbb504c4c9f0",
+          "bytes": 4501
+        },
+        "hmm_cvar\\episode-001-decisions.jsonl": {
+          "sha256": "9a13cc70615e008e12ef060306e0e02a026285c7891087084f3d3b314b622f8d",
+          "bytes": 16329513
+        },
+        "hmm_cvar\\episode-001-ledger.jsonl": {
+          "sha256": "c86fc5803c5ee7586c29d93435417c1fd2e9649214b955af3e0c252f984b45ca",
+          "bytes": 283367020
+        },
+        "hmm_cvar\\metrics.json": {
+          "sha256": "e54fe5902fbc2314fbe575af27f2b2055488d2d3d74899f5cd10c80b2bbd8b8a",
+          "bytes": 1055
+        },
+        "hmm_cvar\\policy_assignment.json": {
+          "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "bytes": 2
+        },
+        "policy-2024\\checkpoint-01.pt": {
+          "sha256": "6a9ea6accb18c9adc8f32275e99830a2e8a097ef989cb66f021eea3c86352b44",
+          "bytes": 230020
+        },
+        "policy-2024\\checkpoint-02.pt": {
+          "sha256": "7606124ebcf7d04e2687f6683a1bbad924a24c321d05b90f9d1545d48d9d5195",
+          "bytes": 230660
+        },
+        "policy-2024\\checkpoint-03.pt": {
+          "sha256": "6b4607bfced11cb30cb53cd21f70e1674e677cc8970e7d69d5cc75822f5dd742",
+          "bytes": 230852
+        },
+        "policy-2024\\checkpoint-04.pt": {
+          "sha256": "c03cb1ead0524a4bd47ccf5d03e0ff2536a2a44dedadcbc0509035b2cbdc608d",
+          "bytes": 231044
+        },
+        "policy-2024\\checkpoint-05.pt": {
+          "sha256": "65fcfe0b3905e41c373c82d2a07a4ab94116f44699857e679451694a93076262",
+          "bytes": 231172
+        },
+        "policy-2024\\checkpoint-06.pt": {
+          "sha256": "8b0064fbef88df81ee5837d2ebd33ff06ac16685b43d9413a4791c769a3833f6",
+          "bytes": 231364
+        },
+        "policy-2024\\checkpoint-07.pt": {
+          "sha256": "f45b9e7eaa53a774be34ed23a8385dc8b9bea28ac6b23dbd442df101bb3fbc90",
+          "bytes": 231556
+        },
+        "policy-2024\\checkpoint-08.pt": {
+          "sha256": "355f8b2062ac3ae9485132a119e07664a9638ae3e8e6b9cfcb8f5dff374f0f4b",
+          "bytes": 231748
+        },
+        "policy-2024\\checkpoint-09.pt": {
+          "sha256": "84170aa82189d872f7351c190e305b8a41305349f1821b4293865cc28b7865b2",
+          "bytes": 231940
+        },
+        "policy-2024\\checkpoint-10.pt": {
+          "sha256": "497a7bcb13e88c82b58b31592b43ea0ad35b46dfc3cd9f5ba17a1b3350c8a098",
+          "bytes": 232132
+        },
+        "policy-2024\\checkpoint-11.pt": {
+          "sha256": "dba0de4ea23e1bad14043b3ef138be8c99b3c404482524788ddf564b8bf4fee6",
+          "bytes": 232260
+        },
+        "policy-2024\\checkpoint-12.pt": {
+          "sha256": "867fa41afab651790444e802704c968c4f10278c485508932f407b8e4fe286cd",
+          "bytes": 232452
+        },
+        "policy-2024\\checkpoint-13.pt": {
+          "sha256": "a166dd6ff3ab8e23ad2ce3056fb0a4300a795df69c7d001bf02a51d31cbdd29b",
+          "bytes": 232644
+        },
+        "policy-2024\\checkpoint-14.pt": {
+          "sha256": "6df1d9d22405db750650caba6f5a1d01942887d43f43c8310535da5f493e45e9",
+          "bytes": 232836
+        },
+        "policy-2024\\checkpoint-15.pt": {
+          "sha256": "cbee8b6d667dab0649e199d8a3801811e4ef138bb307415dc978eb0fc92bbccd",
+          "bytes": 233028
+        },
+        "policy-2024\\checkpoint-16.pt": {
+          "sha256": "d2a0ae9625feaa475f40f1326b5bb3d15c69479543be70e2adc579166db80106",
+          "bytes": 233220
+        },
+        "policy-2024\\checkpoint-17.pt": {
+          "sha256": "9effc75ab2128d7cb6ae0538b020af2d4636a6c485a74a4d4d8588f50495db1e",
+          "bytes": 233412
+        },
+        "policy-2024\\checkpoint-18.pt": {
+          "sha256": "86bfb7955b59520205844bbd18f3cdc7badfec7cc9dd5d34a7ab2a880af27aa5",
+          "bytes": 233604
+        },
+        "policy-2024\\checkpoint-19.pt": {
+          "sha256": "96850529e37b59e5a5b678f65530cba6b1182d6851fc50e710aa4ca99d2e6540",
+          "bytes": 233732
+        },
+        "policy-2024\\checkpoint-20.pt": {
+          "sha256": "266b4c4c1c76cb7b56536210638c37b922380f359fb30dc4645bd09797a497bf",
+          "bytes": 233924
+        },
+        "policy-2024\\complete.json": {
+          "sha256": "854100e9670b79ac957edb069e842091e8eda12a0142db0e6646a6de74882422",
+          "bytes": 285
+        },
+        "policy-2024\\config.json": {
+          "sha256": "10d9949c5192f80612c22c81aa0ba41cc15cffbea5bb283115c69e66e1267736",
+          "bytes": 557
+        },
+        "policy-2024\\rollout-01.npz": {
+          "sha256": "99567756c0bc52ad2bce5569cac32c0331aaf727db25ae23791a6559058a4947",
+          "bytes": 95741
+        },
+        "policy-2024\\rollout-02.npz": {
+          "sha256": "774f06ccb76ac0f9205244867e1bcc25137540174bea01037e2b904b6e029b56",
+          "bytes": 96505
+        },
+        "policy-2024\\rollout-03.npz": {
+          "sha256": "095652f201cb10599d0ef2491a2a2b956796ee08fe4381b456fc3ac7595a0cc8",
+          "bytes": 96598
+        },
+        "policy-2024\\rollout-04.npz": {
+          "sha256": "416ada9f223fb4e221e3928ebeacff3291600133f3d002593b6b9b0daf098ff7",
+          "bytes": 96588
+        },
+        "policy-2024\\rollout-05.npz": {
+          "sha256": "b62bbd1f6482c57e3135ded3d5ccc121d33c1147311ca6b977a53494cae69404",
+          "bytes": 96593
+        },
+        "policy-2024\\rollout-06.npz": {
+          "sha256": "97cc8711a24764b2857415cd2e4256bd9acd84010e49a70a8b6350d628ec9d5a",
+          "bytes": 96523
+        },
+        "policy-2024\\rollout-07.npz": {
+          "sha256": "914a1997a3e969268b85fafe0aad5b522e078d71ca3c744bc4afb2aaedb487ed",
+          "bytes": 96561
+        },
+        "policy-2024\\rollout-08.npz": {
+          "sha256": "f6fa5d83cf7960d4717f52e66fb526a8c9b68d3b4be37320ed88b857906c5745",
+          "bytes": 96492
+        },
+        "policy-2024\\rollout-09.npz": {
+          "sha256": "7aad9ffdfa48fb890be0f50a9e27552c10c4c4505df15c1d484f0191eb06e7f9",
+          "bytes": 96470
+        },
+        "policy-2024\\rollout-10.npz": {
+          "sha256": "ea66d0e792724d7a81cd54f72c3935d3a7a5250bc6522de3588c2507f56b4e08",
+          "bytes": 96584
+        },
+        "policy-2024\\rollout-11.npz": {
+          "sha256": "aaca200b437c5b15753b994b45c3290843392776de0d8db1474dccb7c284e5f4",
+          "bytes": 96497
+        },
+        "policy-2024\\rollout-12.npz": {
+          "sha256": "70f30ee5bc416973e4a3bbb10c54a08930b78e44ceec482e60f39ccf64e353a9",
+          "bytes": 96560
+        },
+        "policy-2024\\rollout-13.npz": {
+          "sha256": "199ed21b5324a72b5e8406a891f03db38dd44294c61d2a5b20193c2d21b66f60",
+          "bytes": 96476
+        },
+        "policy-2024\\rollout-14.npz": {
+          "sha256": "ad7e159bec9a4a1750e18d26e1d1280333e12f8106bac4f40cf381e956cc2be8",
+          "bytes": 96559
+        },
+        "policy-2024\\rollout-15.npz": {
+          "sha256": "f8c8908b5ba0c7443c57f763a5d75dbd8a6d63cae7405ef8677faa435f82255a",
+          "bytes": 96535
+        },
+        "policy-2024\\rollout-16.npz": {
+          "sha256": "f77e698065835e5ad9199521ad044f71f22caaeb64d0653dbf861df2d6a9cca9",
+          "bytes": 96597
+        },
+        "policy-2024\\rollout-17.npz": {
+          "sha256": "68a081df32e0d009e7df6d2eca82c263e17374012ca22bdff24d260097a08c6d",
+          "bytes": 96496
+        },
+        "policy-2024\\rollout-18.npz": {
+          "sha256": "a49fa5a7c7720af669db5d8d10d430116a280048f3ad9dadbae9777bbcaec22f",
+          "bytes": 96570
+        },
+        "policy-2024\\rollout-19.npz": {
+          "sha256": "a127fc6f74394878d7a189f6b1cceefdc0da4188e808262ee2ac36eff5c8d1e3",
+          "bytes": 96597
+        },
+        "policy-2024\\rollout-20.npz": {
+          "sha256": "7f1e2436d2194119c75aa7ee14447df99395fac81e2b63808a3a392fb2410d26",
+          "bytes": 96467
+        },
+        "policy-2024\\training.jsonl": {
+          "sha256": "b193091f86d45a853fa57d120e0e5bb1e8e71e636f0b3892153451605360fd64",
+          "bytes": 9319
+        },
+        "policy-2025\\checkpoint-01.pt": {
+          "sha256": "92c4e7244788c5a256af9eda85697b3d5559e7a4022c8ab99e26f017a5afb8ab",
+          "bytes": 230020
+        },
+        "policy-2025\\checkpoint-02.pt": {
+          "sha256": "c72be89ecb04a2d2ee224f1835c502dc6cb0ab81ab21b6435c76ff37dd7f4819",
+          "bytes": 230660
+        },
+        "policy-2025\\checkpoint-03.pt": {
+          "sha256": "32a42ac6e33c17e4f3af57262d3b5f661e729107bb45b98cfead3276e5a1d7ba",
+          "bytes": 230852
+        },
+        "policy-2025\\checkpoint-04.pt": {
+          "sha256": "7b7d610979d2c1e29c2e019c71012bb68ea82a4cc073d6e52dbb4dd62a4a49c6",
+          "bytes": 230980
+        },
+        "policy-2025\\checkpoint-05.pt": {
+          "sha256": "7b98859e2e51de02cb0ee0c96a2939263548c0e5b91f31d2b95e0324b4aaae46",
+          "bytes": 231236
+        },
+        "policy-2025\\checkpoint-06.pt": {
+          "sha256": "fd29e43caa63543ec528f66351c0a2b9a5a8b9089de35f32cee14837e5144457",
+          "bytes": 231364
+        },
+        "policy-2025\\checkpoint-07.pt": {
+          "sha256": "7f7535d790dc21ae65450716c6c350d136b80c79a0dcbe80bf153cdf5175a58d",
+          "bytes": 231556
+        },
+        "policy-2025\\checkpoint-08.pt": {
+          "sha256": "7e4d26dfe5f3eaa68fb933e4d52f6408451ffbe15233e3abbc9c0bfc5fcc65e1",
+          "bytes": 231748
+        },
+        "policy-2025\\checkpoint-09.pt": {
+          "sha256": "17e312edd8f1b24119f64103a02e5d11abcae339ed200ecdf59aeba595ff0244",
+          "bytes": 231940
+        },
+        "policy-2025\\checkpoint-10.pt": {
+          "sha256": "f80fc26d8b97fe7d44bbfbf179b0c04b84a9e7abad20a7cc4180abfebec0775d",
+          "bytes": 232132
+        },
+        "policy-2025\\checkpoint-11.pt": {
+          "sha256": "302edffc5648bc40799000af2c03965a94f12fc77426adf5eb1f8c69a413230f",
+          "bytes": 232260
+        },
+        "policy-2025\\checkpoint-12.pt": {
+          "sha256": "769b823ef12a6deda407b2f421a69642a0dc28b3ea11e9f4e6725ba9941c744d",
+          "bytes": 232452
+        },
+        "policy-2025\\checkpoint-13.pt": {
+          "sha256": "53ac5038b79950d5a1440f80e36fef8dc4b3b11fad9ca1878f94d5585e1562c7",
+          "bytes": 232644
+        },
+        "policy-2025\\checkpoint-14.pt": {
+          "sha256": "c0659f5c3aaf0d3d8caff2c1e7ab2e00004ddbfba5ebe7d11cd6a9257bc6d952",
+          "bytes": 232836
+        },
+        "policy-2025\\checkpoint-15.pt": {
+          "sha256": "35eb20293fa1c8a5586366d75c38916462ee5ac2dbd35e8a33358859460843c3",
+          "bytes": 233028
+        },
+        "policy-2025\\checkpoint-16.pt": {
+          "sha256": "4db76daf035094d53ffa1859e343516d65fd1e3ef71707eb2a0dc97f894a17cf",
+          "bytes": 233220
+        },
+        "policy-2025\\checkpoint-17.pt": {
+          "sha256": "2be19911978961b9d13b8fddc44babe2b4362954363ff372cf876bebc0f372f6",
+          "bytes": 233412
+        },
+        "policy-2025\\checkpoint-18.pt": {
+          "sha256": "8caea078ad1726d29fee50c047e117c335a62f4d16bac8731f2ff575509709eb",
+          "bytes": 233604
+        },
+        "policy-2025\\checkpoint-19.pt": {
+          "sha256": "a9287caca0c957c65a27d70ae4f73fa6df7279b8f2094b94972fe8ea610e8d79",
+          "bytes": 233796
+        },
+        "policy-2025\\checkpoint-20.pt": {
+          "sha256": "4421142fbe3c0fe70e316f10b3889539ae64b1050e4906ca8764f66fcb9676f3",
+          "bytes": 233924
+        },
+        "policy-2025\\complete.json": {
+          "sha256": "58e81308ccbfbcc67a51c2a1fa4086284af72eb92a3d23f71bada909cf438e92",
+          "bytes": 285
+        },
+        "policy-2025\\config.json": {
+          "sha256": "10d9949c5192f80612c22c81aa0ba41cc15cffbea5bb283115c69e66e1267736",
+          "bytes": 557
+        },
+        "policy-2025\\rollout-01.npz": {
+          "sha256": "663f2507f90b6ffa60ae3e652ab6374b4670c3f3b10f1d4b6bdc3cb87781b836",
+          "bytes": 120429
+        },
+        "policy-2025\\rollout-02.npz": {
+          "sha256": "040e54d36d4e1e5026c773a1f63b92edbc683fe7bd02fcfadf0ddeb10c5424b8",
+          "bytes": 121348
+        },
+        "policy-2025\\rollout-03.npz": {
+          "sha256": "a4cdd365973b5ec207af625a2acc64de1d5185324d456327c84d15258455126b",
+          "bytes": 121270
+        },
+        "policy-2025\\rollout-04.npz": {
+          "sha256": "d72017ee60d93fdd1fb35aaff6e529e8357e6e3409ebf621ce5ed7c36105be33",
+          "bytes": 121264
+        },
+        "policy-2025\\rollout-05.npz": {
+          "sha256": "d594473684079402852b7365561867e7ee67fece85bf5e98275d8f18ff91a039",
+          "bytes": 121370
+        },
+        "policy-2025\\rollout-06.npz": {
+          "sha256": "494656e6e43199963ad611c4a8c10744609449d4d5e2c5ca1dc73a094db2bae5",
+          "bytes": 121191
+        },
+        "policy-2025\\rollout-07.npz": {
+          "sha256": "0a59347ccbbb7ff748b3d626517af7fb1c21d4907343b634da86ec6113a121c2",
+          "bytes": 121282
+        },
+        "policy-2025\\rollout-08.npz": {
+          "sha256": "d710d2aedf4705b4119a9b1620a4a851ffd3829c53ebd4316c51256ad6b2574f",
+          "bytes": 121297
+        },
+        "policy-2025\\rollout-09.npz": {
+          "sha256": "1f0387edecf8dd1ea6d76310a0490f71ab18a60203bd5bb51b510efe043b83eb",
+          "bytes": 121243
+        },
+        "policy-2025\\rollout-10.npz": {
+          "sha256": "95d909cf354a777e169be8b750fe06fd44e6b5f56115095fc188e80cbe9417b4",
+          "bytes": 121181
+        },
+        "policy-2025\\rollout-11.npz": {
+          "sha256": "2aa22581cc88e5626dd245cba929a8cb7513df65c24cb23631fa9ed90423bb47",
+          "bytes": 121201
+        },
+        "policy-2025\\rollout-12.npz": {
+          "sha256": "11b115aa1bd7317b15af2128bf2992e1b66ee3c726c71767c5dd3157902a88c6",
+          "bytes": 121184
+        },
+        "policy-2025\\rollout-13.npz": {
+          "sha256": "14346d51c857d17e6be4fc715bcac96dd3c2241ec27864255effa8be15024ede",
+          "bytes": 121252
+        },
+        "policy-2025\\rollout-14.npz": {
+          "sha256": "285df987423fc72f67f777b38d426087a4622376d3bcd44638bf1d367d864d3b",
+          "bytes": 121261
+        },
+        "policy-2025\\rollout-15.npz": {
+          "sha256": "11c793a1658bd0a0f65369c4a8bcefb665c26518e09006230b22459d0045e49b",
+          "bytes": 121154
+        },
+        "policy-2025\\rollout-16.npz": {
+          "sha256": "f5427fd9c5e279df209d3d38324d2ddae3a38b689198789395da34a14ff563d6",
+          "bytes": 121208
+        },
+        "policy-2025\\rollout-17.npz": {
+          "sha256": "761886e8689910ddda0fba11ceca60fad48f4e2b576924a84ecd54c0880cb419",
+          "bytes": 121270
+        },
+        "policy-2025\\rollout-18.npz": {
+          "sha256": "959e9bd0d6b3af0c5efd24dc099a14210535e8546706c14b9ad285595d048984",
+          "bytes": 121317
+        },
+        "policy-2025\\rollout-19.npz": {
+          "sha256": "f87baeb03829814e19d6bcc83fda7907bd3486c056632fc7eca34023ee9e3398",
+          "bytes": 121224
+        },
+        "policy-2025\\rollout-20.npz": {
+          "sha256": "61b2457aadbc7d84ec64991af62c4df4998cba3bc8436edffb65852e08416491",
+          "bytes": 121316
+        },
+        "policy-2025\\training.jsonl": {
+          "sha256": "d9345476f8970f966dc796395bd266fbc2f5e0e8c875df706ea9a1162eaf74df",
+          "bytes": 9368
+        },
+        "policy-2026\\checkpoint-01.pt": {
+          "sha256": "faeeae885952807f99b8298fc8c4368f09ec5a2d59971dbd3a3c5cf056d1b180",
+          "bytes": 230020
+        },
+        "policy-2026\\checkpoint-02.pt": {
+          "sha256": "528aa7fd5871244c2146f84055b54565e7025f6bb3da0af6bb4cc59792970a21",
+          "bytes": 230660
+        },
+        "policy-2026\\checkpoint-03.pt": {
+          "sha256": "582b62e8b1e59931760aed0b83b1d6a74cdf1ee88ab1710e69cc703563b392a5",
+          "bytes": 230788
+        },
+        "policy-2026\\checkpoint-04.pt": {
+          "sha256": "5b80d458636b7d937be228010984ed4ad70f40ced3522620fe90891433f675c7",
+          "bytes": 230980
+        },
+        "policy-2026\\checkpoint-05.pt": {
+          "sha256": "b40dc9c8627913f44dfab3fde8ab353c107b674ded4af8bac945dc8ee7dcc0e8",
+          "bytes": 231172
+        },
+        "policy-2026\\checkpoint-06.pt": {
+          "sha256": "a30484e6b28a36228d0ab29804c7b1508d231090aa2eeb6da7be488c276c31d7",
+          "bytes": 231364
+        },
+        "policy-2026\\checkpoint-07.pt": {
+          "sha256": "02d3568976d29ef567fd243ec18f990dfdaeae84fbb6569e7a27047171fd7a83",
+          "bytes": 231556
+        },
+        "policy-2026\\checkpoint-08.pt": {
+          "sha256": "c57da12e8dd06cd754b9723df3689a70c3f46b90ce511ded4efb02e3ca0e731c",
+          "bytes": 231748
+        },
+        "policy-2026\\checkpoint-09.pt": {
+          "sha256": "30b5dda71e86e7a95a43bf2d0828e0bcd38047a40f8a75ebebcbac6d146683d1",
+          "bytes": 231940
+        },
+        "policy-2026\\checkpoint-10.pt": {
+          "sha256": "eb083f77bc5ba948d56bd19ea8e0bd0a919d5ce612a1a19d5ddbc0e6345f0e0e",
+          "bytes": 232068
+        },
+        "policy-2026\\checkpoint-11.pt": {
+          "sha256": "157d7bf3137d4db6f0d2fa26e7440075390e655451732301a311aec574e3b341",
+          "bytes": 232260
+        },
+        "policy-2026\\checkpoint-12.pt": {
+          "sha256": "e875c95b2642eb187c327c5bcf42e97747d6cc7ab170cdbbde9c7254a8309489",
+          "bytes": 232452
+        },
+        "policy-2026\\checkpoint-13.pt": {
+          "sha256": "c776c1abe908ae29fa2458926dd1c9a2542943ea48bde6d6e4dbfc029b089def",
+          "bytes": 232644
+        },
+        "policy-2026\\checkpoint-14.pt": {
+          "sha256": "d951f5cb1d49e3ba3b753961d0bb572bc75567ab0c62c6c14cc0d459b667bdc7",
+          "bytes": 232836
+        },
+        "policy-2026\\checkpoint-15.pt": {
+          "sha256": "ed8ad44b15496c6f5c4459ebb0cad0437ed8104751f705e8dec7e2d6a28ce9b9",
+          "bytes": 233028
+        },
+        "policy-2026\\checkpoint-16.pt": {
+          "sha256": "753a812cbd219e5f3a084bcc8f3411d356680090fc1b2bab7e3645dd5aee5984",
+          "bytes": 233220
+        },
+        "policy-2026\\checkpoint-17.pt": {
+          "sha256": "96ebbf163126cb16ba4ca8a22e443ee27085b8c455adef4c4843a145757f38d1",
+          "bytes": 233412
+        },
+        "policy-2026\\checkpoint-18.pt": {
+          "sha256": "c6cbe8296e3ce7de10fbe9824dd6444e51607793892bd3bf1ae388e933efb80d",
+          "bytes": 233604
+        },
+        "policy-2026\\checkpoint-19.pt": {
+          "sha256": "5127d9c5fbfdb2ed8922c4761720127d60d2c9173692c6dab9650e652b36b742",
+          "bytes": 233732
+        },
+        "policy-2026\\checkpoint-20.pt": {
+          "sha256": "11dffbf9d374b2ae0747bc421abeeb85b70a30193cab0da8a2f4d307f9c5038d",
+          "bytes": 233988
+        },
+        "policy-2026\\complete.json": {
+          "sha256": "c5a1d904d54e98a90b6dc668845ca5252d14d9b401e503e4fabf59204c085720",
+          "bytes": 285
+        },
+        "policy-2026\\config.json": {
+          "sha256": "10d9949c5192f80612c22c81aa0ba41cc15cffbea5bb283115c69e66e1267736",
+          "bytes": 557
+        },
+        "policy-2026\\rollout-01.npz": {
+          "sha256": "d1193be595db5ad3fb652e96e7c9dbb5119821cab5cb259d47549e2624f1fa33",
+          "bytes": 145794
+        },
+        "policy-2026\\rollout-02.npz": {
+          "sha256": "c4d3f0ad99de7f7b71d0d86dfca9a827cac37f41327c281938352293b0da9d82",
+          "bytes": 146729
+        },
+        "policy-2026\\rollout-03.npz": {
+          "sha256": "36e66c5e58eeeb8df17467ec2e70d9b57e0addd4d497e43d61796d8e62d712e2",
+          "bytes": 146768
+        },
+        "policy-2026\\rollout-04.npz": {
+          "sha256": "07401d8a2908a3cf1cd688993f829cd933bba034d9a8cf32fb7a0ee36c11308c",
+          "bytes": 146641
+        },
+        "policy-2026\\rollout-05.npz": {
+          "sha256": "27fed1240dbae53ae815504ab9bfd11bcc464ec5473d0376f644137572baf654",
+          "bytes": 146840
+        },
+        "policy-2026\\rollout-06.npz": {
+          "sha256": "3c6e06bb674e72e3234f39166e2d0807723afec23582965dc1dcddc08aa63a0f",
+          "bytes": 146666
+        },
+        "policy-2026\\rollout-07.npz": {
+          "sha256": "83ee223d6b40ac8e888da9487d837062477bc05230cd42e22bbdea1e68da63d6",
+          "bytes": 146717
+        },
+        "policy-2026\\rollout-08.npz": {
+          "sha256": "717a576bff8880a17aa15b5119ebb3acb07b0cde1503464ca648518f1e0edb45",
+          "bytes": 146680
+        },
+        "policy-2026\\rollout-09.npz": {
+          "sha256": "110ff5cc921512c7d06214f5731f602422c79d5f26fc005532d19add4d3ff802",
+          "bytes": 146596
+        },
+        "policy-2026\\rollout-10.npz": {
+          "sha256": "9f285282a5f5ea48936ea34602bb5c1150c4236c3ab0fa865081955c05d52a9e",
+          "bytes": 146747
+        },
+        "policy-2026\\rollout-11.npz": {
+          "sha256": "76943efd8acf17724a79ba7dc1e952bbb6dfed78d9a17c050368b922db987107",
+          "bytes": 146649
+        },
+        "policy-2026\\rollout-12.npz": {
+          "sha256": "5ca9bc4a55d1efd0e1362b3487559ff4958834790fc40625b76545ecb9537d2b",
+          "bytes": 146595
+        },
+        "policy-2026\\rollout-13.npz": {
+          "sha256": "ca427e97ee4d945414fe4dc40e2d89c075ec7077c5e1ca07e6bdac668b45d3f0",
+          "bytes": 146735
+        },
+        "policy-2026\\rollout-14.npz": {
+          "sha256": "9a95833e517429bac8f61129f283ae361b7ed5882075b3fef2081de20d2916a5",
+          "bytes": 146775
+        },
+        "policy-2026\\rollout-15.npz": {
+          "sha256": "97128d5864e0b0844c8c377fbd41f3dfd2ea5b42e6ca2c318d0e371d033748fb",
+          "bytes": 146715
+        },
+        "policy-2026\\rollout-16.npz": {
+          "sha256": "c08c088a84af4235828b2e7660ee20add0828b9334d72b0e2caf153c9376295a",
+          "bytes": 146585
+        },
+        "policy-2026\\rollout-17.npz": {
+          "sha256": "60dbe15e9a5404f76b496b12ba9160ea6a28c0cd5d80ddd83c5deeeb7bce18fc",
+          "bytes": 146851
+        },
+        "policy-2026\\rollout-18.npz": {
+          "sha256": "14f97aba4fc72b278f649288136e763106c008ccab0b41407edb1ec99b3be3ab",
+          "bytes": 146674
+        },
+        "policy-2026\\rollout-19.npz": {
+          "sha256": "951289e3246c5b5967d3ef262ca3497d44aeb54ba553b8c60df29b689ca720a9",
+          "bytes": 146796
+        },
+        "policy-2026\\rollout-20.npz": {
+          "sha256": "40bf139f57d819deb6b42424ce0281f2be2f0c13052a2076cde0fe5110fc36b2",
+          "bytes": 146722
+        },
+        "policy-2026\\training.jsonl": {
+          "sha256": "e6012179cd30a21812791d46dbb986efdf744ffdaf871f38184588482494cfb7",
+          "bytes": 9400
+        },
+        "ppo_cvar\\episode-001-decisions.jsonl": {
+          "sha256": "f548d521e9d6be16e08337029a2e0567515405ca4c1332b62e1aaf777e865575",
+          "bytes": 22899645
+        },
+        "ppo_cvar\\episode-001-ledger.jsonl": {
+          "sha256": "4d9dcb609e9e9733bfcceb36e8da5389d26afaca961f2798b624f398ad41e719",
+          "bytes": 234934061
+        },
+        "ppo_cvar\\metrics.json": {
+          "sha256": "8adf4f6c3f20945a931c0870b45931f679d5cde83f022951693e801af3de7eae",
+          "bytes": 1024
+        },
+        "ppo_cvar\\policy_assignment.json": {
+          "sha256": "73cafc9a084d41bd8a8c5970fb2f1352518121e209cf06577e97487f520ce795",
+          "bytes": 13351
+        },
+        "ppo_stock50_cvar\\episode-001-decisions.jsonl": {
+          "sha256": "966b498ffee745320bf3f0ccd50c9ab61c60ce49b3542947f8fa2c9a9784fbd7",
+          "bytes": 23540276
+        },
+        "ppo_stock50_cvar\\episode-001-ledger.jsonl": {
+          "sha256": "f222547c6edc1963d52ec132171f807a6a99394722d65f3211c230d6165253e6",
+          "bytes": 273027350
+        },
+        "ppo_stock50_cvar\\metrics.json": {
+          "sha256": "c9a64d33f82b09b939515fa954ebd5ab0ccd11d11d5fee3ad5b7b031eb5b03a4",
+          "bytes": 1043
+        },
+        "ppo_stock50_cvar\\policy_assignment.json": {
+          "sha256": "73cafc9a084d41bd8a8c5970fb2f1352518121e209cf06577e97487f520ce795",
+          "bytes": 13351
+        }
+      }
+    },
+    "equal25-2024-2026-v1": {
+      "path": "E:\\AI+风险管理\\github-project\\artifacts\\multiasset-ppo\\equal25-2024-2026-v1",
+      "marker_sha256": "4ed0c01d30c46d445e4f7654afc185caef203603e57ea9e5b61fb8fc43826d7a",
+      "verified_files": {
+        "inputs.json": {
+          "sha256": "68847b24894b25e1b2fb7debeace8849be2650e2323ec1fdd7e853f8ef642a3b",
+          "bytes": 862
+        },
+        "equal_cvar\\episode-001-decisions.jsonl": {
+          "sha256": "57b449dd193a982a287186eb73a59b8d1d92a464250b1a9025f1cbdb98c92419",
+          "bytes": 24723379
+        },
+        "equal_cvar\\episode-001-ledger.jsonl": {
+          "sha256": "6f036c957a63e01522b584a7e388cef3c8553537e5f6a953500fdb456882c775",
+          "bytes": 256288600
+        }
+      }
+    },
+    "capital-use-2024-2026-v1": {
+      "path": "E:\\AI+风险管理\\github-project\\artifacts\\multiasset-ppo\\capital-use-2024-2026-v1",
+      "marker_sha256": "1a529cf9bb93470aa5f8739f39de95432a3043793ba66c2b59a5f8aa3d86e098",
+      "verified_files": {
+        "inputs.json": {
+          "sha256": "8f62a70cd5190d006d90f110e218870e9223e35eb9e85a1ea3c4e39ab2dd653c",
+          "bytes": 1138
+        },
+        "cash10\\episode-001-decisions.jsonl": {
+          "sha256": "a37f1a1025059e04c69414f51fd1504f68211227a4011756f046c96212c50183",
+          "bytes": 23165563
+        },
+        "cash10\\episode-001-ledger.jsonl": {
+          "sha256": "9093687a371d031c1708b71ed5a2dccf215240e8fb766a84d6eb0ac7cc26be3f",
+          "bytes": 253311354
+        },
+        "turnover75\\episode-001-decisions.jsonl": {
+          "sha256": "04dcd07097ab6de9bc82edf1717906e3eeae93742c8d81c98ac9970821ea0223",
+          "bytes": 23992052
+        },
+        "turnover75\\episode-001-ledger.jsonl": {
+          "sha256": "fe1bb1813a339ceb4a2cff91d5695426f713ee0737c9aedf698323ed5f958fb3",
+          "bytes": 239442344
+        }
+      }
+    }
+  },
+  "accounts": {
+    "ppo_cvar": {
+      "run": "annual-compare-2024-2026-v1",
+      "account": "E:\\AI+风险管理\\github-project\\artifacts\\multiasset-ppo\\annual-compare-2024-2026-v1\\ppo_cvar",
+      "full_precision": {
+        "days": 666,
+        "start": 20240102,
+        "end": 20260930,
+        "annual_return": 0.17459007067281984,
+        "volatility": 0.09859809668637544,
+        "sharpe": 1.681992849216738,
+        "cvar95": 0.015412477173464122,
+        "maximum_drawdown": 0.11643552849045247,
+        "fees": 15623.186574756473,
+        "risk_breach_days": 0,
+        "average_categories": [
+          0.2286317777179445,
+          0.25580911368222997,
+          0.24756122537634925,
+          0.26799788322347645
+        ],
+        "ending_nav": 1530028.6878015264,
+        "total_return": 0.5300286878015263,
+        "decisions": 142,
+        "annual_turnover": 4.657551477041728,
+        "q5_stock_target_mean": 0.2284372936902935,
+        "first_stock_target": 0.16265015522969845,
+        "stock_targets_at_50": 0,
+        "target_breach_signals": 0,
+        "target_binding_signals": 0,
+        "max_daily_budget_excess": 0.0,
+        "turnover_relaxations": 0,
+        "max_target_turnover": 0.4999999999982166,
+        "fallback_counts": {
+          "none": 142
+        },
+        "max_cash_audit_error": 5.820766091346741e-11,
+        "max_nav_audit_error": 2.3283064365386963e-10
+      },
+      "yearly": {
+        "2024": {
+          "days": 242,
+          "start": 20240102,
+          "end": 20241231,
+          "total_return": 0.15630741233380507,
+          "annual_return": 0.16326763401275768,
+          "volatility": 0.10364123892528454,
+          "sharpe": 1.5112856945482815,
+          "cvar95": 0.016039477948283844,
+          "maximum_drawdown": 0.10209887878102364,
+          "fees": 4681.143397918115,
+          "annual_turnover": 4.670897832565826,
+          "risk_breach_days": 0,
+          "average_categories": [
+            0.2174119913556914,
+            0.2491359971711012,
+            0.24429513295650898,
+            0.2891568785166982
+          ]
+        },
+        "2025": {
+          "days": 243,
+          "start": 20250102,
+          "end": 20251231,
+          "total_return": 0.28413802561065093,
+          "annual_return": 0.2960876195650308,
+          "volatility": 0.07571667902060505,
+          "sharpe": 3.4649793170195484,
+          "cvar95": 0.010437445559552776,
+          "maximum_drawdown": 0.03903027525529401,
+          "fees": 6467.178452151018,
+          "annual_turnover": 5.0654466636130655,
+          "risk_breach_days": 0,
+          "average_categories": [
+            0.2444562515499977,
+            0.25754582073942306,
+            0.25066317193735693,
+            0.24733475577322214
+          ]
+        },
+        "2026": {
+          "days": 181,
+          "start": 20260105,
+          "end": 20260930,
+          "total_return": 0.030420660204870886,
+          "annual_return": 0.04260479000846229,
+          "volatility": 0.11713763740452729,
+          "sharpe": 0.41471677172899857,
+          "cvar95": 0.01834281216199319,
+          "maximum_drawdown": 0.11643552849045324,
+          "fees": 4474.86472468734,
+          "annual_turnover": 4.092090988789423,
+          "risk_breach_days": 0,
+          "average_categories": [
+            0.22238780621781376,
+            0.2623995798744681,
+            0.24776355328395358,
+            0.26744906062376445
+          ]
+        }
+      }
+    },
+    "ppo_stock50_cvar": {
+      "run": "annual-compare-2024-2026-v1",
+      "account": "E:\\AI+风险管理\\github-project\\artifacts\\multiasset-ppo\\annual-compare-2024-2026-v1\\ppo_stock50_cvar",
+      "full_precision": {
+        "days": 666,
+        "start": 20240102,
+        "end": 20260930,
+        "annual_return": 0.2328526688889181,
+        "volatility": 0.16974149657329568,
+        "sharpe": 1.3188986026316252,
+        "cvar95": 0.02666330238341079,
+        "maximum_drawdown": 0.2167640307912031,
+        "fees": 23168.308403115687,
+        "risk_breach_days": 7,
+        "average_categories": [
+          0.5002834106983693,
+          0.16957201532637653,
+          0.14816527508361632,
+          0.18197929889163741
+        ],
+        "ending_nav": 1738862.5756312425,
+        "total_return": 0.7388625756312426,
+        "decisions": 142,
+        "annual_turnover": 6.582411858065947,
+        "q5_stock_target_mean": 0.4991937144393425,
+        "first_stock_target": 0.3855074924869675,
+        "stock_targets_at_50": 141,
+        "target_breach_signals": 0,
+        "target_binding_signals": 6,
+        "max_daily_budget_excess": 0.00044912190423236284,
+        "turnover_relaxations": 0,
+        "max_target_turnover": 0.49999999998822514,
+        "fallback_counts": {
+          "none": 142
+        },
+        "max_cash_audit_error": 5.820766091346741e-11,
+        "max_nav_audit_error": 2.3283064365386963e-10
+      },
+      "yearly": {
+        "2024": {
+          "days": 242,
+          "start": 20240102,
+          "end": 20241231,
+          "total_return": 0.1783777795190855,
+          "annual_return": 0.18639740153894513,
+          "volatility": 0.21820524346131379,
+          "sharpe": 0.8925273737995428,
+          "cvar95": 0.03466878918963543,
+          "maximum_drawdown": 0.216764030791203,
+          "fees": 6671.2939858130485,
+          "annual_turnover": 6.861363892266506,
+          "risk_breach_days": 0,
+          "average_categories": [
+            0.4970562178240817,
+            0.1594291405980354,
+            0.15766023363291948,
+            0.18585440794496333
+          ]
+        },
+        "2025": {
+          "days": 243,
+          "start": 20250102,
+          "end": 20251231,
+          "total_return": 0.3924234064044272,
+          "annual_return": 0.40960093329229674,
+          "volatility": 0.11670903427011643,
+          "sharpe": 3.002436385892345,
+          "cvar95": 0.017124323533707405,
+          "maximum_drawdown": 0.0679582145806723,
+          "fees": 9427.011773072747,
+          "annual_turnover": 6.89226565644621,
+          "risk_breach_days": 0,
+          "average_categories": [
+            0.5026865964487129,
+            0.16984899455329988,
+            0.14198420578603746,
+            0.18548020321194958
+          ]
+        },
+        "2026": {
+          "days": 181,
+          "start": 20260105,
+          "end": 20260930,
+          "total_return": 0.05976458186457401,
+          "annual_return": 0.0841719615205283,
+          "volatility": 0.15564173485988522,
+          "sharpe": 0.596998840188023,
+          "cvar95": 0.022687835899209814,
+          "maximum_drawdown": 0.14137966995122841,
+          "fees": 7070.0026442298895,
+          "annual_turnover": 5.793456801254132,
+          "risk_breach_days": 7,
+          "average_categories": [
+            0.5013718446113216,
+            0.18276135086293008,
+            0.1437686997818497,
+            0.17209810474389883
+          ]
+        }
+      }
+    },
+    "hmm_cvar": {
+      "run": "annual-compare-2024-2026-v1",
+      "account": "E:\\AI+风险管理\\github-project\\artifacts\\multiasset-ppo\\annual-compare-2024-2026-v1\\hmm_cvar",
+      "full_precision": {
+        "days": 666,
+        "start": 20240102,
+        "end": 20260930,
+        "annual_return": 0.2621861025286276,
+        "volatility": 0.22196923145202876,
+        "sharpe": 1.1609982255085838,
+        "cvar95": 0.034095422583126526,
+        "maximum_drawdown": 0.25888743093939603,
+        "fees": 31743.08780769322,
+        "risk_breach_days": 322,
+        "average_categories": [
+          0.7621291483571665,
+          0.23726297452399986,
+          0.0,
+          0.0006078771188334975
+        ],
+        "ending_nav": 1850353.407229957,
+        "total_return": 0.850353407229957,
+        "decisions": 142,
+        "annual_turnover": 8.701225434555901,
+        "q5_stock_target_mean": 0.7610010720737234,
+        "first_stock_target": 0.7500000000000002,
+        "stock_targets_at_50": 0,
+        "target_breach_signals": 0,
+        "target_binding_signals": 123,
+        "max_daily_budget_excess": 0.01836548217687961,
+        "turnover_relaxations": 0,
+        "max_target_turnover": 1.0000000000000002,
+        "fallback_counts": {
+          "initial_reference": 1,
+          "none": 141
+        },
+        "max_cash_audit_error": 6.536993168992922e-11,
+        "max_nav_audit_error": 2.3283064365386963e-10
+      },
+      "yearly": {
+        "2024": {
+          "days": 242,
+          "start": 20240102,
+          "end": 20241231,
+          "total_return": 0.16624619235140292,
+          "annual_return": 0.17368124849750788,
+          "volatility": 0.2706586865038066,
+          "sharpe": 0.7264586874328774,
+          "cvar95": 0.04165755267187923,
+          "maximum_drawdown": 0.2588874309393959,
+          "fees": 7091.753226376801,
+          "annual_turnover": 7.61021462220223,
+          "risk_breach_days": 135,
+          "average_categories": [
+            0.6360507965337668,
+            0.3627549184991129,
+            0.0,
+            0.001194284967120984
+          ]
+        },
+        "2025": {
+          "days": 243,
+          "start": 20250102,
+          "end": 20251231,
+          "total_return": 0.47712500350037224,
+          "annual_return": 0.49862151239707386,
+          "volatility": 0.18667091855026438,
+          "sharpe": 2.264059831189712,
+          "cvar95": 0.029376975943372182,
+          "maximum_drawdown": 0.12568161300745995,
+          "fees": 14141.723634716462,
+          "annual_turnover": 10.297757267713564,
+          "risk_breach_days": 113,
+          "average_categories": [
+            0.881891428362749,
+            0.1178623340913757,
+            0.0,
+            0.0002462375458753664
+          ]
+        },
+        "2026": {
+          "days": 181,
+          "start": 20260105,
+          "end": 20260930,
+          "total_return": 0.07410613152096635,
+          "annual_return": 0.10465313647907148,
+          "volatility": 0.19197032448958243,
+          "sharpe": 0.6144312850774427,
+          "cvar95": 0.02733143391458319,
+          "maximum_drawdown": 0.17138750673879277,
+          "fees": 10509.610946599956,
+          "annual_turnover": 8.016514833076771,
+          "risk_breach_days": 74,
+          "average_categories": [
+            0.7699121710085834,
+            0.22977847277344854,
+            0.0,
+            0.00030935621796750055
+          ]
+        }
+      }
+    },
+    "equal_cvar": {
+      "run": "equal25-2024-2026-v1",
+      "account": "E:\\AI+风险管理\\github-project\\artifacts\\multiasset-ppo\\equal25-2024-2026-v1\\equal_cvar",
+      "full_precision": {
+        "days": 666,
+        "start": 20240102,
+        "end": 20260930,
+        "annual_return": 0.175514896227827,
+        "volatility": 0.1053915444568594,
+        "sharpe": 1.5876340413851775,
+        "cvar95": 0.016626755882424023,
+        "maximum_drawdown": 0.1237491039820634,
+        "fees": 14694.714473635824,
+        "risk_breach_days": 0,
+        "average_categories": [
+          0.2500885653402004,
+          0.2491616446350569,
+          0.24971229777488904,
+          0.25103749224985333
+        ],
+        "ending_nav": 1533214.5544958143,
+        "total_return": 0.5332145544958142,
+        "decisions": 142,
+        "annual_turnover": 4.3811805644466375,
+        "q5_stock_target_mean": 0.24941314545704163,
+        "first_stock_target": 0.16666666676524383,
+        "stock_targets_at_50": 0,
+        "target_breach_signals": 0,
+        "target_binding_signals": 0,
+        "max_daily_budget_excess": 0.0,
+        "turnover_relaxations": 0,
+        "max_target_turnover": 0.49999999999864436,
+        "fallback_counts": {
+          "none": 142
+        },
+        "max_cash_audit_error": 1.1641532182693481e-10,
+        "max_nav_audit_error": 2.3283064365386963e-10
+      },
+      "yearly": {
+        "2024": {
+          "days": 242,
+          "start": 20240102,
+          "end": 20241231,
+          "total_return": 0.15669822948678336,
+          "annual_return": 0.16367705316906922,
+          "volatility": 0.11581027838680981,
+          "sharpe": 1.3670618607384306,
+          "cvar95": 0.01821943527826696,
+          "maximum_drawdown": 0.1156776046396234,
+          "fees": 4610.185031524628,
+          "annual_turnover": 4.614179652202439,
+          "risk_breach_days": 0,
+          "average_categories": [
+            0.24784307833753363,
+            0.24869741097619733,
+            0.248986020567379,
+            0.2544734901188901
+          ]
+        },
+        "2025": {
+          "days": 243,
+          "start": 20250102,
+          "end": 20251231,
+          "total_return": 0.2924553696815573,
+          "annual_return": 0.3047943193672571,
+          "volatility": 0.0759472772457094,
+          "sharpe": 3.5428880620736254,
+          "cvar95": 0.010675447889065682,
+          "maximum_drawdown": 0.03660484700790223,
+          "fees": 5826.366192018604,
+          "annual_turnover": 4.5310387484490935,
+          "risk_breach_days": 0,
+          "average_categories": [
+            0.25182998648870053,
+            0.2490748064473033,
+            0.2504294174457857,
+            0.24866578961821031
+          ]
+        },
+        "2026": {
+          "days": 181,
+          "start": 20260105,
+          "end": 20260930,
+          "total_return": 0.02557472024236751,
+          "annual_return": 0.03578448184412064,
+          "volatility": 0.12331193533536919,
+          "sharpe": 0.346746373806988,
+          "cvar95": 0.019194612008819337,
+          "maximum_drawdown": 0.12374910398206362,
+          "fees": 4258.163250092592,
+          "annual_turnover": 3.868466100637235,
+          "risk_breach_days": 0,
+          "average_categories": [
+            0.25075288863058703,
+            0.24989891659675975,
+            0.24972057956599097,
+            0.2496276152066622
+          ]
+        }
+      }
+    },
+    "turnover75": {
+      "run": "capital-use-2024-2026-v1",
+      "account": "E:\\AI+风险管理\\github-project\\artifacts\\multiasset-ppo\\capital-use-2024-2026-v1\\turnover75",
+      "full_precision": {
+        "days": 666,
+        "start": 20240102,
+        "end": 20260930,
+        "annual_return": 0.17274042733411088,
+        "volatility": 0.09861006456893268,
+        "sharpe": 1.665808353265953,
+        "cvar95": 0.01540274389938303,
+        "maximum_drawdown": 0.11641437366435525,
+        "fees": 15607.922292875073,
+        "risk_breach_days": 0,
+        "average_categories": [
+          0.22893608695820375,
+          0.256580316317113,
+          0.24789896325928062,
+          0.2665846334654033
+        ],
+        "ending_nav": 1523669.3339713723,
+        "total_return": 0.5236693339713723,
+        "decisions": 142,
+        "annual_turnover": 4.675743482342263,
+        "q5_stock_target_mean": 0.2288262105906879,
+        "first_stock_target": 0.2459834884508067,
+        "stock_targets_at_50": 0,
+        "target_breach_signals": 0,
+        "target_binding_signals": 0,
+        "max_daily_budget_excess": 0.0,
+        "turnover_relaxations": 0,
+        "max_target_turnover": 0.7499999999862156,
+        "fallback_counts": {
+          "none": 142
+        },
+        "max_cash_audit_error": 1.1641532182693481e-10,
+        "max_nav_audit_error": 2.3283064365386963e-10
+      },
+      "yearly": {
+        "2024": {
+          "days": 242,
+          "start": 20240102,
+          "end": 20241231,
+          "total_return": 0.15169731361548267,
+          "annual_return": 0.1584385371867516,
+          "volatility": 0.103736624186414,
+          "sharpe": 1.469865403914892,
+          "cvar95": 0.01602459975628581,
+          "maximum_drawdown": 0.10554965885871992,
+          "fees": 4716.907204231175,
+          "annual_turnover": 4.725690101383712,
+          "risk_breach_days": 0,
+          "average_categories": [
+            0.21864694618519623,
+            0.2508991814806711,
+            0.24540013184938256,
+            0.28505374048475046
+          ]
+        },
+        "2025": {
+          "days": 243,
+          "start": 20250102,
+          "end": 20251231,
+          "total_return": 0.2839646466994945,
+          "annual_return": 0.2959061465276396,
+          "volatility": 0.0756565804973631,
+          "sharpe": 3.4658185795433667,
+          "cvar95": 0.01042705143673871,
+          "maximum_drawdown": 0.03900536602948401,
+          "fees": 6435.494817454394,
+          "annual_turnover": 5.061223671894165,
+          "risk_breach_days": 0,
+          "average_categories": [
+            0.24417331579940185,
+            0.25781283888716233,
+            0.2505005578649891,
+            0.2475132874484468
+          ]
+        },
+        "2026": {
+          "days": 181,
+          "start": 20260105,
+          "end": 20260930,
+          "total_return": 0.030384476705798136,
+          "annual_return": 0.042553817653921966,
+          "volatility": 0.11711246537054947,
+          "sharpe": 0.4143631392897955,
+          "cvar95": 0.01833810310106305,
+          "maximum_drawdown": 0.1164143736643547,
+          "fees": 4455.520271189504,
+          "annual_turnover": 4.091440897429873,
+          "risk_breach_days": 0,
+          "average_categories": [
+            0.2222362276137654,
+            0.2625213751342226,
+            0.24774719371236478,
+            0.2674952035396471
+          ]
+        }
+      }
+    },
+    "cash10": {
+      "run": "capital-use-2024-2026-v1",
+      "account": "E:\\AI+风险管理\\github-project\\artifacts\\multiasset-ppo\\capital-use-2024-2026-v1\\cash10",
+      "full_precision": {
+        "days": 666,
+        "start": 20240102,
+        "end": 20260930,
+        "annual_return": 0.21554637316357694,
+        "volatility": 0.12014270765638796,
+        "sharpe": 1.6855382914867665,
+        "cvar95": 0.01880716775512042,
+        "maximum_drawdown": 0.13444659531459746,
+        "fees": 19499.85202514607,
+        "risk_breach_days": 11,
+        "average_categories": [
+          0.28499493665855347,
+          0.31948934943274926,
+          0.29332234672753543,
+          0.1021933671811617
+        ],
+        "ending_nav": 1675093.4809846492,
+        "total_return": 0.6750934809846492,
+        "decisions": 142,
+        "annual_turnover": 5.490213353620803,
+        "q5_stock_target_mean": 0.2849488040402421,
+        "first_stock_target": 0.1619449712007684,
+        "stock_targets_at_50": 0,
+        "target_breach_signals": 0,
+        "target_binding_signals": 0,
+        "max_daily_budget_excess": 0.0008592064141401574,
+        "turnover_relaxations": 0,
+        "max_target_turnover": 0.5000000000010493,
+        "fallback_counts": {
+          "none": 142
+        },
+        "max_cash_audit_error": 8.731149137020111e-11,
+        "max_nav_audit_error": 2.3283064365386963e-10
+      },
+      "yearly": {
+        "2024": {
+          "days": 242,
+          "start": 20240102,
+          "end": 20241231,
+          "total_return": 0.20327689739669275,
+          "annual_return": 0.21251318568704658,
+          "volatility": 0.12969237152358906,
+          "sharpe": 1.5510086279380146,
+          "cvar95": 0.020107220696378804,
+          "maximum_drawdown": 0.12395948948178093,
+          "fees": 5670.960098379439,
+          "annual_turnover": 5.577672872942792,
+          "risk_breach_days": 0,
+          "average_categories": [
+            0.27317617830407764,
+            0.31444334500839827,
+            0.3052537814825576,
+            0.10712669520496587
+          ]
+        },
+        "2025": {
+          "days": 243,
+          "start": 20250102,
+          "end": 20251231,
+          "total_return": 0.34350613344599235,
+          "annual_return": 0.35827988823309265,
+          "volatility": 0.09043125893982548,
+          "sharpe": 3.4336598892900296,
+          "cvar95": 0.012447118054220553,
+          "maximum_drawdown": 0.047275232863504435,
+          "fees": 7994.308964202294,
+          "annual_turnover": 5.859993155179635,
+          "risk_breach_days": 0,
+          "average_categories": [
+            0.3023620598601973,
+            0.31603630129072463,
+            0.28254426203314303,
+            0.09905737681593481
+          ]
+        },
+        "2026": {
+          "days": 181,
+          "start": 20260105,
+          "end": 20260930,
+          "total_return": 0.036176686405207104,
+          "annual_return": 0.05072233881499133,
+          "volatility": 0.14024055499524277,
+          "sharpe": 0.42291890510975566,
+          "cvar95": 0.021681610485283224,
+          "maximum_drawdown": 0.13444659531459724,
+          "fees": 5834.5829625643355,
+          "annual_turnover": 4.876833820721809,
+          "risk_breach_days": 11,
+          "average_categories": [
+            0.27748072993912637,
+            0.3308718011963123,
+            0.29183984600942425,
+            0.09980762285513729
+          ]
+        }
+      }
+    }
+  },
+  "retained_dependencies": {
+    "artifacts\\multiasset-ppo\\forward-2019-v1\\dates.npy": {
+      "sha256": "8c94e79424213f0e4b9755ce2d16318b224fe74ce3645852af3b51e5e16a1b74",
+      "bytes": 2080
+    },
+    "artifacts\\multiasset-ppo\\forward-2019-v1\\labels.npy": {
+      "sha256": "33eb7c6b5c9505703d6e6209de48e8d9037bc6e01bde446ddd88842637a0cefd",
+      "bytes": 3067092
+    },
+    "artifacts\\multiasset-ppo\\forward-2019-v1\\LightGBM\\model.txt": {
+      "sha256": "fda02087ba652a9181a6546cffd8acf8cd8df9bd1e6e27eb42956d25ecebcd16",
+      "bytes": 185955
+    },
+    "artifacts\\multiasset-ppo\\forward-2019-v1\\LightGBM\\predicted.json": {
+      "sha256": "b742afb8b299893e6b0a44caed57a39412c121be669e0be9055227fbb04e789a",
+      "bytes": 267
+    },
+    "artifacts\\multiasset-ppo\\forward-2019-v1\\LightGBM\\scores.npy": {
+      "sha256": "a9df5250094633bc4e89e3b5f497f5d0a7e5fb1e865bce0bfe68455ec89806c2",
+      "bytes": 5098752
+    },
+    "artifacts\\multiasset-ppo\\forward-2019-v1\\LightGBM\\trained.json": {
+      "sha256": "9ecb06b2d65ea3cfc5138a6b57c01df9e52c1af45eb6b535e75c6bbf7d18e2a3",
+      "bytes": 2055
+    },
+    "artifacts\\multiasset-ppo\\forward-2019-v1\\MLP\\model.pt": {
+      "sha256": "6af9675687a225bf46009e289881a72e9278542429ab85e6258993e7e6e85c57",
+      "bytes": 57981
+    },
+    "artifacts\\multiasset-ppo\\forward-2019-v1\\MLP\\predicted.json": {
+      "sha256": "a7c8f6f420cc361b62724a9323245b8d45e189d8e5d793ba53a987132897c732",
+      "bytes": 267
+    },
+    "artifacts\\multiasset-ppo\\forward-2019-v1\\MLP\\scores.npy": {
+      "sha256": "178e68a4ac002204e06e43055f3ae3f21dd5b92f616e6af6d30817653916b283",
+      "bytes": 5098752
+    },
+    "artifacts\\multiasset-ppo\\forward-2019-v1\\MLP\\trained.json": {
+      "sha256": "6e7bce1762f0e5cddf1d05fa3af150be1b71d0933414fa3b2eafd5217a0f6e2b",
+      "bytes": 1254
+    },
+    "artifacts\\multiasset-ppo\\forward-2019-v1\\MLP\\training.json": {
+      "sha256": "7fe82e773a844bc69e9a7ecefef8f206b4a53828828a6e79229e6e1c45b3dabe",
+      "bytes": 532
+    },
+    "artifacts\\multiasset-ppo\\forward-2019-v1\\prediction_rows.npy": {
+      "sha256": "0d14a1200ed53e357191cc031e592cf2fdb7ef5ec1be52ff815f0556dc7304d6",
+      "bytes": 2080
+    },
+    "artifacts\\multiasset-ppo\\forward-2019-v1\\prepared.json": {
+      "sha256": "ff93b2396be18b86cb4b64614193e65d806838102c191cccb08e93da9c711f69",
+      "bytes": 1649
+    },
+    "artifacts\\multiasset-ppo\\forward-2019-v1\\source-audit.json": {
+      "sha256": "b73be1965758338d7938f84a5cb9ef2625e81d337fd308397ee2ecd8699bf1d5",
+      "bytes": 6720
+    },
+    "artifacts\\multiasset-ppo\\forward-2019-v1\\stock_codes.json": {
+      "sha256": "7c8a33057fae1c535d4d306088037fce38c35d6d7b89658e83cdcac22af35069",
+      "bytes": 83587
+    },
+    "artifacts\\multiasset-ppo\\forward-2019-v1\\train_rows.npy": {
+      "sha256": "3cc67cf8ead7d13dea193f449303bbc9f32289c91f963d90ab032f78220bee02",
+      "bytes": 2072
+    },
+    "artifacts\\multiasset-ppo\\forward-2019-v1\\XGBoost\\model.ubj": {
+      "sha256": "7390bbd8b71b82510ab85928bd1244f4eaf4d3069dfeb931dc080f3a55a9a1fe",
+      "bytes": 164514
+    },
+    "artifacts\\multiasset-ppo\\forward-2019-v1\\XGBoost\\predicted.json": {
+      "sha256": "cf144bb323ffea9cd5ceb5fc59f95010882e736db191e72d417b5d01b4880a78",
+      "bytes": 267
+    },
+    "artifacts\\multiasset-ppo\\forward-2019-v1\\XGBoost\\scores.npy": {
+      "sha256": "d0e6e4536dcfe1c6896b81e9621db9755ce1524bc9b34c3bfa11df4576781967",
+      "bytes": 5098752
+    },
+    "artifacts\\multiasset-ppo\\forward-2019-v1\\XGBoost\\trained.json": {
+      "sha256": "66c8b5018b201a65d419346251023deef1e43c592603c3d057371736054f97d2",
+      "bytes": 1661
+    },
+    "artifacts\\multiasset-ppo\\forward-2020-v1\\dates.npy": {
+      "sha256": "8ec0743358605ef21d7683705da899ad540b10795bf63cce88d892002a004bfe",
+      "bytes": 2072
+    },
+    "artifacts\\multiasset-ppo\\forward-2020-v1\\labels.npy": {
+      "sha256": "0ea1580fc03751598132de4dd80bb7c31c68ef5c038bd0b495427b198048b9f3",
+      "bytes": 6391868
+    },
+    "artifacts\\multiasset-ppo\\forward-2020-v1\\LightGBM\\model.txt": {
+      "sha256": "b74c1059384d952438d5da8e8950245678b65f9fbc25ff725d8044f04ad430f5",
+      "bytes": 215946
+    },
+    "artifacts\\multiasset-ppo\\forward-2020-v1\\LightGBM\\predicted.json": {
+      "sha256": "7d4e9392bb9cd3cfc11d5acab42c809a1fc368bf3c533851e8fe5ef2c188b893",
+      "bytes": 267
+    },
+    "artifacts\\multiasset-ppo\\forward-2020-v1\\LightGBM\\scores.npy": {
+      "sha256": "495a3e30d31599dac2acbc63ee264c41059ab4b95bd4d9cb4d9259d465b222fe",
+      "bytes": 5077856
+    },
+    "artifacts\\multiasset-ppo\\forward-2020-v1\\LightGBM\\trained.json": {
+      "sha256": "403034e73a743e42e6a3695bcb3f7e7a6df18c7d0661a59d73a902dc92ca7503",
+      "bytes": 2055
+    },
+    "artifacts\\multiasset-ppo\\forward-2020-v1\\MLP\\model.pt": {
+      "sha256": "86ecd1731e7b695609338616fedcabb9d55cfed3c4ce7af1a9fc4d7e650ac8e4",
+      "bytes": 58005
+    },
+    "artifacts\\multiasset-ppo\\forward-2020-v1\\MLP\\predicted.json": {
+      "sha256": "6ed93389a17c76a81150f79c6543599bb3b6bdeacf59f0d036d9b7716b9d3676",
+      "bytes": 267
+    },
+    "artifacts\\multiasset-ppo\\forward-2020-v1\\MLP\\scores.npy": {
+      "sha256": "dc0c168672f345d03ca1a0bca2f03626f50274120380cff4b2282a1b5c7dc670",
+      "bytes": 5077856
+    },
+    "artifacts\\multiasset-ppo\\forward-2020-v1\\MLP\\trained.json": {
+      "sha256": "39bd14f0354739d03f69bc83141011d77aa0f53669d9d67f77012a72bc06c0ad",
+      "bytes": 1254
+    },
+    "artifacts\\multiasset-ppo\\forward-2020-v1\\MLP\\training.json": {
+      "sha256": "042ee863051111478921722c5dbf38a2e16f64a587be379e968f7a4591ff603f",
+      "bytes": 529
+    },
+    "artifacts\\multiasset-ppo\\forward-2020-v1\\prediction_rows.npy": {
+      "sha256": "6ccb254d4dbd5508a63c9eb68fff5b4658effb1580ab6e5b763e3fa4ab0b998c",
+      "bytes": 2072
+    },
+    "artifacts\\multiasset-ppo\\forward-2020-v1\\prepared.json": {
+      "sha256": "62e720f16cae215eb407692fbd8ae3eee24cda0a417b37ae6c990c8a2e5add73",
+      "bytes": 1650
+    },
+    "artifacts\\multiasset-ppo\\forward-2020-v1\\source-audit.json": {
+      "sha256": "7bc8e622edb6e2ffa21ce656e70130a669a28ae93c90a02dc442654dc2982a6c",
+      "bytes": 6720
+    },
+    "artifacts\\multiasset-ppo\\forward-2020-v1\\stock_codes.json": {
+      "sha256": "7c8a33057fae1c535d4d306088037fce38c35d6d7b89658e83cdcac22af35069",
+      "bytes": 83587
+    },
+    "artifacts\\multiasset-ppo\\forward-2020-v1\\train_rows.npy": {
+      "sha256": "5473373c19ba7559c5a94153e49eae81532e896faf247461b8b4665bfe0186ed",
+      "bytes": 4024
+    },
+    "artifacts\\multiasset-ppo\\forward-2020-v1\\XGBoost\\model.ubj": {
+      "sha256": "a1caa28c296ea7cf6363aa8a0670c79729cff587b9a240050553bec1119b1e53",
+      "bytes": 170293
+    },
+    "artifacts\\multiasset-ppo\\forward-2020-v1\\XGBoost\\predicted.json": {
+      "sha256": "fc6477c398eb1ad346162f27aaa92e950f9b3db63fa13a4c29f6713513afcd83",
+      "bytes": 267
+    },
+    "artifacts\\multiasset-ppo\\forward-2020-v1\\XGBoost\\scores.npy": {
+      "sha256": "2b4ce5d374d3a643760bae62c94694ab4242daad8b945be5dea298bafbe0e686",
+      "bytes": 5077856
+    },
+    "artifacts\\multiasset-ppo\\forward-2020-v1\\XGBoost\\trained.json": {
+      "sha256": "e068f748333c1f93447c166e1e69de79c9ba091ec07287320e3f40c89e0ea3b9",
+      "bytes": 1661
+    },
+    "artifacts\\multiasset-ppo\\forward-2021-v1\\dates.npy": {
+      "sha256": "27f2dd18b0fbd0d437e05bf31d416cfe9b794f5c339986bb91862061edd38ac0",
+      "bytes": 2072
+    },
+    "artifacts\\multiasset-ppo\\forward-2021-v1\\labels.npy": {
+      "sha256": "3ff1fa526577fd9f4785f1b8769b8998498d453c51de115adab980c64e00a4a9",
+      "bytes": 9971056
+    },
+    "artifacts\\multiasset-ppo\\forward-2021-v1\\LightGBM\\model.txt": {
+      "sha256": "9c0eb4c263f665178f969bb91af074d1104bda5a6bef26b37c83ef5a01e82e50",
+      "bytes": 212800
+    },
+    "artifacts\\multiasset-ppo\\forward-2021-v1\\LightGBM\\predicted.json": {
+      "sha256": "568d0b8e85a381dddd488c45095133872502d800c5f13ba4736487e0c4ede773",
+      "bytes": 267
+    },
+    "artifacts\\multiasset-ppo\\forward-2021-v1\\LightGBM\\scores.npy": {
+      "sha256": "e673342927f0ce7cd176b91e3ce6d90833f055a0718f5385a77ae1bac4e6e7d3",
+      "bytes": 5077856
+    },
+    "artifacts\\multiasset-ppo\\forward-2021-v1\\LightGBM\\trained.json": {
+      "sha256": "09c1e7691bacda414f504df8ee265d7edfce3e5ff346ddedff2f2f9d95542198",
+      "bytes": 2055
+    },
+    "artifacts\\multiasset-ppo\\forward-2021-v1\\MLP\\model.pt": {
+      "sha256": "840368fa633040a54d0e9718b23b4dee61f481eee3d69f28a783bbb8bd5f6d34",
+      "bytes": 58005
+    },
+    "artifacts\\multiasset-ppo\\forward-2021-v1\\MLP\\predicted.json": {
+      "sha256": "7a3c951dbfa6d8cc9a4eec55961223817c8659ad598bb77d7ece0a377942ee4b",
+      "bytes": 267
+    },
+    "artifacts\\multiasset-ppo\\forward-2021-v1\\MLP\\scores.npy": {
+      "sha256": "30e17c9cf702f7380afcce32d36cb83c0191a709edf6abda732ccaeddb2c0ea0",
+      "bytes": 5077856
+    },
+    "artifacts\\multiasset-ppo\\forward-2021-v1\\MLP\\trained.json": {
+      "sha256": "3bc487dd5d016799c0dc8754b07db4d48889063a7d80063c41a22ef47094f4ce",
+      "bytes": 1254
+    },
+    "artifacts\\multiasset-ppo\\forward-2021-v1\\MLP\\training.json": {
+      "sha256": "91a7af8ba75f269d87c21527919806835458499a71e404b13f72fc26b666b88a",
+      "bytes": 529
+    },
+    "artifacts\\multiasset-ppo\\forward-2021-v1\\prediction_rows.npy": {
+      "sha256": "346b09d1a254d0c6f65c4093438f739a69c04b521fefc4f2b6371d6796d22ee3",
+      "bytes": 2072
+    },
+    "artifacts\\multiasset-ppo\\forward-2021-v1\\prepared.json": {
+      "sha256": "356f7fb237bec149cdcccdcbaf01ac465134a1b51d791e52874cd3e5350356e3",
+      "bytes": 1650
+    },
+    "artifacts\\multiasset-ppo\\forward-2021-v1\\source-audit.json": {
+      "sha256": "ac27ef3670aba797c2ee6f96d61b4073207c1b47c49d695b72dae831a09fdb52",
+      "bytes": 6720
+    },
+    "artifacts\\multiasset-ppo\\forward-2021-v1\\stock_codes.json": {
+      "sha256": "7c8a33057fae1c535d4d306088037fce38c35d6d7b89658e83cdcac22af35069",
+      "bytes": 83587
+    },
+    "artifacts\\multiasset-ppo\\forward-2021-v1\\train_rows.npy": {
+      "sha256": "e15d47f85d157e2ba54f81fa303ed88b5ccc8254f7e24754d4289cd89e95dac4",
+      "bytes": 5968
+    },
+    "artifacts\\multiasset-ppo\\forward-2021-v1\\XGBoost\\model.ubj": {
+      "sha256": "5fb4c2430affed743ef9aa6a42ed03a64991f6d38abcf5803f19e34b955d2b32",
+      "bytes": 180086
+    },
+    "artifacts\\multiasset-ppo\\forward-2021-v1\\XGBoost\\predicted.json": {
+      "sha256": "e2ab35b867b494e62c4ac07f2a24ca5d978135f6d71a572ad59071dbf196f47d",
+      "bytes": 267
+    },
+    "artifacts\\multiasset-ppo\\forward-2021-v1\\XGBoost\\scores.npy": {
+      "sha256": "a4fb0b1a56e661315b56c4a1fac3a5540d20cab04f1476b2ba52b9db4c884db5",
+      "bytes": 5077856
+    },
+    "artifacts\\multiasset-ppo\\forward-2021-v1\\XGBoost\\trained.json": {
+      "sha256": "22ef2756249c395102905340f73730bb2018981e51c78705e5cde4bf92abfaac",
+      "bytes": 1661
+    },
+    "artifacts\\multiasset-ppo\\forward-2022-v1\\dates.npy": {
+      "sha256": "450fabeb2e37f165a33a2f76e767dc5363b31579420042879bf61378e5b91662",
+      "bytes": 2064
+    },
+    "artifacts\\multiasset-ppo\\forward-2022-v1\\labels.npy": {
+      "sha256": "4ac980d5cc260e2ed0085b6768f2952e41a5afa84fb32a8f2bec2f2ffa907e0e",
+      "bytes": 14012024
+    },
+    "artifacts\\multiasset-ppo\\forward-2022-v1\\LightGBM\\model.txt": {
+      "sha256": "5cfd739a70e0f8c310dd1ea9e18199bfea3ae1bde172c42ec6ecebcd28f0fa26",
+      "bytes": 218836
+    },
+    "artifacts\\multiasset-ppo\\forward-2022-v1\\LightGBM\\predicted.json": {
+      "sha256": "60d177f2cdba38296efbfcd7c1a70e73330af03e8af6676749bc4595c2915721",
+      "bytes": 267
+    },
+    "artifacts\\multiasset-ppo\\forward-2022-v1\\LightGBM\\scores.npy": {
+      "sha256": "24bcc8cfdb9c95fe34d0609b6f8322782832fd727d56a0ac0991d07e10dd8689",
+      "bytes": 5056960
+    },
+    "artifacts\\multiasset-ppo\\forward-2022-v1\\LightGBM\\trained.json": {
+      "sha256": "81915cbcf53af904814bc857e531a05a6cb16063f532e4595a0d79375a310b3f",
+      "bytes": 2055
+    },
+    "artifacts\\multiasset-ppo\\forward-2022-v1\\MLP\\model.pt": {
+      "sha256": "b726dc2ca67ff8ce4b935b6331cc171e28eb1bec6a4bded76c659e0762639d2f",
+      "bytes": 58005
+    },
+    "artifacts\\multiasset-ppo\\forward-2022-v1\\MLP\\predicted.json": {
+      "sha256": "0ac72dd6ca325b155ca92151f93431af64f04e73cd38fdd51dae3cf2df46bdec",
+      "bytes": 267
+    },
+    "artifacts\\multiasset-ppo\\forward-2022-v1\\MLP\\scores.npy": {
+      "sha256": "902bfb80ac0ea1df11e0325c98e59b585e763583b8fada6f1ec6a66088e8cb9c",
+      "bytes": 5056960
+    },
+    "artifacts\\multiasset-ppo\\forward-2022-v1\\MLP\\trained.json": {
+      "sha256": "9c3142871e4a510b5439860cc7edd46ea14ebd947435cb7e0027e13a774b893d",
+      "bytes": 1254
+    },
+    "artifacts\\multiasset-ppo\\forward-2022-v1\\MLP\\training.json": {
+      "sha256": "84497971d4907987c45b3fea832bdd3bec68308d229f3f73c8299c5723590930",
+      "bytes": 530
+    },
+    "artifacts\\multiasset-ppo\\forward-2022-v1\\prediction_rows.npy": {
+      "sha256": "5c46032c83fd27ace8197d49123e1a9fce78b5056b10f34e6699a6364713bef8",
+      "bytes": 2064
+    },
+    "artifacts\\multiasset-ppo\\forward-2022-v1\\prepared.json": {
+      "sha256": "fea0a6fe4ec0f5f480872906059c3dc5fe6ad4ff0b0a99f25b1595014ee00144",
+      "bytes": 1650
+    },
+    "artifacts\\multiasset-ppo\\forward-2022-v1\\source-audit.json": {
+      "sha256": "c4b15eaec2a3aca344e8aacf07188918157ffd01b96c74ecbb369074ca1ca8b8",
+      "bytes": 6720
+    },
+    "artifacts\\multiasset-ppo\\forward-2022-v1\\stock_codes.json": {
+      "sha256": "7c8a33057fae1c535d4d306088037fce38c35d6d7b89658e83cdcac22af35069",
+      "bytes": 83587
+    },
+    "artifacts\\multiasset-ppo\\forward-2022-v1\\train_rows.npy": {
+      "sha256": "32a1138cbe307551b9912bf7fcc5a1d5252f4dbcee024ea326004b2b6ee4c796",
+      "bytes": 7912
+    },
+    "artifacts\\multiasset-ppo\\forward-2022-v1\\XGBoost\\model.ubj": {
+      "sha256": "151928cc56c85984d6b1a4f10e3b7ef14817dbaaf6c667c00cca4011f3423034",
+      "bytes": 195114
+    },
+    "artifacts\\multiasset-ppo\\forward-2022-v1\\XGBoost\\predicted.json": {
+      "sha256": "36a6c3857de9f29eed86abd0f39e16ed15cde9de29f6882c1594cdc5c10ec73a",
+      "bytes": 267
+    },
+    "artifacts\\multiasset-ppo\\forward-2022-v1\\XGBoost\\scores.npy": {
+      "sha256": "d94013b34842a723c721bcdab68d4bfbe367b8903605bbd13a900ba3ad1b6b5b",
+      "bytes": 5056960
+    },
+    "artifacts\\multiasset-ppo\\forward-2022-v1\\XGBoost\\trained.json": {
+      "sha256": "1a9160201fb5f0962e0be60add2a9e3a35214f4e734ca8897c085af1836927aa",
+      "bytes": 1661
+    },
+    "artifacts\\multiasset-ppo\\forward-2023-v1\\dates.npy": {
+      "sha256": "41c5e51477659a03309af64b08c11a51afb76d76b93312ba70a3d6a9ec576bf8",
+      "bytes": 2064
+    },
+    "artifacts\\multiasset-ppo\\forward-2023-v1\\labels.npy": {
+      "sha256": "ce2469aa972b5c2ca4a70a4f4b95d4721c83bce3059148bc26732317426b9489",
+      "bytes": 18435928
+    },
+    "artifacts\\multiasset-ppo\\forward-2023-v1\\LightGBM\\model.txt": {
+      "sha256": "7a69e8e0629311c8d52e1596b72b2650eb11a967bdcc3e255cf2afd43cbbe615",
+      "bytes": 220106
+    },
+    "artifacts\\multiasset-ppo\\forward-2023-v1\\LightGBM\\predicted.json": {
+      "sha256": "c7c4beded341edf7a6f3380274f2d03d3caba350d3113254ef50be7024c60a49",
+      "bytes": 267
+    },
+    "artifacts\\multiasset-ppo\\forward-2023-v1\\LightGBM\\scores.npy": {
+      "sha256": "d40623e21c2693eaae83677ff87be4f259f65ef7b847b663941299f2abb8d779",
+      "bytes": 5056960
+    },
+    "artifacts\\multiasset-ppo\\forward-2023-v1\\LightGBM\\trained.json": {
+      "sha256": "89037d019a9c9ef649f28b960cddd00ae422d54faa99268591c7cd3171eacb69",
+      "bytes": 2055
+    },
+    "artifacts\\multiasset-ppo\\forward-2023-v1\\MLP\\model.pt": {
+      "sha256": "b71c7daf0c59f29b12a5b2a4c7d63c9879929ec5f76ab4a4dda22b282235f840",
+      "bytes": 58005
+    },
+    "artifacts\\multiasset-ppo\\forward-2023-v1\\MLP\\predicted.json": {
+      "sha256": "6b59d5d6ea81dfed4a9a5ba0cef6974e8374244778ae65c8ea8cafc91920e613",
+      "bytes": 267
+    },
+    "artifacts\\multiasset-ppo\\forward-2023-v1\\MLP\\scores.npy": {
+      "sha256": "0e52adc71bd5a6767bfacfb23c00597ef79eb170e2801dea875f6c2bade228f4",
+      "bytes": 5056960
+    },
+    "artifacts\\multiasset-ppo\\forward-2023-v1\\MLP\\trained.json": {
+      "sha256": "5b904ef30453d9eee1c0e824b2d0965b5841620dddcd09ec6a0e70a2418bde64",
+      "bytes": 1254
+    },
+    "artifacts\\multiasset-ppo\\forward-2023-v1\\MLP\\training.json": {
+      "sha256": "9262615dacb6cf5630857883e410a76ec12bd35e8cec57dba7c8f63a92b64b74",
+      "bytes": 529
+    },
+    "artifacts\\multiasset-ppo\\forward-2023-v1\\prediction_rows.npy": {
+      "sha256": "dc6735ad796ac3d7c065ddb0953071366efbe1d5b642e9123414c2874ce9d3fe",
+      "bytes": 2064
+    },
+    "artifacts\\multiasset-ppo\\forward-2023-v1\\prepared.json": {
+      "sha256": "01e8b7a3d47eb99d10265c3ea307bf6216e19531a2563e803eb5c0be7ef26985",
+      "bytes": 1650
+    },
+    "artifacts\\multiasset-ppo\\forward-2023-v1\\source-audit.json": {
+      "sha256": "7f1e0fea27a6dc61dd40b0a398204f720e6204452bf60fd293932209ba9f7248",
+      "bytes": 6720
+    },
+    "artifacts\\multiasset-ppo\\forward-2023-v1\\stock_codes.json": {
+      "sha256": "7c8a33057fae1c535d4d306088037fce38c35d6d7b89658e83cdcac22af35069",
+      "bytes": 83587
+    },
+    "artifacts\\multiasset-ppo\\forward-2023-v1\\train_rows.npy": {
+      "sha256": "b91ae98600310a8b2d3dc3cbcb7c31335ee124d2e817fc7d1a6afabcc01ff7aa",
+      "bytes": 9848
+    },
+    "artifacts\\multiasset-ppo\\forward-2023-v1\\XGBoost\\model.ubj": {
+      "sha256": "93e2467f089e813dc0547ee9b99f895c56f0383d168288ba781e9f2a249022c7",
+      "bytes": 205314
+    },
+    "artifacts\\multiasset-ppo\\forward-2023-v1\\XGBoost\\predicted.json": {
+      "sha256": "d29b7046b0a9990a21a18bccc554c0e2bd2b0c55fe0071f019647f35cbdbb61e",
+      "bytes": 267
+    },
+    "artifacts\\multiasset-ppo\\forward-2023-v1\\XGBoost\\scores.npy": {
+      "sha256": "3a56f232a1267027696c76b844e67aaa19923ed195d8968faf1b6b23c4a29e0f",
+      "bytes": 5056960
+    },
+    "artifacts\\multiasset-ppo\\forward-2023-v1\\XGBoost\\trained.json": {
+      "sha256": "c7a8e26267345779901aab1f399061fb3efad2cee86fa3c70893f6b86cec7217",
+      "bytes": 1661
+    },
+    "artifacts\\multiasset-ppo\\forward-2024-v1\\dates.npy": {
+      "sha256": "7adc50ba9a780c96f75eb36f4461e063725e52a3072bd15bc7f11ebaf0706110",
+      "bytes": 2064
+    },
+    "artifacts\\multiasset-ppo\\forward-2024-v1\\labels.npy": {
+      "sha256": "4f26fe15a029368f6891172b3b5751ba79a0d4b32505669404d672c348e6bd1a",
+      "bytes": 23156428
+    },
+    "artifacts\\multiasset-ppo\\forward-2024-v1\\LightGBM\\model.txt": {
+      "sha256": "f7fcc8ddf5cf22142c3ce8459ab1fdfb65eb6db4eb851146e7dfb15edb2457f4",
+      "bytes": 221268
+    },
+    "artifacts\\multiasset-ppo\\forward-2024-v1\\LightGBM\\predicted.json": {
+      "sha256": "b25e4de96cc88cf2370b1edfee80260ab48508867381990667d7d5bc4aadd9e8",
+      "bytes": 267
+    },
+    "artifacts\\multiasset-ppo\\forward-2024-v1\\LightGBM\\scores.npy": {
+      "sha256": "113be439786e7f525300eb1dc2013a2ef774a7c71dba795811302f9a8e0c8d65",
+      "bytes": 5056960
+    },
+    "artifacts\\multiasset-ppo\\forward-2024-v1\\LightGBM\\trained.json": {
+      "sha256": "4008d2e19c9c602137970acf0f6586b9bc27e7159edba7eddabca328166015ba",
+      "bytes": 2055
+    },
+    "artifacts\\multiasset-ppo\\forward-2024-v1\\MLP\\model.pt": {
+      "sha256": "75bdd3ddb662171c515beec94be39776eeb3c8205b5f0e0f134191fd312e7b40",
+      "bytes": 58005
+    },
+    "artifacts\\multiasset-ppo\\forward-2024-v1\\MLP\\predicted.json": {
+      "sha256": "518b99666ba7a50c30246d3eea5ee1e41c264d1c197dd817ac7c1fd9e4b352c2",
+      "bytes": 267
+    },
+    "artifacts\\multiasset-ppo\\forward-2024-v1\\MLP\\scores.npy": {
+      "sha256": "783c79975c6fcb91aef941e4801c15cd093c7660f1d3e1eaa76ed5714d754905",
+      "bytes": 5056960
+    },
+    "artifacts\\multiasset-ppo\\forward-2024-v1\\MLP\\trained.json": {
+      "sha256": "fc4087a38aef94e06eb2f0458402d2192430c78f1585aff8ac3869e68a790b6f",
+      "bytes": 1254
+    },
+    "artifacts\\multiasset-ppo\\forward-2024-v1\\MLP\\training.json": {
+      "sha256": "3df4e0703fb5a2f8bcc4574d544f93e9cd74f5aa24c78ccefb7a1a4706ad2597",
+      "bytes": 528
+    },
+    "artifacts\\multiasset-ppo\\forward-2024-v1\\prediction_rows.npy": {
+      "sha256": "0bec17c323873c2bb2032edd668a2e38c0eac1366ed7c030bc4d14107ae9b9f5",
+      "bytes": 2064
+    },
+    "artifacts\\multiasset-ppo\\forward-2024-v1\\prepared.json": {
+      "sha256": "07b4efd0ab3250be994dd5127b24bdbfd632ea3803b9a3bd9b21cb037c2e322b",
+      "bytes": 1650
+    },
+    "artifacts\\multiasset-ppo\\forward-2024-v1\\source-audit.json": {
+      "sha256": "2680c78ae31474dbb86d9a95dd6afd6636f8dbccdcd5a2cc8fd7a123a82951ab",
+      "bytes": 6720
+    },
+    "artifacts\\multiasset-ppo\\forward-2024-v1\\stock_codes.json": {
+      "sha256": "7c8a33057fae1c535d4d306088037fce38c35d6d7b89658e83cdcac22af35069",
+      "bytes": 83587
+    },
+    "artifacts\\multiasset-ppo\\forward-2024-v1\\train_rows.npy": {
+      "sha256": "9cb9093ee43b5e62de8d9d28d79e314fc82e43f6637d6573ca32bda1c7af2ccb",
+      "bytes": 11784
+    },
+    "artifacts\\multiasset-ppo\\forward-2024-v1\\XGBoost\\model.ubj": {
+      "sha256": "d9f4494056374ec2cf90ef2718a023d9bf3db33b942eeee1083748bc5262d9ee",
+      "bytes": 207626
+    },
+    "artifacts\\multiasset-ppo\\forward-2024-v1\\XGBoost\\predicted.json": {
+      "sha256": "da58544d16884476e7301f7f7fa6050c60dead768c6c97e495ec2dc6bf635ce0",
+      "bytes": 267
+    },
+    "artifacts\\multiasset-ppo\\forward-2024-v1\\XGBoost\\scores.npy": {
+      "sha256": "06b939017faea2dd1bc807316ff28504f9d4e6ed79eb450c490fe4d77cd19ba1",
+      "bytes": 5056960
+    },
+    "artifacts\\multiasset-ppo\\forward-2024-v1\\XGBoost\\trained.json": {
+      "sha256": "563a593cfdad133df24a668cb9cfa14020de7874b70dc09773bbfffa53674ea4",
+      "bytes": 1661
+    },
+    "artifacts\\multiasset-ppo\\forward-2025-v1\\dates.npy": {
+      "sha256": "8934da11cfbd00b624b3cb1ad798a41b05d7ec0e124a72c27ba65b534e86145d",
+      "bytes": 2072
+    },
+    "artifacts\\multiasset-ppo\\forward-2025-v1\\labels.npy": {
+      "sha256": "9c54bce7527bfda3ee9cf2f7b3b1db05ef1c6c726f8e712679763262f2d22812",
+      "bytes": 28023176
+    },
+    "artifacts\\multiasset-ppo\\forward-2025-v1\\LightGBM\\model.txt": {
+      "sha256": "48ae8e688463f8d17f3d1531ba08c30f8e01012d10cab2da90796876b5c05a70",
+      "bytes": 222361
+    },
+    "artifacts\\multiasset-ppo\\forward-2025-v1\\LightGBM\\predicted.json": {
+      "sha256": "d07e4c6c3002926000e1d35720fde905ff39b40f17a0d0b4e8bf6308564424d8",
+      "bytes": 267
+    },
+    "artifacts\\multiasset-ppo\\forward-2025-v1\\LightGBM\\scores.npy": {
+      "sha256": "442800240dd8610c6ef7db58697d1a79ff3d961f2829cc2a17a453992ee82e19",
+      "bytes": 5077856
+    },
+    "artifacts\\multiasset-ppo\\forward-2025-v1\\LightGBM\\trained.json": {
+      "sha256": "5aecfea564fce930775e01b85b32e027e2a79c2fe7d042c6154c4d3e178d668e",
+      "bytes": 2055
+    },
+    "artifacts\\multiasset-ppo\\forward-2025-v1\\MLP\\model.pt": {
+      "sha256": "b34c1d8fec6a7d775cdea0e0e8e4e12d03ee9787c7ab1c01f063c260c872b464",
+      "bytes": 58005
+    },
+    "artifacts\\multiasset-ppo\\forward-2025-v1\\MLP\\predicted.json": {
+      "sha256": "d4f8d29aba9f8f78f1efe2982488d5ec064bdd44d0dcfce2aaf7508dccec4017",
+      "bytes": 267
+    },
+    "artifacts\\multiasset-ppo\\forward-2025-v1\\MLP\\scores.npy": {
+      "sha256": "b26e57fbada477c6128f73eabf64ac6f00d18924ad3216cef07af36b472764f6",
+      "bytes": 5077856
+    },
+    "artifacts\\multiasset-ppo\\forward-2025-v1\\MLP\\trained.json": {
+      "sha256": "d7ed458c22effa7deed060f64e69cc18c67ac9ef1819b57075b588c805a88061",
+      "bytes": 1254
+    },
+    "artifacts\\multiasset-ppo\\forward-2025-v1\\MLP\\training.json": {
+      "sha256": "f3d76a543cbb31799c4599e3597d65d1f7a0f473bb966f3321f2e2c5ef228f05",
+      "bytes": 532
+    },
+    "artifacts\\multiasset-ppo\\forward-2025-v1\\prediction_rows.npy": {
+      "sha256": "d2961913bbb418858c9ddc87476945d63624f722d428fe376fc4e7e422418c45",
+      "bytes": 2072
+    },
+    "artifacts\\multiasset-ppo\\forward-2025-v1\\prepared.json": {
+      "sha256": "31d13191adeb1334b231b9e913b084a13dbd3b7bd67719264fc8be65004c1d26",
+      "bytes": 1650
+    },
+    "artifacts\\multiasset-ppo\\forward-2025-v1\\source-audit.json": {
+      "sha256": "ecc0029dd80a4a170f0dc0fec3c27289e46aab3efad82597583651453f05f7c4",
+      "bytes": 6720
+    },
+    "artifacts\\multiasset-ppo\\forward-2025-v1\\stock_codes.json": {
+      "sha256": "7c8a33057fae1c535d4d306088037fce38c35d6d7b89658e83cdcac22af35069",
+      "bytes": 83587
+    },
+    "artifacts\\multiasset-ppo\\forward-2025-v1\\train_rows.npy": {
+      "sha256": "7dc704f108971cfd5a71cb0c52028245174fa80217ca0d28f1a090a5ac509182",
+      "bytes": 13720
+    },
+    "artifacts\\multiasset-ppo\\forward-2025-v1\\XGBoost\\model.ubj": {
+      "sha256": "8e516a1ad47edddd9dbe32a227d6a687a4fdeefaa2d7171729c68363fe193681",
+      "bytes": 210618
+    },
+    "artifacts\\multiasset-ppo\\forward-2025-v1\\XGBoost\\predicted.json": {
+      "sha256": "c86adf9c4f7ed4b10928f9a3d7be788fefabc99d5bef03037d47fe229a7d9a8b",
+      "bytes": 267
+    },
+    "artifacts\\multiasset-ppo\\forward-2025-v1\\XGBoost\\scores.npy": {
+      "sha256": "04b7210594498871646993dfb93f61d177864b038cb8a96049174121158bcbcb",
+      "bytes": 5077856
+    },
+    "artifacts\\multiasset-ppo\\forward-2025-v1\\XGBoost\\trained.json": {
+      "sha256": "fa00a6685f1f6a776ae0404a993ec7c7cf23225beff9cbb22dd39ed57636e36c",
+      "bytes": 1661
+    },
+    "artifacts\\multiasset-ppo\\forward-2026-v1\\dates.npy": {
+      "sha256": "671297a1b1a196c8e45fb5c4ad23938460b94d99d2115038ff001340d9569d30",
+      "bytes": 1576
+    },
+    "artifacts\\multiasset-ppo\\forward-2026-v1\\labels.npy": {
+      "sha256": "3d49c7a7aa8a82d6aca8b04f4f5618da21a843bcb7b6ab6216b4ab41e2b27af1",
+      "bytes": 32985484
+    },
+    "artifacts\\multiasset-ppo\\forward-2026-v1\\LightGBM\\model.txt": {
+      "sha256": "9a85495e0409be3d71cebe0bd4f7556ac9e4e3303695a1824388a988bdeefaa5",
+      "bytes": 223065
+    },
+    "artifacts\\multiasset-ppo\\forward-2026-v1\\LightGBM\\predicted.json": {
+      "sha256": "a134b68a4b039bea93df8501a8e59e0a37f1345dbd258be93155c3a14e8812a7",
+      "bytes": 267
+    },
+    "artifacts\\multiasset-ppo\\forward-2026-v1\\LightGBM\\scores.npy": {
+      "sha256": "84246622a210572b0d3cf2c0d917626b9e0f9765e00041cd94d7f97f89731e58",
+      "bytes": 3782304
+    },
+    "artifacts\\multiasset-ppo\\forward-2026-v1\\LightGBM\\trained.json": {
+      "sha256": "80adda2f3c7271d69ffcaec632bfbc30793b6cb0409b7888a49f67c384e770a6",
+      "bytes": 2055
+    },
+    "artifacts\\multiasset-ppo\\forward-2026-v1\\MLP\\model.pt": {
+      "sha256": "329c0225106f0ba6405073b18bedb7f68f5c5c98f5f845bb65a2038e75aa5ec8",
+      "bytes": 58005
+    },
+    "artifacts\\multiasset-ppo\\forward-2026-v1\\MLP\\predicted.json": {
+      "sha256": "98dec2e53b26cef44307b669c725dc61d40ca81e4e2f5fccd59d6dd8a8795118",
+      "bytes": 267
+    },
+    "artifacts\\multiasset-ppo\\forward-2026-v1\\MLP\\scores.npy": {
+      "sha256": "82ae6f67dc61a412d82fd076bf161cca967a72de354227d558ed0a7b0561d104",
+      "bytes": 3782304
+    },
+    "artifacts\\multiasset-ppo\\forward-2026-v1\\MLP\\trained.json": {
+      "sha256": "ae3ab68c869ba1be7e01fc57fdd8ec52456de73e9c3803f8dd976916560fe3e4",
+      "bytes": 1254
+    },
+    "artifacts\\multiasset-ppo\\forward-2026-v1\\MLP\\training.json": {
+      "sha256": "4a9d494090cdee4555d6201d5dcfbbbebc3050e643ded1febfe37bb3d3f5c56e",
+      "bytes": 527
+    },
+    "artifacts\\multiasset-ppo\\forward-2026-v1\\prediction_rows.npy": {
+      "sha256": "efcb0b791a601be2ea55b404a1b7734b52024cc2c86cc0f0a776cd2f84cdd26b",
+      "bytes": 1576
+    },
+    "artifacts\\multiasset-ppo\\forward-2026-v1\\prepared.json": {
+      "sha256": "c0b24b9a35130e89b3202d2ed9b5daba44d223972f73837b07c01656c0624c75",
+      "bytes": 1650
+    },
+    "artifacts\\multiasset-ppo\\forward-2026-v1\\source-audit.json": {
+      "sha256": "00b81b0096457f0e641d69f537e15d83dbeada898a9d15a7c5b79842272ce273",
+      "bytes": 6720
+    },
+    "artifacts\\multiasset-ppo\\forward-2026-v1\\stock_codes.json": {
+      "sha256": "7c8a33057fae1c535d4d306088037fce38c35d6d7b89658e83cdcac22af35069",
+      "bytes": 83587
+    },
+    "artifacts\\multiasset-ppo\\forward-2026-v1\\train_rows.npy": {
+      "sha256": "6877671d16f118e339b9605b880b13cc9280d21d3ac13babd0cb374759a96828",
+      "bytes": 15664
+    },
+    "artifacts\\multiasset-ppo\\forward-2026-v1\\XGBoost\\model.ubj": {
+      "sha256": "b14bc76470c6173428b4dd2d192c01145bfd83abdc06951d21b6bd26204eaf1d",
+      "bytes": 214222
+    },
+    "artifacts\\multiasset-ppo\\forward-2026-v1\\XGBoost\\predicted.json": {
+      "sha256": "2e417597c9bbf1956369e9112c338a4b3d76dc0fd20ee009aa31aed016e2653c",
+      "bytes": 267
+    },
+    "artifacts\\multiasset-ppo\\forward-2026-v1\\XGBoost\\scores.npy": {
+      "sha256": "847af0a06acc465289193a852248b8f5d544a8d08dabdd1841dfe1e26c621c57",
+      "bytes": 3782304
+    },
+    "artifacts\\multiasset-ppo\\forward-2026-v1\\XGBoost\\trained.json": {
+      "sha256": "40ac8c47ea999a24483537ed84c282a4dd1dad77ad7f52e60bdc04a7d04a05d6",
+      "bytes": 1661
+    },
+    "artifacts\\multiasset-ppo\\forward-complete-2026-v1\\complete.json": {
+      "sha256": "3ec53300a36029ca491140872bee90f40d577e6ab094bd1f1d9c76aa28baf32b",
+      "bytes": 14880
+    },
+    "artifacts\\multiasset-ppo\\forward-complete-2026-v1\\dates.npy": {
+      "sha256": "4dd32ff0662b04a20684dfde06b57c0d40e76c37ae8b2d4121b12aa8b41ea33d",
+      "bytes": 15168
+    },
+    "artifacts\\multiasset-ppo\\forward-complete-2026-v1\\ema.npy": {
+      "sha256": "238030fbb273865a2efd9bc8cc38a6a5966bd8ee14d836b89f531ead997b3483",
+      "bytes": 78569088
+    },
+    "artifacts\\multiasset-ppo\\forward-complete-2026-v1\\q.npy": {
+      "sha256": "a7b935606237bfdf3c9833e0da8d337478a4398168128d9565dd1d3b7b9d6378",
+      "bytes": 78569088
+    },
+    "artifacts\\multiasset-ppo\\forward-complete-2026-v1\\ranks.npy": {
+      "sha256": "00068342b475fc7f0ca15b875b509a6e49e3b1cf1091c5eea183cf13353634b7",
+      "bytes": 78569088
+    },
+    "artifacts\\multiasset-ppo\\forward-complete-2026-v1\\rows.npy": {
+      "sha256": "90d1ee4a7357dab620e1341d702a6f2369e8a704e091faeee9bd6cd91aa878b0",
+      "bytes": 15168
+    },
+    "artifacts\\multiasset-ppo\\forward-complete-2026-v1\\scores.npy": {
+      "sha256": "2e12f4f41085251d72de451526fe4ad783a46ec9bf44e07399f514134ff56f37",
+      "bytes": 78569088
+    },
+    "artifacts\\multiasset-ppo\\forward-complete-2026-v1\\stock_codes.json": {
+      "sha256": "7c8a33057fae1c535d4d306088037fce38c35d6d7b89658e83cdcac22af35069",
+      "bytes": 83587
+    },
+    "artifacts\\multiasset-ppo\\inputs-2026-v1\\etf\\dates.npy": {
+      "sha256": "4f8a80d49f9d135c03af0e7be8ad58b87159a986a34332f4985fd4d605827040",
+      "bytes": 21016
+    },
+    "artifacts\\multiasset-ppo\\inputs-2026-v1\\etf\\manifest.json": {
+      "sha256": "c2ac0261641a5a31e3ced4a7949b61829a57a0d0c7e11904b63f05f95d2ee69d",
+      "bytes": 452440
+    },
+    "artifacts\\multiasset-ppo\\inputs-2026-v1\\etf\\prices.npy": {
+      "sha256": "683b30b3e59462d6dc89dacc641420fa7ed893db638795b56e0a98336d5e41f9",
+      "bytes": 41904
+    },
+    "artifacts\\multiasset-ppo\\inputs-2026-v1\\etf\\tradable.npy": {
+      "sha256": "265424145dce59548db91ef507719384b269ad05cc646f43a193735367f87310",
+      "bytes": 5350
+    },
+    "docs/PPO与HMM-CVaR年度前向评价进度.md": {
+      "sha256": "a1995825d4a21bc5b79895923cde396261a9d16333ca7838d518058445d1c5c7",
+      "bytes": 18481
+    },
+    "docs/多资产PPO首轮训练进度.md": {
+      "sha256": "da283f3c1bccf26937495eeb89575d33dcc37d51d43b6bdb764ae87f0066f499",
+      "bytes": 6529
+    },
+    "docs/superpowers/specs/2026-11-23-multiasset-ppo-first-training-design.md": {
+      "sha256": "a31a34ca13d693bcc07962b159864ea80dac31d468d73219f7b347b29753ad91",
+      "bytes": 4387
+    },
+    "docs/superpowers/specs/2026-11-23-multiasset-ppo-discussion.md": {
+      "sha256": "7e93c9cbb70f1f1b20ce11544a798b1f64f90075307f5221ce355a0b32a4fc65",
+      "bytes": 30713
+    }
+  },
+  "schedule": {
+    "2024": {
+      "first_signal": 20231229,
+      "first_execution": 20240102,
+      "last_training_date": 20231228
+    },
+    "2025": {
+      "first_signal": 20250103,
+      "first_execution": 20250106,
+      "last_training_date": 20241231
+    },
+    "2026": {
+      "first_signal": 20251231,
+      "first_execution": 20260105,
+      "last_training_date": 20251230
+    }
+  },
+  "known_limitations": [
+    "A500 pre-release backfill enters five used alpha features and historical PPO training",
+    "2024-2026 evaluation history already viewed; fixed sensitivity studies are descriptive",
+    "Single PPO random seed; no significance tests or matched-exposure risk-layer ablation",
+    "HMM uses stock/bond assets with original initial deployment exemption",
+    "Historical price adjustment, transaction status and real execution remain uncertified"
+  ],
+  "cache_cleanup": {
+    "date": "2026-11-24",
+    "deleted_rebuildable_matrices": 16,
+    "policy": "Existing prepared manifests retain original hashes. Rebuild missing matrices in a new directory before full-payload verification or retraining.",
+    "protected": "Financial outputs, yearly model checkpoints, predictions and source evidence remain retained read-only."
+  },
+  "preservation": "Retain all three financial runs, annual PPO checkpoints, supervised models and predictions, account ledgers, decisions and evidence. New experiments use independent identities.",
+  "code_sha256": "03e2db43e9ada2b2fd6721030c6df731ac502f110da8103163443f248aa4772f",
+  "metrics_csv": {
+    "path": "docs\\experiment-results\\empirical-study-02-v1.csv",
+    "sha256": "0b6319915981fddd2cb49747477a32977ef49c214928c3d5438113c1b0384c16"
+  }
+}
