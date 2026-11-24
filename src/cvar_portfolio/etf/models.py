@@ -99,6 +99,15 @@ def _parameters(params, objective, delta):
 
 def fit_model(train: pl.DataFrame, valid: pl.DataFrame, feature_names: tuple[str, ...],
               objective: str, params: dict, delta: float | None = None) -> lgb.Booster:
+    """Fit the locked ETF learner with its original production input width."""
+    return fit_ranker(train, valid, feature_names, objective, params, delta,
+                      required_dimensions=48)
+
+
+def fit_ranker(train: pl.DataFrame, valid: pl.DataFrame, feature_names: tuple[str, ...],
+               objective: str, params: dict, delta: float | None = None,
+               *, required_dimensions: int) -> lgb.Booster:
+    """Fit a specified factor schema using the common supervised ranker."""
     if objective not in ('huber', 'mse', 'lambdarank'):
         raise ValueError('objective must be huber/mse/lambdarank')
     names = tuple(feature_names)
@@ -112,8 +121,8 @@ def fit_model(train: pl.DataFrame, valid: pl.DataFrame, feature_names: tuple[str
     if delta is not None and (objective != 'huber' or not np.isfinite(delta) or delta != expected_delta):
         raise ValueError('delta must be derived solely from retained training labels')
     native, rounds, patience, synthetic = _parameters(params, objective, expected_delta)
-    if not synthetic and len(names) != 48:
-        raise ValueError('production learner requires 48 transformed input columns')
+    if not synthetic and len(names) != required_dimensions:
+        raise ValueError(f'production learner requires {required_dimensions} transformed input columns')
     if objective == 'huber' and lgb.__version__ != '4.7.0':
         raise ValueError('native absolute HubER alpha behavior verified only for LightGBM 4.7.0')
     train_group = valid_group = None
