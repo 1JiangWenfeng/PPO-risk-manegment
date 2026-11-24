@@ -103,26 +103,27 @@ def _execute(market, account, i, signal, targets):
     account.cash = max(account.cash, 0.0)
 
 
-def _target(market, account, wanted, last_mark):
+def _target(market, account, wanted, last_mark, slots):
     held = {market.issues[c]: c for c in account.holdings}
     nav = account.cash + math.fsum(u * last_mark[c] for c, u in account.holdings.items())
     if not np.isfinite(nav) or nav <= 0:
         raise ArithmeticError("invalid account value for sizing")
-    if len(wanted) > TOP or len(wanted) != len({market.issues[c] for c in wanted}):
+    if slots < 1 or len(wanted) > slots or len(wanted) != len({market.issues[c] for c in wanted}):
         raise ValueError("invalid ranked issue list")
     result = {}
     no_mark = 0
     for c in wanted:
         c = held.get(market.issues[c], c)
         if np.isfinite(last_mark[c]):
-            result[c] = (nav / TOP) / last_mark[c]
+            result[c] = (nav / slots) / last_mark[c]
         else:
             no_mark += 1
     return result, no_mark
 
 
 def run_account(market: Market, selection: dict, signals: tuple[int, ...],
-                start: date, end: date) -> tuple[list[dict], list[dict], list[dict], list[dict]]:
+                start: date, end: date, *, slots_by_signal: dict[int, int] | None = None
+                ) -> tuple[list[dict], list[dict], list[dict], list[dict]]:
     account = Account()
     last_mark = np.full(len(market.codes), np.nan)
     last_duration = last_mark.copy()
@@ -146,7 +147,8 @@ def run_account(market: Market, selection: dict, signals: tuple[int, ...],
             pending = None
         if i in signals:
             # Sizing uses valuations dated strictly before the decision, not execution prices.
-            pending = (i, *_target(market, account, selection.get(i, ()), last_mark))
+            slots = TOP if slots_by_signal is None else slots_by_signal[i]
+            pending = (i, *_target(market, account, selection.get(i, ()), last_mark, slots))
         last_mark[mark_valid] = mark[mark_valid]
         marked[mark_valid] = i
         last_duration[duration_valid] = market.duration[i, duration_valid]

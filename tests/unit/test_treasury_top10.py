@@ -8,6 +8,7 @@ import pytest
 from cvar_portfolio.treasury_top10.data import ContractEvent, Market, contract_events
 from cvar_portfolio.treasury_top10.ledger import FEE, INITIAL, run_account, verify_book
 from cvar_portfolio.treasury_top10.panel import attach_labels, build_features, candidate_sessions
+from cvar_portfolio.treasury_top10.run import _lists
 
 
 def market():
@@ -98,3 +99,19 @@ def test_ledger_keeps_original_venue_when_representative_changes():
         sample, {19: (0,), 24: (1,), 29: (1,)}, signals, start, end)
     assert {r["code"] for r in positions} == {"01.SH"}
     assert min(row["cash"] for row in nav) > 0
+
+
+def test_quintile_rounds_up_and_uses_dynamic_equal_weights():
+    sample = market()
+    scores = pl.DataFrame(dict(session=[19] * 6, signal_date=[sample.dates[19]] * 6,
+                               ts_code=list("ABCDEF"), issue_key=list("ABCDEF"),
+                               column=list(range(6)), huber=[6, 4, 5, 3, 2, 1],
+                               version_year=[2020] * 6))
+    selection, _ = _lists(scores, "huber", quintile=True)
+    assert selection == {19: (0, 2)}
+    nav, orders, flows, positions = run_account(
+        sample, selection, (19,), sample.dates[20], sample.dates[21],
+        slots_by_signal={19: 2})
+    assert [r["requested_units"] for r in orders] == [INITIAL / 2 / 100] * 2
+    assert nav[0]["cash"] == pytest.approx(0, abs=1e-8)
+    assert verify_book(nav, orders, flows, positions)["max_nav_error"] < 1e-6

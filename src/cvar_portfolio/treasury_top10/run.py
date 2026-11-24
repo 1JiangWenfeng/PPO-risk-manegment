@@ -86,7 +86,7 @@ def _fit_and_score(panel, signals, dates, output):
     return pl.concat(score_parts).sort("session", "ts_code")
 
 
-def _lists(scores, method):
+def _lists(scores, method, *, quintile=False):
     groups = {}
     records = []
     for (i,), day in scores.group_by("session", maintain_order=True):
@@ -97,7 +97,8 @@ def _lists(scores, method):
         else:
             ranked = day.sort([method, "ts_code"], descending=[True, False])
             score_column = method
-        chosen = ranked.head(TOP)
+        slots = (day.height + 4) // 5 if quintile else TOP
+        chosen = ranked.head(slots)
         groups[i] = tuple(chosen["column"])
         for rank, row in enumerate(chosen.iter_rows(named=True), start=1):
             records.append(dict(model=method, signal_date=row["signal_date"],
@@ -147,8 +148,9 @@ def _validate_saved_metric(path, expected):
         raise ArithmeticError("persisted Sharpe or CVaR did not reproduce")
 
 
-def _book(market, signals, selection, start, end, folder):
-    nav, orders, flows, positions = run_account(market, selection, signals, start, end)
+def _book(market, signals, selection, start, end, folder, *, slots_by_signal=None):
+    nav, orders, flows, positions = run_account(market, selection, signals, start, end,
+                                                slots_by_signal=slots_by_signal)
     audit = verify_book(nav, orders, flows, positions)
     daily = daily_net_returns(INITIAL, np.asarray([r["nav"] for r in nav]))
     for row, ret in zip(nav, daily):
