@@ -12,7 +12,10 @@
 \pagestyle{plain}
 \setlength{\parskip}{0.12em}
 \setlength{\emergencystretch}{2em}
-\newcommand{\fig}[3]{\begin{figure}[htbp]\centering\includegraphics[width=#2\textwidth]{figures/#1.png}\caption{#3}\label{fig:#1}\end{figure}}
+\newcommand{\fig}[3]{\begin{figure}[htbp]\centering\includegraphics[width=#2\textwidth]{figures/#1.pdf}\caption{#3}\label{fig:#1}\end{figure}}
+\newcommand{\toprule}{\noalign{\hrule height .8pt\vskip 3pt}}
+\newcommand{\midrule}{\noalign{\vskip 2pt\hrule height .35pt\vskip 3pt}}
+\newcommand{\bottomrule}{\noalign{\vskip 2pt\hrule height .8pt}}
 \newcommand{\tabcap}[1]{\caption{#1}}
 \newcommand{\note}[1]{\par{\small\noindent 注：#1}\par}
 \newcommand{\CVaR}{\operatorname{CVaR}}
@@ -36,7 +39,7 @@
 \vspace{.4em}
 {\zihao{4}基于A股、国债与黄金的实证研究\par}
 \vspace{.7em}
-{\small 《风险管理中的数学方法》课程研究报告\quad 修订稿v0.2\quad 2026年11月25日}
+{\small 《风险管理中的数学方法》课程研究报告\quad 修订稿v0.3\quad 2026年11月25日}
 \end{center}
 \begin{quotation}\small
 \noindent\textbf{摘\quad 要：}
@@ -73,13 +76,13 @@
 \begin{table}[htbp]
 \tabcap{本轮使用的数据与用途}
 \begin{center}\small\renewcommand{\arraystretch}{1.4}
-\begin{tabular}{p{2.2cm}p{5.8cm}p{6cm}}\hline
-对象 & 本地来源 & 本轮用途与限制\\\hline
+\begin{tabular}{p{2.2cm}p{5.8cm}p{6cm}}\toprule
+\textbf{对象} & \textbf{本地来源} & \textbf{本轮用途与限制}\\\midrule
 股票 & 数据/A股数据集.parquet；已保存的前向模型与评分 & 量价特征、Q5成员、股票风险场景和逐股账户；历史业务口径仍有未认证项\\
 国债 & 数据/02\_国债资产.zip & 成交全价、估值全价、收益率、久期、凸性、曲线及合同事件；按期次选Q5\\
 黄金 & 数据/03\_黄金资产.zip & Au99.99行情；连续克数研究账户，不模拟整手限制\\
 国债ETF & 已核验511010历史输入 & 仅作为共同股债风险参照中的债端；不是本轮配置池的国债载体\\
-现金 & 账户内部余额 & 收付交易费用与合同现金流；当前不另计现金利息\\\hline
+现金 & 账户内部余额 & 收付交易费用与合同现金流；当前不另计现金利息\\\bottomrule
 \end{tabular}\end{center}
 \end{table}
 
@@ -162,8 +165,8 @@ w_{i,t}^{B}=\frac{w_t^B}{K_t},\quad i\in Q5_t^B.
 表\ref{tab:bondfactors}列出国债排序模型的实际数值输入。每个变量同时设置缺失掩码，故学习器接收16维输入。特征的经济含义不预先规定评分方向：较高收益率可能代表较高持有收益，也可能反映期限、流动性或估值差异；模型利用训练样本学习这些变量与后续相对收益之间的关系。
 \begin{table}[tbp]\caption{国债模型的八项数值特征}\label{tab:bondfactors}
 \centering\small\renewcommand{\arraystretch}{1.35}
-\begin{tabular}{p{3.3cm}p{10.7cm}}\hline
-变量 & 计算含义与用途\\\hline
+\begin{tabular}{p{3.3cm}p{10.7cm}}\toprule
+\textbf{变量} & \textbf{计算含义与用途}\\\midrule
 到期收益率 & 最近已知估值收益率，原始单位为百分数；描述当前收益率水平。\\
 相对曲线利差 & 个券收益率减去同剩余期限国债曲线插值收益率；描述相对定价。\\
 修正久期 & 最近可用修正久期；描述收益率变化的一阶价格敏感度。\\
@@ -171,7 +174,7 @@ w_{i,t}^{B}=\frac{w_t^B}{K_t},\quad i\in Q5_t^B.
 20日估值动量 & 估值全价窗口末值与首值之比减1；描述近期价格趋势。\\
 20日估值波动 & 窗口内有效估值日收益的样本标准差；至少需要两个有效收益。\\
 20日成交天数 & 近20个观察日有有效成交全价的天数；描述交易活跃度。\\
-距上次成交日数 & 当前观察位置与最近有效成交位置之差；描述价格陈旧程度。\\\hline
+距上次成交日数 & 当前观察位置与最近有效成交位置之差；描述价格陈旧程度。\\\bottomrule
 \end{tabular}
 \end{table}
 估值收益率、久期、凸性与曲线使用候选快照之前的来源记录；成交活跃度统计截至快照日。接入联合PPO时，整个候选快照再滞后一日，作为共同信息截止内的输入。这样的区分避免将“特征来源滞后”与“联合决策滞后”混为同一层处理。
@@ -200,16 +203,16 @@ Actor输出三个高斯潜变量$z=(z_S,z_B,z_G)$，现金的基准logit固定�
 
 \begin{table}[tbp]\caption{PPO状态向量的组成}\label{tab:state}
 \centering\small\renewcommand{\arraystretch}{1.35}
-\begin{tabular}{p{3.4cm}rp{9cm}}\hline
-输入组 & 维数 & 具体内容\\\hline
+\begin{tabular}{p{3.4cm}rp{9cm}}\toprule
+\textbf{输入组} & \textbf{维数} & \textbf{具体内容}\\\midrule
 类别市场统计 & 18 & 三类风险资产各3个动量、2个波动、1个回撤统计。\\
 类别相关性 & 3 & 股债、股金、债金的60日相关系数。\\
 股票候选概况 & 3 & Q5占源池比例、评分均值、评分标准差。\\
 股票桶统计 & 10 & 五桶各自的加权评分与历史波动。\\
 股票交易活跃度 & 2 & 有效成交额的对数均值、有效记录比例。\\
 HMM及风险参数 & 6 & 三状态概率、参照股票比例、单股上限、CVaR预算。\\
-账户与执行状态 & 20 & 四类权重、两项回撤、当前CVaR及预算比、四类目标偏离、未成交及约束记录、五桶持仓、非Q5旧股权重。\\\hline
-合计 & 62 & 市场与候选统计42维，账户状态20维。\\\hline
+账户与执行状态 & 20 & 四类权重、两项回撤、当前CVaR及预算比、四类目标偏离、未成交及约束记录、五桶持仓、非Q5旧股权重。\\\midrule
+合计 & 62 & 市场与候选统计42维，账户状态20维。\\\bottomrule
 \end{tabular}
 \end{table}
 类别历史由当前候选篮子映射到截至决策前的场景窗口，不能直接理解成过去每天真实持有该篮子的净值。市场输入刻画当前候选组合的历史风险特征，账户输入则反映此前交易形成的实际持仓。二者并存，使策略能够观察“当前更想持有什么”和“目前实际持有什么”之间的差距。
@@ -228,14 +231,14 @@ r_k=\log\left(\frac{V_{k+1}^{net}}{V_k^{net}}\right)
 \begin{table}[htbp]
 \tabcap{PPO固定训练参数}
 \begin{center}\small\renewcommand{\arraystretch}{1.3}
-\begin{tabular}{lrlr}\hline
-参数 & 值 & 参数 & 值\\\hline
+\begin{tabular}{lrlr}\toprule
+\textbf{参数} & \textbf{值} & \textbf{参数} & \textbf{值}\\\midrule
 学习率 & $3\times10^{-4}$ & 折扣因子 & 0.99\\
 GAE参数 & 0.95 & PPO裁剪系数 & 0.2\\
 每年度完整轨迹数 & 20 & 每批更新轮数 & 4\\
 小批量大小 & 64 & 价值损失系数 & 0.5\\
 熵系数 & 0 & 梯度范数上限 & 0.5\\
-随机种子 & 42 & 奖励缩放 & 100\\\hline
+随机种子 & 42 & 奖励缩放 & 100\\\bottomrule
 \end{tabular}\end{center}
 \end{table}
 
@@ -328,14 +331,14 @@ V_d&=C_d+\sum_iq_{i,d}P_{i,d}^{mark},\qquad
 \begin{table}[htbp]
 \tabcap{三方法比较设置}
 \begin{center}\small\renewcommand{\arraystretch}{1.4}
-\begin{tabular}{p{2.7cm}p{3.6cm}p{3.6cm}p{3.6cm}}\hline
-维度 & 满仓目标Q5 & HMM-CVaR & PPO-CVaR\\\hline
+\begin{tabular}{p{2.7cm}p{3.6cm}p{3.6cm}p{3.6cm}}\toprule
+\textbf{维度} & \textbf{满仓目标Q5} & \textbf{HMM-CVaR} & \textbf{PPO-CVaR}\\\midrule
 配置偏好 & 原Q5股票目标 & HMM股票偏好；余量债金60日逆波动 & PPO输出四类偏好\\
 防御资产 & 仅剩余现金 & 国债Q5、Au、现金 & 国债Q5、Au、现金\\
 股票桶优化 & 不做，保持原比例 & 共同两步风险层 & 共同两步风险层\\
 CVaR约束 & 不施加，保留共同参照诊断 & 施加 & 施加\\
 初始资金 & \multicolumn{3}{l}{100万元；账户跨年连续}\\
-共同执行条件 & \multicolumn{3}{l}{每边5bp；周信号；次共同交易日执行；首笔也受换手限制}\\\hline
+共同执行条件 & \multicolumn{3}{l}{每边5bp；周信号；次共同交易日执行；首笔也受换手限制}\\\bottomrule
 \end{tabular}\end{center}
 \end{table}
 
@@ -420,7 +423,7 @@ HMM与PPO总交易费用约4.20万元和2.90万元，满仓组约2.02万元。�
 \input{annual_table.tex}
 \note{2026年只到9月。表中收益是该分段累计收益；分年最大回撤在该段重新建立峰值，实际账户未重置。}
 \end{table}
-\fig{annual}{1}{分年夏普、尾部损失与累计收益。2026年为不完整年度。}
+\fig{annual}{1}{分年夏普、尾部损失与累计收益。2026*表示截至9月的不完整年度。}
 2024年，HMM组累计收益高于满仓组，但PPO的夏普最高。2025年股票上涨收益较大，满仓组累计收益达到63.53\%，PPO为27.24\%；PPO较小的波动使其夏普仍较高。2026年前九个月情况不同，PPO夏普为0.3387，低于满仓的0.6894和HMM的0.5472。
 
 因此，全期较高的夏普不应被写成对所有市场阶段都更有效。当前数据支持的是全期风险收益取舍不同，而不是学习配置在每一年都占优。
@@ -436,7 +439,7 @@ HMM与PPO总交易费用约4.20万元和2.90万元，满仓组约2.02万元。�
 \fig{tail_risk_return}{1}{左图为经验收益分布最差10\%区间；右图为全期收益与波动。}
 图\ref{fig:tail_risk_return}左侧直接展示了CVaR所概括的损失范围。满仓组最差单日约为$-11.91\%$，HMM约为$-10.32\%$，PPO约为$-4.27\%$。但CVaR不是最差单日，它对尾部多个样本求平均。右图同时保留收益维度，避免把降低波动本身当作收益能力提升。
 
-\fig{monthly}{1}{按共同月份汇总的扣费后收益，颜色表示涨跌及幅度。}
+\fig{monthly}{1}{按年份排列的扣费后月收益（\%）。三年共用色阶；灰色破折号为评价区间外月份，不作零收益处理。}
 图\ref{fig:monthly}用于观察收益是否集中在少数月份，不用于重新选择参数。PPO的月胜率为81.82\%，满仓和HMM分别为75.76\%和72.73\%；月胜率只反映正收益月份比例，不衡量盈亏月份的大小，也不能替代累计收益。
 
 \section{风险机制与结果解释}
@@ -465,7 +468,7 @@ HMM偏好与PPO偏好在现金处理上存在差别。HMM组初始现金偏好�
 HMM目标组合均通过CVaR检查，但成交后53次、日终264日超过共同预算。原因可能包括未成交、价格变化及后续场景和预算更新，不能把所有超限简单归结为求解器失败。PPO在该评价区间三项均为0，这一观察也不构成未来永不超限的保证。
 
 
-\fig{risk_budget}{1}{共同动态风险预算与两组日终持仓的情景CVaR。这里不是事后实现日CVaR。}
+\fig{risk_budget}{1}{共同动态风险预算与日终持仓情景CVaR。两面板共用纵轴；淡红区域为超过预算的区间。此处不是事后实现日CVaR。}
 图\ref{fig:risk_budget}中的风险预算与日终持仓情景风险都是随时间变化的估计量。某日预算下降，即使账户没有新增交易，也可能出现超预算；反过来，目标风险低于预算也不能排除下一交易日发生比历史情景更严重的损失。风险管理系统应保存这些差异，不能只保留目标组合的“通过”标记。
 
 \subsection{风险改善的解释范围}
@@ -501,15 +504,15 @@ HMM目标组合均通过CVaR检查，但成交后53次、日终264日超过共�
 \begin{table}[htbp]
 \tabcap{报告对应的主要材料}
 \begin{center}\small\renewcommand{\arraystretch}{1.4}
-\begin{tabular}{p{3.8cm}p{10.4cm}}\hline
-材料 & 仓库内位置\\\hline
+\begin{tabular}{p{3.8cm}p{10.4cm}}\toprule
+\textbf{材料} & \textbf{仓库内位置}\\\midrule
 主实验协议 & configs/report-three-methods.json\\
 冻结结果与来源 & docs/experiment-results/report-three-methods-unified-v1.json\\
 三方法中文结果 & docs/最终报告三方法同口径回测报告.md\\
 逐日账户与决策 & artifacts/joint-ppo/report-three-methods-v1/\\
 保留PPO年度模型 & artifacts/joint-ppo/q5-au-v1/\\
 论文对照与目录建议 & docs/风险感知DRL论文与当前项目对照及报告结构建议.md\\
-本稿LaTeX与图表 & docs/reports/multiasset-risk-draft-v1/\\\hline
+本稿LaTeX与图表 & docs/reports/multiasset-risk-draft-v1/\\\bottomrule
 \end{tabular}\end{center}
 \end{table}
 

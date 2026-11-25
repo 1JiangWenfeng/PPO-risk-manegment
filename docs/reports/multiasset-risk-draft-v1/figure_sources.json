@@ -6,15 +6,16 @@
     "artifacts\\joint-ppo\\report-three-methods-v1\\hmm_cvar\\ledger.jsonl": "e1c1d58b78a388d69f5f73ceb881cdcfd81cdc9bedeb9715444dd047a582a1f7",
     "artifacts\\joint-ppo\\report-three-methods-v1\\ppo_cvar\\ledger.jsonl": "b20d7fc33f6385dc5f24fca8b66458133638e92c3f1cea2f8af83a72c1ad62f7"
   },
+  "style": "academic-v0.3-vector",
   "figures": [
-    "annual.png",
-    "architecture.png",
-    "monthly.png",
-    "nav_drawdown.png",
-    "network.png",
-    "risk_budget.png",
-    "tail_risk_return.png",
-    "timeline.png",
-    "weights.png"
+    "annual.pdf",
+    "architecture.pdf",
+    "monthly.pdf",
+    "nav_drawdown.pdf",
+    "network.pdf",
+    "risk_budget.pdf",
+    "tail_risk_return.pdf",
+    "timeline.pdf",
+    "weights.pdf"
   ]
 }
