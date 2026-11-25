@@ -1,0 +1,34 @@
+{
+  "source": "docs\\experiment-results\\report-three-methods-unified-v1.json",
+  "source_sha256": "6a9d0c741c83fd0c83baed52e971bef09e41bb3cd5f50507f5ec5bc5d29bca7e",
+  "risk_reduction_formula": "1 - PPO/reference",
+  "sharpe_change_formula": "PPO - reference",
+  "values": {
+    "full_q5": {
+      "volatility": 0.31489166970163085,
+      "cvar95": 0.04975294075666501,
+      "maximum_drawdown": 0.3668465663201953,
+      "sharpe": 1.046075078582211,
+      "calmar": 0.8781199297998733,
+      "monthly_win_rate": 0.7575757575757576
+    },
+    "hmm_cvar": {
+      "volatility": 0.2245862498308213,
+      "cvar95": 0.03405187938091179,
+      "maximum_drawdown": 0.25083837165408995,
+      "sharpe": 1.2429482249856223,
+      "calmar": 1.1512997939386915,
+      "monthly_win_rate": 0.7272727272727273
+    },
+    "ppo_cvar": {
+      "volatility": 0.10220867091681438,
+      "cvar95": 0.015886566437612305,
+      "maximum_drawdown": 0.11978001999567911,
+      "sharpe": 1.6295218483323746,
+      "calmar": 1.4609365806349945,
+      "monthly_win_rate": 0.8181818181818182
+    }
+  },
+  "new_training": false,
+  "new_backtest": false
+}
