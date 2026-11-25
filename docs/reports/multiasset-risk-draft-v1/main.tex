@@ -42,7 +42,7 @@
 \vspace{.4em}
 {\zihao{4}基于A股、国债与黄金的实证研究\par}
 \vspace{.7em}
-{\small 《风险管理中的数学方法》课程研究报告\quad 修订稿v0.6\quad 2026年11月25日}
+{\small 《风险管理中的数学方法》课程研究报告\quad 修订稿v0.7\quad 2026年11月25日}
 \end{center}
 \begin{quotation}\small
 \noindent\textbf{摘\quad 要：}
@@ -623,29 +623,6 @@ U_t=\frac{\widehat{\CVaR}_{0.95,t}(w_t^{actual})}{b_t},\qquad b_t>0.
 在2024年1月至2026年9月的共同评价区间，PPO-CVaR实现累计净收益53.10\%、年化收益17.49\%、夏普1.6272、实现日CVaR95为1.5903\%、最大回撤幅度11.98\%。相对满仓目标Q5和HMM-CVaR，其全期夏普较高，尾部损失与回撤幅度较小；三个年度分段的CVaR也均低于两组参照。实际仓位与风险记录为这些整体配置结果提供了可追溯依据。
 
 该框架的应用价值还体现在风险控制过程的明确分工。PPO依据净收益和新增回撤反馈提出配置偏好，CVaR优化器实施当期约束，执行账户记录持仓演变，目标、成交后和日终风险分别复核。由此，风险管理从一个事后绩效指标延伸为贯穿决策、执行与评价的计算流程，并为后续组合监测与模拟调整提供了模块基础。
-
-\appendix
-\section{复核材料与版本说明}
-\begin{table}[htbp]
-\tabcap{报告对应的主要材料}
-\begin{center}\small\renewcommand{\arraystretch}{1.4}
-\begin{tabular}{p{3.8cm}p{10.4cm}}\toprule
-\textbf{材料} & \textbf{仓库内位置}\\\midrule
-主实验协议 & configs/\newline report-three-methods-treasury-reference.json\\
-冻结结果与来源 & docs/experiment-results/\newline report-three-methods-treasury-reference-v1.json\\
-三方法中文结果 & docs/直接国债Q5风险参照三方法回测报告.md\\
-逐日账户与决策 & artifacts/joint-ppo/treasury-reference-v3/\\
-本轮PPO年度模型 & artifacts/joint-ppo/treasury-reference-v3/\newline policy-2024、policy-2025、policy-2026\\
-论文对照与目录建议 & docs/风险感知DRL论文与当前项目对照及报告结构建议.md\\
-本稿LaTeX与图表 & docs/reports/multiasset-risk-draft-v1/\\\bottomrule
-\end{tabular}\end{center}
-\end{table}
-
-图4至图9及结果表由冻结账户与指标清单生成；图1至图3是按当前实现绘制的结构示意图。图表生成过程不训练模型、不改变持仓，也未创建新的策略回测。来源指纹保存在本稿目录的figure\_sources.json。
-
-本稿的数据、训练和账户口径对应同一冻结实验身份。文献用于说明方法来源，所有本地绩效来自已保存账户。采用历史非盲评价、种子42及本地数据研究口径，国债现金流按合同事件记账。第7节的监测与自动调整为扩展设计，与已完成实证分别说明。
-
-本稿统一采用直接国债Q5风险参照下已经完成的年度PPO训练和三账户回测结果。摘要、全期与分年表、风险变化、仓位、费用和实证图均取自同一冻结结果。本次排版与图表更新只读取已完成账户，不追加训练或改变交易记录。
 
 \begin{thebibliography}{9}
 \addcontentsline{toc}{section}{参考文献}

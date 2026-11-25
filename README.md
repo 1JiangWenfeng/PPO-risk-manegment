@@ -417,3 +417,8 @@ run失败封存：T/G/S生成完整666日，B0/B1/R0/R1/R2数值失败；八账�
 ## 最新课程报告（2026-11-25，v0.6）
 
 [多资产配置风险管理研究报告PDF](artifacts/deliverables/多资产配置风险管理研究报告_国债Q5同步版_v0.6.pdf)与[LaTeX源码ZIP](artifacts/deliverables/多资产配置风险管理研究报告_LaTeX源码_v0.6.zip)已交付。27页、9图、17表、28公式，统一采用最新直接国债Q5风险参照及三方法实证结果；正文、指标和图表同步。详见[报告源码说明](docs/reports/multiasset-risk-draft-v1/README.md)。早期“报告尚未制作”条目为历史计划，本轮未制作PPT。
+
+
+## 课程报告批注修订（v0.7）
+
+[最新PDF](artifacts/deliverables/多资产配置风险管理研究报告_批注修订版_v0.7.pdf)与[源码ZIP](artifacts/deliverables/多资产配置风险管理研究报告_LaTeX源码_v0.7.zip)：删除指定附录及说明，26页、9图、16表、28公式，实证结果保持。
