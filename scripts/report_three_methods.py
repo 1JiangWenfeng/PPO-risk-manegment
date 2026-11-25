@@ -29,9 +29,17 @@ def extra_metrics(rows, original):
     return returns
 
 
-def build(source, output):
+def build(source, output, *, retrained=False):
     count = verify_files(source)
-    assert read(source / "ppo-equivalence.json")["status"] == "exact_replay"
+    if retrained:
+        assert read(source/"protocol.json")["ppo_training"] == "fresh_annual_training_same_configuration"
+        for year in (2024, 2025, 2026):
+            binding = read(source/f"policy-{year}/complete.json")
+            assert binding["risk_reference"] == "treasury_q5"
+            assert binding["last_training_date"] < binding["first_signal"]
+            assert binding["checkpoint_sha256"] == digest(source/f"policy-{year}/checkpoint-20.pt")
+    else:
+        assert read(source / "ppo-equivalence.json")["status"] == "exact_replay"
     output.mkdir(parents=True, exist_ok=False)
     reports, saved_rows, saved_decisions, monthly = {}, {}, {}, {}
     evidence = read(source / "bond-selection.json")
@@ -68,7 +76,8 @@ def build(source, output):
                                    [d["target"]["certificate"]["budget"] for d in ref_steps], atol=1e-12, rtol=0)
     result = dict(status="audited_research_unverified", verified_source_files=count,
         source=str(source.resolve()), source_sha256=digest(source/"complete.json"),
-        common_dates=True, common_reference_budgets=True, ppo_exact_replay=True,
+        common_dates=True, common_reference_budgets=True, ppo_exact_replay=not retrained,
+        ppo_retrained=retrained,
         protocol=read(source/"protocol.json"), accounts=reports, monthly_returns=monthly)
     (output/"comparison.json").write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding="utf-8")
     flat = []
@@ -109,6 +118,11 @@ def build(source, output):
         f"全部{count}项运行文件哈希通过；三组账本从数量和现金独立对账，指标从净值重新计算，共同日历及预算逐日一致。PPO的新逐日账本与决策文件均与保留版本逐字节一致。", "",
         "数据和评分一致不等于风险暴露一致。HMM现金偏好为0，PPO自行决定现金偏好，仓位与资产分散均会影响结果。HMM组是本次确认的四资产适配版本，旧冻结股债/N0/C1结果继续保留。", "",
         "历史评价区间已查看，单种子、股票行情业务口径及合同现金流实付未认证，不称盲测、显著因果改善或正式最优晋升。", ""]
+    if retrained:
+        text = [line.replace("PPO复用保留的年度模型。", "PPO在直接国债Q5风险参照下重新训练三个年度模型，每年度20轮。")
+                .replace("PPO的新逐日账本与决策文件均与保留版本逐字节一致。",
+                         "PPO新年度模型哈希与首次使用边界核验通过；当前风险参照为HMM股票比例＋当期直接国债Q5等权篮子。")
+                for line in text]
     (output/"report.md").write_text("\n".join(text),encoding="utf-8")
     import matplotlib
     matplotlib.use("Agg")
@@ -136,5 +150,6 @@ if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source",type=Path,required=True)
     parser.add_argument("--output",type=Path,required=True)
+    parser.add_argument("--retrained",action="store_true")
     args=parser.parse_args()
-    build(args.source,args.output)
+    build(args.source,args.output,retrained=args.retrained)

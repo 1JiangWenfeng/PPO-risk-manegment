@@ -32,7 +32,7 @@ def _read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _inputs(forward, treasury, gold, bond_selection="top10"):
+def _inputs(forward, treasury, gold, bond_selection="top10", *, load_etf=True):
     marker = _read(forward / "complete.json")
     evidence = marker["annual_evidence"]
     if (marker["years"] != list(range(2019, 2027))
@@ -42,7 +42,7 @@ def _inputs(forward, treasury, gold, bond_selection="top10"):
     for name, expected in marker["files"].items():
         if digest(forward / name) != expected:
             raise ValueError(f"changed corrected forward score artifact: {name}")
-    base = Market(forward, ETF)
+    base = Market(forward, ETF if load_etf else None)
     if _read(forward / "stock_codes.json") != base.stocks:
         raise ValueError("stock identifiers differ from the annual forward panel")
     dates = np.load(forward / "dates.npy")
@@ -59,8 +59,10 @@ def _inputs(forward, treasury, gold, bond_selection="top10"):
     sources = dict(
         corrected_forward=digest(forward / "complete.json"),
         treasury=digest(treasury), treasury_model_manifest=digest(BOND / "complete.json"),
-        gold=digest(gold), stock_market_manifest=digest(CACHE / "manifest.json"),
-        etf={n: digest(ETF / n) for n in ("manifest.json", "dates.npy", "prices.npy", "tradable.npy")})
+        gold=digest(gold), stock_market_manifest=digest(CACHE / "manifest.json"))
+    if load_etf:
+        sources['etf'] = {n: digest(ETF / n) for n in
+                          ("manifest.json", "dates.npy", "prices.npy", "tradable.npy")}
     return base, bonds, spot, sources
 
 

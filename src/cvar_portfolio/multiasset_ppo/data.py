@@ -123,13 +123,15 @@ def build_etf_history(output, end=20221230):
 class Market:
     """All accesses are indexed by current date; old matrices stay memory mapped."""
     def __init__(self, forward_dir, etf_dir, *, through=None):
-        self.forward_dir, self.etf_dir = Path(forward_dir), Path(etf_dir)
+        self.forward_dir = Path(forward_dir)
+        self.etf_dir = Path(etf_dir) if etf_dir is not None else None
         schema = json.loads((CACHE/'inputs/schema.json').read_text(encoding='utf-8'))
-        self.dates = np.load(self.etf_dir/'dates.npy')
+        self.dates = (np.load(self.etf_dir/'dates.npy') if self.etf_dir is not None
+                      else np.asarray(schema['dates'], dtype=np.int64))
         if through is not None:
             self.dates = self.dates[self.dates <= through]
         self.stocks = list(schema['stock_codes'])
-        self.codes = self.stocks + list(ETF_CODES)
+        self.codes = self.stocks + (list(ETF_CODES) if self.etf_dir is not None else [])
         self.n = len(self.stocks)
         self.positions = {c:i for i,c in enumerate(self.codes)}
         self.stock_positions = {c:i for i,c in enumerate(self.stocks)}
@@ -138,8 +140,10 @@ class Market:
         self.forward = np.load(CACHE/'market-cache/prepared/returns.npy', mmap_mode='r')
         self.raw = {k:np.load(CACHE/f'market-cache/raw/{k}.npy', mmap_mode='r')
                     for k in ('close','high','low','volume','amt','pct_chg')}
-        self.etf = np.load(self.etf_dir/'prices.npy', mmap_mode='r')[:len(self.dates)]
-        self.etf_tradable = np.load(self.etf_dir/'tradable.npy', mmap_mode='r')[:len(self.dates)]
+        self.etf = (np.load(self.etf_dir/'prices.npy', mmap_mode='r')[:len(self.dates)]
+                    if self.etf_dir is not None else None)
+        self.etf_tradable = (np.load(self.etf_dir/'tradable.npy', mmap_mode='r')[:len(self.dates)]
+                             if self.etf_dir is not None else None)
         self.regime, self.model = original_modules()
         self.states = pd.read_parquet(CACHE/'inputs/states.parquet').set_index('date').reindex(self.dates)
         self.probs = self.states[['p_low','p_normal','p_stress']].to_numpy(float)

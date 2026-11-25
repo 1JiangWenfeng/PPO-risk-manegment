@@ -172,12 +172,18 @@ class BondHistory:
 
 
 class JointMarket:
-    def __init__(self, base, bonds, spot, *, direct_bonds, spot_gold):
+    def __init__(self, base, bonds, spot, *, direct_bonds, spot_gold,
+                 risk_reference="etf"):
+        if risk_reference not in ("etf", "treasury_q5"):
+            raise ValueError("unknown risk reference")
+        if risk_reference == "treasury_q5" and (not direct_bonds or bonds.selection != "q5"):
+            raise ValueError("treasury_q5 reference requires direct Q5 bonds")
         self.base = base
         self.bonds = bonds
         self.spot = spot
         self.direct_bonds = direct_bonds
         self.spot_gold = spot_gold
+        self.risk_reference = risk_reference
         self.gold_code = GOLD_SPOT if spot_gold else GOLD_ETF
         self.category_names = ("Q5", f"treasury_{bonds.selection}" if direct_bonds else "511010",
                                self.gold_code)
@@ -189,6 +195,25 @@ class JointMarket:
         self.probs = np.vstack((np.full(3, np.nan), base.probs[:-1]))
         self._cache = {}
         self._peers = {}
+        self._reference = {}
+
+    def reference_returns(self, day):
+        """Canonical fresh basket, independent of held codes and unsold old bonds."""
+        if day not in self._reference:
+            cutoff = day-1
+            if self.risk_reference == "treasury_q5":
+                selected = list(self.bonds.picks[day])
+                if not selected:
+                    raise ValueError("empty Q5 risk reference")
+                rows, _ = self.bonds.scenarios(cutoff, selected)
+                reference = rows.mean(axis=1)
+            else:
+                prices = self.base.etf[cutoff-LOOKBACK:cutoff+1, 0]
+                reference = prices[1:]/prices[:-1]-1
+            if reference.shape != (LOOKBACK,) or not np.isfinite(reference).all():
+                raise ValueError("invalid reference scenarios")
+            self._reference[day] = reference
+        return self._reference[day]
 
     def ready(self, day):
         return (day > 0 and self.base.ready(day-1)
@@ -222,9 +247,9 @@ class JointMarket:
             self._peers[cutoff] = np.where(valid, eligible, 0.).sum(axis=1, dtype=float)/counts
         observed = raw[:, stocks]
         stock = np.where(np.isfinite(observed), observed, self._peers[cutoff][:, None])
-        etf = self.base.etf[lo:cutoff+1]
-        reference = etf[1:, 0]/etf[:-1, 0]-1
-        prices = self.spot[0][lo:cutoff+1] if self.spot_gold else etf[:, 1]
+        reference = self.reference_returns(day)
+        prices = (self.spot[0][lo:cutoff+1] if self.spot_gold
+                  else self.base.etf[lo:cutoff+1, 1])
         gold = prices[1:]/prices[:-1]-1
         if self.direct_bonds and bonds:
             cols = [self.bond_columns[c] for c in bonds]
