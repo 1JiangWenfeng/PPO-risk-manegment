@@ -14,6 +14,9 @@ from .environment import EXECUTION, PortfolioEnv, proposal_from_latent
 
 
 class JointEnvironment(PortfolioEnv):
+    def allocation_preference(self, latent):
+        return proposal_from_latent(latent)
+
     def _weights_at(self, quote_day):
         return mark_weights(self.state, self.market.marks(quote_day, self.state.units))
 
@@ -71,7 +74,7 @@ class JointEnvironment(PortfolioEnv):
         ids = np.flatnonzero((q > 0) | (stock > 0))
         rows, reference, proxy = m.scenario_rows(day, ids, bonds)
         p, equity, cap, budget = m.context(day)[1:]
-        preference = proposal_from_latent(latent)
+        preference = self.allocation_preference(latent)
         prior = np.r_[stock[ids], [held.get(c, 0.) for c in bonds], gold, cash]
         profile = np.array([1./len(basket) if c in basket else 0. for c in bonds])
         try:

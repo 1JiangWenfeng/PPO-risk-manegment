@@ -105,8 +105,9 @@ def audit_account(folder, expected):
         assert len(basket) == len(set(basket))
         weights = dict(zip(step["target_codes"], step["target"]["weights"]))
         cert = step["target"]["certificate"]
-        np.testing.assert_allclose([weights[c] for c in basket], cert["category_weights"][1]/len(basket),
-                                   atol=1e-9, rtol=0)
+        if basket:
+            np.testing.assert_allclose([weights[c] for c in basket], cert["category_weights"][1]/len(basket),
+                                       atol=1e-9, rtol=0)
         target_breaches += cert["target_cvar"]-cert["budget"] > 2e-6
     counts = [len(d.get("bond_basket", d.get("bond_top10"))) for d in decisions]
     reports.update(max_ledger_residual=max_residual, decisions=len(decisions),

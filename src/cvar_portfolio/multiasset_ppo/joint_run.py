@@ -95,20 +95,21 @@ def _verify_ledger(folder, env):
         prev = actual_nav
     for step in env.decisions:
         cert = step["target"]["certificate"]
-        if cert["target_cvar"]-cert["budget"] > 2e-6:
+        if env.controlled and cert["target_cvar"]-cert["budget"] > 2e-6:
             raise ArithmeticError("target CVaR exceeded")
         weights = dict(zip(step["target_codes"], step["target"]["weights"]))
         basket = step.get("bond_basket", step.get("bond_top10"))
-        if not np.allclose([weights[c] for c in basket],
+        if basket and not np.allclose([weights[c] for c in basket],
                            cert["category_weights"][1]/len(basket),
                            atol=1e-9, rtol=0):
             raise ArithmeticError("target government-bond basket is not equal weight")
     return max_error
 
 
-def _evaluate(market, folder, annual_policies=None):
+def _evaluate(market, folder, annual_policies=None, *, environment_type=JointEnvironment,
+              controlled=True):
     folder.mkdir()
-    env = JointEnvironment(market, BEGIN, END, True, record_dir=folder)
+    env = environment_type(market, BEGIN, END, controlled, record_dir=folder)
     expected, _ = calendar(market.dates, BEGIN, END, lambda _: True)
     if len(expected) != 142 or not np.array_equal(env.signals, expected):
         raise ValueError("incomplete sample-out joint signal calendar")

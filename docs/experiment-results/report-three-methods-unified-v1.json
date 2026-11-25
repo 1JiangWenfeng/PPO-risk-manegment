@@ -1,0 +1,764 @@
+{
+  "status": "audited_research_unverified",
+  "verified_source_files": 18,
+  "source": "E:\\AI+风险管理\\github-project\\artifacts\\joint-ppo\\report-three-methods-v1",
+  "source_sha256": "1087430d6290d51f372c5e84a6ed4299f2b9a3350a0f88f052bf7748f7cff18d",
+  "common_dates": true,
+  "common_reference_budgets": true,
+  "ppo_exact_replay": true,
+  "protocol": {
+    "id": "report-three-methods-unified-v1",
+    "status": "frozen_user_confirmed_research",
+    "retained_ppo": "joint-ppo-treasury-q5-retained-v1",
+    "evaluation": [
+      20240102,
+      20260930
+    ],
+    "initial_cash": 1000000,
+    "cost_per_side": 0.0005,
+    "information_cutoff": "previous_joint_session_before_weekly_signal",
+    "execution": "next_joint_session_close_or_traded_dirty_price",
+    "stock_scores": "without-a500-v2/forward-complete-2026-v1",
+    "stock_selection": "original_forward_Q5_EMA15_buffer2.25",
+    "bond_selection": "q5",
+    "bond_internal_weights": "equal_weight_selected_issues",
+    "gold": "Au99.99_continuous_grams",
+    "hmm_preference": "stock_state_then_defensive_inverse_vol_60",
+    "hmm_cash_preference": 0,
+    "hmm_stock_fixed_equality": false,
+    "risk_window": 252,
+    "risk_alpha": 0.95,
+    "risk_budget": "common_original_Q5_HMM_equity_plus_511010_reference",
+    "turnover_cap": 0.5,
+    "first_deployment_exemption": false,
+    "full_q5_rule": "original_Q5_target_proportional_step_toward_target_with_half_L1_limit",
+    "full_q5_cvar_constraint": false,
+    "full_q5_reference_risk_diagnostic": true,
+    "hmm_ppo_common_risk_layer": "joint_two_stage_category_then_stock_buckets",
+    "ppo_training": "reuse_verified_annual_seed42_20_episode_checkpoints_exact_replay",
+    "historical_test_is_nonblind": true,
+    "data_and_cashflows_certified": false,
+    "formal_promotion": false
+  },
+  "accounts": {
+    "full_q5": {
+      "full": {
+        "days": 666,
+        "start": 20240102,
+        "end": 20260930,
+        "cumulative_return": 1.0917744982689332,
+        "annual_return": 0.32213528106441447,
+        "volatility": 0.31489166970163085,
+        "sharpe": 1.046075078582211,
+        "cvar95": 0.04975294075666501,
+        "maximum_drawdown": 0.3668465663201953,
+        "fees": 20164.34103585051,
+        "risk_breach_days": 611,
+        "average_categories": [
+          0.9964248916291762,
+          0.0,
+          0.0,
+          0.003575108370822562
+        ],
+        "annual_gross_turnover": 11.006230231743949,
+        "requested_orders": 157377,
+        "unfilled_orders": 68517,
+        "worst_daily_return": -0.11914976435981295,
+        "calmar": 0.8781199297998733,
+        "monthly_win_rate": 0.7575757575757576,
+        "annual_half_turnover": 5.503115115871974,
+        "category_min": [
+          0.5059538279831437,
+          0.0,
+          0.0,
+          4.454880908610903e-11
+        ],
+        "category_max": [
+          0.9999999999554512,
+          0.0,
+          0.0,
+          0.4940461720168564
+        ]
+      },
+      "annual": {
+        "2024": {
+          "days": 242,
+          "start": 20240102,
+          "end": 20241231,
+          "cumulative_return": 0.1542932715533476,
+          "annual_return": 0.1611577154462156,
+          "volatility": 0.4210307078145547,
+          "sharpe": 0.5659722332530339,
+          "cvar95": 0.06717786717756444,
+          "maximum_drawdown": 0.3668465663201953,
+          "fees": 5298.659604443151,
+          "risk_breach_days": 238,
+          "average_categories": [
+            0.9905904301460355,
+            0.0,
+            0.0,
+            0.009409569853964529
+          ],
+          "annual_gross_turnover": 11.816387968962141,
+          "requested_orders": 56909,
+          "unfilled_orders": 21014,
+          "worst_daily_return": -0.11224471839703498,
+          "calmar": 0.43930550328649404,
+          "monthly_win_rate": 0.5833333333333334,
+          "annual_half_turnover": 5.908193984481071,
+          "category_min": [
+            0.5059538279831437,
+            0.0,
+            0.0,
+            6.344702541127845e-11
+          ],
+          "category_max": [
+            0.9999999999365529,
+            0.0,
+            0.0,
+            0.4940461720168564
+          ]
+        },
+        "2025": {
+          "days": 243,
+          "start": 20250102,
+          "end": 20251231,
+          "cumulative_return": 0.6353177612520924,
+          "annual_return": 0.6653799990253813,
+          "volatility": 0.21812904056160298,
+          "sharpe": 2.452286698958403,
+          "cvar95": 0.0328714430111407,
+          "maximum_drawdown": 0.14335825990131434,
+          "fees": 8640.723500617345,
+          "risk_breach_days": 206,
+          "average_categories": [
+            0.9997448906653906,
+            0.0,
+            0.0,
+            0.0002551093346089099
+          ],
+          "annual_gross_turnover": 11.94157863404487,
+          "requested_orders": 58403,
+          "unfilled_orders": 27485,
+          "worst_daily_return": -0.11914976435981295,
+          "calmar": 4.641378874739543,
+          "monthly_win_rate": 1.0,
+          "annual_half_turnover": 5.970789317022435,
+          "category_min": [
+            0.9972988924614458,
+            0.0,
+            0.0,
+            5.5391025099993385e-11
+          ],
+          "category_max": [
+            0.999999999944609,
+            0.0,
+            0.0,
+            0.002701107538554126
+          ]
+        },
+        "2026": {
+          "days": 181,
+          "start": 20260105,
+          "end": 20260930,
+          "cumulative_return": 0.10814488512950504,
+          "annual_return": 0.15369289767300431,
+          "volatility": 0.25427186801716195,
+          "sharpe": 0.689428209595423,
+          "cvar95": 0.0354552653808748,
+          "maximum_drawdown": 0.23068966851575246,
+          "fees": 6224.957930790016,
+          "risk_breach_days": 167,
+          "average_categories": [
+            0.9997684270607817,
+            0.0,
+            0.0,
+            0.00023157293921793027
+          ],
+          "annual_gross_turnover": 8.667291921434964,
+          "requested_orders": 42065,
+          "unfilled_orders": 20018,
+          "worst_daily_return": -0.05801095876828055,
+          "calmar": 0.6662322533204799,
+          "monthly_win_rate": 0.6666666666666666,
+          "annual_half_turnover": 4.333645960717482,
+          "category_min": [
+            0.9977330790394211,
+            0.0,
+            0.0,
+            4.454880908610903e-11
+          ],
+          "category_max": [
+            0.9999999999554512,
+            0.0,
+            0.0,
+            0.0022669209605789
+          ]
+        }
+      },
+      "max_ledger_residual": 6.984919309616089e-10,
+      "decisions": 142,
+      "target_breaches": 138,
+      "execution_breaches": 132,
+      "target_bond_counts": {
+        "min": 0,
+        "max": 0,
+        "mean": 0.0
+      },
+      "average_target_turnover": 0.10832228346251473,
+      "first_target_categories": [
+        0.5000000000000001,
+        0.0,
+        0.0,
+        0.5
+      ],
+      "mean_preference": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "cvar_constraint": false,
+      "risk_count_meaning": "超参照风险，非违反自身约束"
+    },
+    "hmm_cvar": {
+      "full": {
+        "days": 666,
+        "start": 20240102,
+        "end": 20260930,
+        "cumulative_return": 0.9552209851235132,
+        "annual_return": 0.28879016559727066,
+        "volatility": 0.2245862498308213,
+        "sharpe": 1.2429482249856223,
+        "cvar95": 0.03405187938091179,
+        "maximum_drawdown": 0.25083837165408995,
+        "fees": 41976.02616158442,
+        "risk_breach_days": 264,
+        "average_categories": [
+          0.7556092435792021,
+          0.17222738011006916,
+          0.042381573470987054,
+          0.029781802839741564
+        ],
+        "annual_gross_turnover": 22.122216231484906,
+        "requested_orders": 160780,
+        "unfilled_orders": 44990,
+        "worst_daily_return": -0.10317031047464276,
+        "calmar": 1.1512997939386915,
+        "monthly_win_rate": 0.7272727272727273,
+        "annual_half_turnover": 11.061108115742453,
+        "category_min": [
+          0.5046195755270271,
+          1.3140765324860295e-10,
+          3.3775434884333254e-11,
+          2.827316158970916e-11
+        ],
+        "category_max": [
+          0.9995290702442248,
+          0.3843338817840887,
+          0.17010842772154677,
+          0.49538042430513507
+        ]
+      },
+      "annual": {
+        "2024": {
+          "days": 242,
+          "start": 20240102,
+          "end": 20241231,
+          "cumulative_return": 0.2275839546049756,
+          "annual_return": 0.23802953360581625,
+          "volatility": 0.2768489104178708,
+          "sharpe": 0.9089416367716481,
+          "cvar95": 0.0415000076121923,
+          "maximum_drawdown": 0.25083837165408995,
+          "fees": 11186.58222436267,
+          "risk_breach_days": 113,
+          "average_categories": [
+            0.6290400181895585,
+            0.24294099468900515,
+            0.07826498563279877,
+            0.04975400148863737
+          ],
+          "annual_gross_turnover": 23.319889501244855,
+          "requested_orders": 57977,
+          "unfilled_orders": 10811,
+          "worst_daily_return": -0.06323296946676482,
+          "calmar": 0.9489358906143064,
+          "monthly_win_rate": 0.5833333333333334,
+          "annual_half_turnover": 11.659944750622428,
+          "category_min": [
+            0.5046195755270271,
+            1.3140765324860295e-10,
+            3.3775434884333254e-11,
+            2.827316158970916e-11
+          ],
+          "category_max": [
+            0.8956215499942632,
+            0.361670981090196,
+            0.17010842772154677,
+            0.49538042430513507
+          ]
+        },
+        "2025": {
+          "days": 243,
+          "start": 20250102,
+          "end": 20251231,
+          "cumulative_return": 0.49667899020616857,
+          "annual_return": 0.5191998505147335,
+          "volatility": 0.18623311764154732,
+          "sharpe": 2.342462316961973,
+          "cvar95": 0.02904234093105794,
+          "maximum_drawdown": 0.12698250279496692,
+          "fees": 14314.601026879298,
+          "risk_breach_days": 81,
+          "average_categories": [
+            0.8713500875885546,
+            0.09185230033569372,
+            0.024820723811754184,
+            0.01197688826399716
+          ],
+          "annual_gross_turnover": 19.69162078830685,
+          "requested_orders": 59759,
+          "unfilled_orders": 23975,
+          "worst_daily_return": -0.10317031047464276,
+          "calmar": 4.088751119932348,
+          "monthly_win_rate": 0.9166666666666666,
+          "annual_half_turnover": 9.845810394153425,
+          "category_min": [
+            0.5789498193563715,
+            0.0010640876509475513,
+            8.673211549019677e-06,
+            5.019340498790825e-11
+          ],
+          "category_max": [
+            0.99890924845831,
+            0.314734983761446,
+            0.13483770738022247,
+            0.08347945910197885
+          ]
+        },
+        "2026": {
+          "days": 181,
+          "start": 20260105,
+          "end": 20260930,
+          "cumulative_return": 0.06418218496977457,
+          "annual_return": 0.09046922775567912,
+          "volatility": 0.19193270447181887,
+          "sharpe": 0.5471882660321195,
+          "cvar95": 0.027573882268096355,
+          "maximum_drawdown": 0.17732511801058193,
+          "fees": 16474.842910342453,
+          "risk_breach_days": 70,
+          "average_categories": [
+            0.7694475167837375,
+            0.18558898042537736,
+            0.017981024984993453,
+            0.026982477805891348
+          ],
+          "annual_gross_turnover": 23.784082316625028,
+          "requested_orders": 43044,
+          "unfilled_orders": 10204,
+          "worst_daily_return": -0.05019560697952463,
+          "calmar": 0.5101884536756961,
+          "monthly_win_rate": 0.6666666666666666,
+          "annual_half_turnover": 11.892041158312514,
+          "category_min": [
+            0.577775002357864,
+            0.00045992600989578746,
+            9.44344057451101e-06,
+            4.654565621819984e-11
+          ],
+          "category_max": [
+            0.9995290702442248,
+            0.3843338817840887,
+            0.049086783960304664,
+            0.12744255606348598
+          ]
+        }
+      },
+      "max_ledger_residual": 2.561137080192566e-09,
+      "decisions": 142,
+      "target_breaches": 0,
+      "execution_breaches": 53,
+      "target_bond_counts": {
+        "min": 9,
+        "max": 15,
+        "mean": 12.816901408450704
+      },
+      "average_target_turnover": 0.26938529290242713,
+      "first_target_categories": [
+        0.49999999974502957,
+        1.9346666478892218e-10,
+        3.5937286182059465e-11,
+        0.5000000000255664
+      ],
+      "mean_preference": [
+        0.7656853820940335,
+        0.19085295317420764,
+        0.04346166473175903,
+        0.0
+      ],
+      "cvar_constraint": true,
+      "risk_count_meaning": "超过共同CVaR预算"
+    },
+    "ppo_cvar": {
+      "full": {
+        "days": 666,
+        "start": 20240102,
+        "end": 20260930,
+        "cumulative_return": 0.5314093595421607,
+        "annual_return": 0.1749910128408787,
+        "volatility": 0.10220867091681438,
+        "sharpe": 1.6295218483323746,
+        "cvar95": 0.015886566437612305,
+        "maximum_drawdown": 0.11978001999567911,
+        "fees": 29046.961200564445,
+        "risk_breach_days": 0,
+        "average_categories": [
+          0.2485427227015937,
+          0.24039134845525037,
+          0.2531430904625373,
+          0.2579228383806182
+        ],
+        "annual_gross_turnover": 17.006810283750777,
+        "requested_orders": 146601,
+        "unfilled_orders": 1574,
+        "worst_daily_return": -0.04270073112851913,
+        "calmar": 1.4609365806349945,
+        "monthly_win_rate": 0.8181818181818182,
+        "annual_half_turnover": 8.503405141875389,
+        "category_min": [
+          0.15522811556246663,
+          0.11584383339183173,
+          0.13247592373080425,
+          0.1527351314192309
+        ],
+        "category_max": [
+          0.38492290401457596,
+          0.395144455544373,
+          0.3017787560990726,
+          0.5630508375117872
+        ]
+      },
+      "annual": {
+        "2024": {
+          "days": 242,
+          "start": 20240102,
+          "end": 20241231,
+          "cumulative_return": 0.17411800420528523,
+          "annual_return": 0.18193174791980327,
+          "volatility": 0.10620954116563218,
+          "sharpe": 1.6272731695956428,
+          "cvar95": 0.016267844572232924,
+          "maximum_drawdown": 0.09550316016558713,
+          "fees": 8633.797836468955,
+          "risk_breach_days": 0,
+          "average_categories": [
+            0.2245651788117998,
+            0.2360299888645997,
+            0.2578599847573888,
+            0.2815448475662115
+          ],
+          "annual_gross_turnover": 17.00688621015954,
+          "requested_orders": 51356,
+          "unfilled_orders": 479,
+          "worst_daily_return": -0.028220118678619177,
+          "calmar": 1.9049814435916346,
+          "monthly_win_rate": 0.8333333333333334,
+          "annual_half_turnover": 8.50344310507977,
+          "category_min": [
+            0.15522811556246663,
+            0.11584383339183173,
+            0.13247592373080425,
+            0.19736836469847507
+          ],
+          "category_max": [
+            0.2979408194115634,
+            0.3168100828532912,
+            0.3017787560990726,
+            0.5630508375117872
+          ]
+        },
+        "2025": {
+          "days": 243,
+          "start": 20250102,
+          "end": 20251231,
+          "cumulative_return": 0.2724232516144385,
+          "annual_return": 0.28382799286210836,
+          "volatility": 0.07635810527206983,
+          "sharpe": 3.3119400038263054,
+          "cvar95": 0.010652602548501226,
+          "maximum_drawdown": 0.03986371547012024,
+          "fees": 11450.32504584279,
+          "risk_breach_days": 0,
+          "average_categories": [
+            0.24654503713356304,
+            0.2678668174131363,
+            0.2588871346629013,
+            0.22670101079039962
+          ],
+          "annual_gross_turnover": 17.548290075546433,
+          "requested_orders": 54801,
+          "unfilled_orders": 693,
+          "worst_daily_return": -0.03986371547012035,
+          "calmar": 7.11995832588287,
+          "monthly_win_rate": 1.0,
+          "annual_half_turnover": 8.774145037773216,
+          "category_min": [
+            0.20992121954389817,
+            0.18877086906803517,
+            0.22208592305138722,
+            0.1527351314192309
+          ],
+          "category_max": [
+            0.279075426409449,
+            0.395144455544373,
+            0.2980227842053012,
+            0.3269735479546544
+          ]
+        },
+        "2026": {
+          "days": 181,
+          "start": 20260105,
+          "end": 20260930,
+          "cumulative_return": 0.025056851441422667,
+          "annual_return": 0.03505636548583668,
+          "volatility": 0.12470147667418965,
+          "sharpe": 0.33869618112438443,
+          "cvar95": 0.01955131348718102,
+          "maximum_drawdown": 0.11978001999567844,
+          "fees": 8962.838318252701,
+          "risk_breach_days": 0,
+          "average_categories": [
+            0.2832830719522118,
+            0.20933560295343376,
+            0.2391249072578819,
+            0.2682564178364725
+          ],
+          "annual_gross_turnover": 16.2797497113902,
+          "requested_orders": 40444,
+          "unfilled_orders": 402,
+          "worst_daily_return": -0.04270073112851913,
+          "calmar": 0.2926728972586704,
+          "monthly_win_rate": 0.5555555555555556,
+          "annual_half_turnover": 8.1398748556951,
+          "category_min": [
+            0.20533633948116659,
+            0.14725092609358,
+            0.18482192082302176,
+            0.18312245735259003
+          ],
+          "category_max": [
+            0.38492290401457596,
+            0.2790830531787554,
+            0.2677410690967503,
+            0.35283051300397594
+          ]
+        }
+      },
+      "max_ledger_residual": 1.1641532182693481e-08,
+      "decisions": 142,
+      "target_breaches": 0,
+      "execution_breaches": 0,
+      "target_bond_counts": {
+        "min": 9,
+        "max": 15,
+        "mean": 12.816901408450704
+      },
+      "average_target_turnover": 0.23192867483292606,
+      "first_target_categories": [
+        0.1559464650776177,
+        0.21128716694330918,
+        0.13276636797879415,
+        0.500000000000279
+      ],
+      "mean_preference": [
+        0.24812400297970968,
+        0.2490751232986831,
+        0.2527401454119969,
+        0.2500607283096103
+      ],
+      "cvar_constraint": true,
+      "risk_count_meaning": "超过共同CVaR预算"
+    }
+  },
+  "monthly_returns": {
+    "full_q5": {
+      "202401": -0.19865672602469886,
+      "202402": 0.03533044907061389,
+      "202403": 0.09003710980943236,
+      "202404": -0.01560637422718203,
+      "202405": 0.005310681091489133,
+      "202406": -0.09067508334190677,
+      "202407": 0.0343109456207249,
+      "202408": -0.011656468907965345,
+      "202409": 0.2388844577142526,
+      "202410": 0.07193823887474982,
+      "202411": 0.08731115280563873,
+      "202412": -0.03910560313766831,
+      "202501": 0.010083758417761102,
+      "202502": 0.08475707402134458,
+      "202503": 0.02777279179358416,
+      "202504": 0.01785750992738344,
+      "202505": 0.07281836171446598,
+      "202506": 0.07367947679990161,
+      "202507": 0.062447523679121986,
+      "202508": 0.060900578354911694,
+      "202509": 0.012052541126271521,
+      "202510": 0.050448232769374934,
+      "202511": 0.032726908041547986,
+      "202512": 0.0008798389334636614,
+      "202601": 0.08281853323369393,
+      "202602": 0.04425718276458501,
+      "202603": -0.06476814431180056,
+      "202604": 0.06871144006022245,
+      "202605": -0.06051958054179973,
+      "202606": -0.0984289612742213,
+      "202607": 0.01383272250163925,
+      "202608": 0.13953606225588921,
+      "202609": 0.002008905971457642
+    },
+    "hmm_cvar": {
+      "202401": -0.13980527073022242,
+      "202402": 0.04226406173188457,
+      "202403": 0.06744413633214696,
+      "202404": -0.005793860248273108,
+      "202405": 0.007913659486034064,
+      "202406": -0.07153767750246376,
+      "202407": 0.028930828474196035,
+      "202408": -0.007045550413598223,
+      "202409": 0.2130373584898102,
+      "202410": 0.07796894275524346,
+      "202411": 0.05002464538254947,
+      "202412": -0.017184431374800413,
+      "202501": 0.00403808855958343,
+      "202502": 0.05301377563688359,
+      "202503": 0.02208396595431039,
+      "202504": 0.01063527707798384,
+      "202505": 0.042065530878163226,
+      "202506": 0.06903515830666307,
+      "202507": 0.06057284641837768,
+      "202508": 0.060527460524089305,
+      "202509": 0.012562431675144925,
+      "202510": 0.04968383041441293,
+      "202511": 0.02924299088395932,
+      "202512": -0.00019405296879781986,
+      "202601": 0.08053880315957396,
+      "202602": 0.04224863393339473,
+      "202603": -0.05855171313681384,
+      "202604": 0.042546722150198724,
+      "202605": -0.058652472669685096,
+      "202606": -0.06869433315725548,
+      "202607": 0.010353745619998245,
+      "202608": 0.0834936481852,
+      "202609": 0.0031600499472670407
+    },
+    "ppo_cvar": {
+      "202401": -0.04784347322193072,
+      "202402": 0.025370109835227694,
+      "202403": 0.04739300952771863,
+      "202404": 0.008646177153449175,
+      "202405": 0.00785326267792441,
+      "202406": -0.018755536195411704,
+      "202407": 0.019398154232408205,
+      "202408": 0.002650098570925463,
+      "202409": 0.0665446260113296,
+      "202410": 0.041054267438417114,
+      "202411": 0.013711329932048155,
+      "202412": 0.0005522143436169635,
+      "202501": 0.019942798411601625,
+      "202502": 0.026162473619313786,
+      "202503": 0.028199888011624097,
+      "202504": 0.025032767893524932,
+      "202505": 0.013799402767047164,
+      "202506": 0.01658036569918897,
+      "202507": 0.013492692108346471,
+      "202508": 0.019643474789222237,
+      "202509": 0.034185281696915704,
+      "202510": 0.029641762128733484,
+      "202511": 0.013041906593570296,
+      "202512": 0.004037014044409704,
+      "202601": 0.06841257286190383,
+      "202602": 0.010169299509142915,
+      "202603": -0.048140723357163906,
+      "202604": 0.018766442847270248,
+      "202605": -0.02268599018505635,
+      "202606": -0.0553028323359368,
+      "202607": 0.005269583765862951,
+      "202608": 0.06985199733411585,
+      "202609": -0.013642304782721215
+    }
+  },
+  "id": "report-three-methods-unified-v1",
+  "source_manifests": {
+    "artifacts\\joint-ppo\\report-three-methods-v1": {
+      "sha256": "1087430d6290d51f372c5e84a6ed4299f2b9a3350a0f88f052bf7748f7cff18d",
+      "files": {
+        "bond-selection.json": "c4c06e73393e2509004ab81f0aa6b2184e789bc45b250d1aaf01c9e3bf1861a5",
+        "checkpoint-bindings.json": "85db66617b743dd16665ec1f01eeeb3fa6c7e055ec1c2969176597df04c75f6e",
+        "code.json": "5fb750fa2097c9e51a26d576fd65aef7734608bf3371c01bef25481d033ee328",
+        "full_q5/complete.json": "6b901ba2c1351e57638d63515c8aa61e17c4fd22bb21cb77229676413be9afcf",
+        "full_q5/decisions.jsonl": "03300b436464ba553f7c77862c418fac2327c0211797ebe815f62112883ce42a",
+        "full_q5/ledger.jsonl": "103ad937e16f0e5e7e98ecfdb4013458770da30609271020fe2ba36f37be1447",
+        "hmm_cvar/complete.json": "40ae4c96a7f36aa1d1d9f358d8746f6aed1b3412e6251e3418516a1522cd16de",
+        "hmm_cvar/decisions.jsonl": "ed0f7dbfad4d1bd785cc2a78563e4bffbd3aa79f7cf5f1ac5a674165d8565853",
+        "hmm_cvar/ledger.jsonl": "e1c1d58b78a388d69f5f73ceb881cdcfd81cdc9bedeb9715444dd047a582a1f7",
+        "inputs.json": "c85f012694821cf9e4c97ccabdcd65d9df951329ea17c3f59ffb5f9f32896a8e",
+        "market-source-check.json": "c0c680ddb00ff4dfd500a8c26aa6a197ddff397cb092ba2370b3628e2f4d184a",
+        "metrics.json": "173cbd6f4ec69bd761699693e800676fdb828ca378dde6192cea6063d86b2d33",
+        "ppo-equivalence.json": "4d6b4445ca61d9544da9c1bb6de65ef123b18a236d8a32cb9187a79f882b202e",
+        "ppo_cvar/complete.json": "951ec76dab0007150f728e3bbfc1994cda3a14c98d82ad0ee9bc9f3b61f9f0fd",
+        "ppo_cvar/decisions.jsonl": "1410892cc9af91856bffabebf383195186d92b3b46f7a59e3a1275d0763ef1ab",
+        "ppo_cvar/ledger.jsonl": "b20d7fc33f6385dc5f24fca8b66458133638e92c3f1cea2f8af83a72c1ad62f7",
+        "protocol.json": "072abd6acfaba84721632168078df0f9622e768acfa57c3473b1b23ab061322d",
+        "status.json": "6345d9fe18d6094eb0c92cce155b370d089fcae5775dbc71df8bb1ced0e1647c"
+      }
+    },
+    "artifacts\\joint-ppo\\report-three-methods-v1-summary": {
+      "sha256": "f99143561b55480ce4e641b346ff424aa1392b39c828b10848432290df4a8c07",
+      "files": {
+        "comparison.json": "779691a5aed7d6b145a2d543860a4a2ee0040919432c39fe3180cf84b8f3d906",
+        "metrics.csv": "2c125946eb687d0abd5f4375d47d27b04677663cf237de12583d875631394b74",
+        "nav-drawdown-stock.png": "e25aca53a5963ffcb1da62e35060e456bab6f9b433ccba37bd10ddde7204c320",
+        "report.md": "d31b1cb5dbd8758f82b5d0876b78f99e411dd572b3233192f70e112dfbbcf660"
+      }
+    }
+  },
+  "inputs": {
+    "corrected_forward": "59e7baa7c4ba5f51499e5773467f10c9c1af39b0a30fbca7ffbe7ca7fe6d4955",
+    "treasury": "40b548f27bc877cb2e2224ebe05019b7b3b4306f4d22858cfddb07d757d39f21",
+    "treasury_model_manifest": "b8941f3e4ea5f12105d031776e105637045057fb9ae2a0fc3c38f44bf2dfbf37",
+    "gold": "d64826cf7054f956e47a58c278010beb5689bbd040af71b8d4039d5f360208e6",
+    "stock_market_manifest": "a12e1d44f6a4f81785efd3e156474a721b174adcb134ffe24225a32c3224de5a",
+    "etf": {
+      "manifest.json": "c2ac0261641a5a31e3ced4a7949b61829a57a0d0c7e11904b63f05f95d2ee69d",
+      "dates.npy": "4f8a80d49f9d135c03af0e7be8ad58b87159a986a34332f4985fd4d605827040",
+      "prices.npy": "683b30b3e59462d6dc89dacc641420fa7ed893db638795b56e0a98336d5e41f9",
+      "tradable.npy": "265424145dce59548db91ef507719384b269ad05cc646f43a193735367f87310"
+    }
+  },
+  "checkpoints": {
+    "2024": {
+      "last_training_date": 20231228,
+      "first_signal": 20231229,
+      "checkpoint_sha256": "b2c39a9dfe691f48daccc0ca40d4778fe4f052bd3907b87def5ebd3e486b0cc4"
+    },
+    "2025": {
+      "last_training_date": 20250102,
+      "first_signal": 20250103,
+      "checkpoint_sha256": "884f5910f79cce11adf2934279dbfa7b2cfa4d63b4db8250e579a5c471cc09c9"
+    },
+    "2026": {
+      "last_training_date": 20251230,
+      "first_signal": 20251231,
+      "checkpoint_sha256": "ceae04055b02d727de7711b0aec2c998f45f287180d743a0372521ae2ff85fb9"
+    }
+  },
+  "ppo_equivalence": {
+    "status": "exact_replay",
+    "source": "E:\\AI+风险管理\\github-project\\artifacts\\joint-ppo\\q5-au-v1",
+    "ledger_sha256": "b20d7fc33f6385dc5f24fca8b66458133638e92c3f1cea2f8af83a72c1ad62f7",
+    "decisions_sha256": "1410892cc9af91856bffabebf383195186d92b3b46f7a59e3a1275d0763ef1ab"
+  },
+  "protected": "原运行、逐日账本、目标、指标及所引用模型继续保留；无新模型晋升"
+}
