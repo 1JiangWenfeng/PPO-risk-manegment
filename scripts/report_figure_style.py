@@ -88,14 +88,28 @@ def render(data, report, destination):
     ax.text(.5,.08,'数量按 t−1 估值冻结；成交价变化与未成交会使实际持仓偏离目标。',ha='center',fontsize=9.2,color=MUTED)
     save(fig,'timeline')
 
-    fig,ax=plt.subplots(figsize=(7.6,3.0));fig.subplots_adjust(0,0,1,1)
+    fig,ax=plt.subplots(figsize=(7.6,4.8));fig.subplots_adjust(0,0,1,1)
     ax.set(xlim=(0,1),ylim=(0,1));ax.axis('off')
-    card(ax,.015,.34,.21,.32,'62维状态','训练段标准化',fs=11)
-    card(ax,.32,.59,.29,.32,'Actor：64 → 64 → 3','Tanh · 高斯动作',fc='#EDF6F3',accent=COLORS[2],fs=10.5)
-    card(ax,.32,.07,.29,.32,'Critic：64 → 64 → 1','Tanh · 状态价值',fs=10.5)
-    card(ax,.715,.59,.27,.32,'四类配置偏好','现金基准logit=0\nSoftmax映射',fc='#FBF6EA',accent='#C09A48',fs=10.5)
-    card(ax,.715,.07,.27,.32,'PPO更新','回报与优势估计\n裁剪策略目标',fs=10.5)
-    for a,b in [((.23,.55),(.31,.75)),((.23,.45),(.31,.23)),((.62,.75),(.705,.75)),((.62,.23),(.705,.23))]:arrow(ax,a,b)
+    card(ax,.025,.72,.22,.20,'62维状态','训练段标准化',fs=10.5)
+    card(ax,.37,.72,.28,.20,'Actor：64 → 64 → 3','Tanh · 原始高斯动作',fc='#EDF6F3',accent=COLORS[2],fs=10)
+    card(ax,.75,.72,.22,.20,'四类偏好','Softmax；现金logit=0',fc='#FBF6EA',accent='#C09A48',fs=10)
+    card(ax,.025,.40,.28,.20,'Critic：64 → 64 → 1','Tanh · 状态价值',fs=10)
+    card(ax,.37,.40,.28,.20,'奖励与下一状态','净收益 · 回撤 · 实际持仓',fc='#EDF6F3',accent=COLORS[2],fs=10)
+    card(ax,.75,.40,.22,.20,'风险约束与执行','CVaR → 订单 → 账户',fc='#FBF6EA',accent='#C09A48',fs=10)
+    card(ax,.37,.075,.28,.20,'PPO更新','优势估计 · 裁剪目标',fs=10.5)
+    for a,b in [((.255,.82),(.36,.82)),((.66,.82),(.74,.82)),((.135,.71),(.135,.61)),
+                ((.86,.71),(.86,.61)),((.74,.50),(.66,.50)),((.51,.39),(.51,.285))]:arrow(ax,a,b)
+    ax.plot([.165,.165,.36],[.39,.175,.175],c='#8196A7',lw=1)
+    arrow(ax,(.30,.175),(.36,.175))
+    # Next state enters the next decision; gradient updates apply only to networks.
+    ax.plot([.51,.51,.285,.285,.245],[.61,.65,.65,.68,.68],c='#8196A7',lw=1)
+    arrow(ax,(.245,.68),(.20,.71))
+    ax.text(.43,.665,'下一决策',fontsize=8,color=MUTED,ha='center')
+    ax.plot([.66,.70,.70,.51],[.175,.175,.975,.975],c='#8196A7',lw=1,ls='--')
+    arrow(ax,(.51,.975),(.51,.93))
+    ax.plot([.36,.09,.09],[.13,.13,.34],c='#8196A7',lw=1,ls='--')
+    arrow(ax,(.09,.34),(.09,.39))
+    ax.text(.81,.22,'虚线：网络参数更新\n风险求解器独立运行',fontsize=8.5,color=MUTED,ha='center',va='center')
     save(fig,'network')
 
     fig,axs=plt.subplots(2,1,figsize=(7.6,5.0),sharex=True,gridspec_kw={'height_ratios':[1.1,1]})
@@ -163,7 +177,7 @@ def render(data, report, destination):
     for i,(ax,k) in enumerate(zip(axs,['hmm_cvar','ppo_cvar'])):
         d=data[k];c=COLORS[list(LABELS).index(k)]
         budget=d.budget.to_numpy()*100;risk=d.current_cvar.to_numpy()*100
-        ax.plot(d.time,budget,c='#899BAA',ls='--',lw=1,label='共同动态预算')
+        ax.plot(d.time,budget,c='#303943',ls='--',lw=1.25,label='共同动态预算')
         ax.plot(d.time,risk,c=c,lw=1.15,label='日终情景CVaR')
         ax.fill_between(d.time,risk,budget,where=risk>budget+2e-4,interpolate=True,color='#D57C72',alpha=.25,label='超过预算区间')
         ax.set_title(f'({chr(97+i)}) {LABELS[k]}');ax.set_ylabel('情景损失 / %');ax.set_ylim(0,ymax)

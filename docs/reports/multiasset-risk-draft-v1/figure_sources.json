@@ -9,7 +9,7 @@
     "artifacts\\joint-ppo\\treasury-reference-v3\\policy-2025\\complete.json": "18b75edcc4d2702c9508811bc8ae72660be33119c49812982481fd1ea617ac0c",
     "artifacts\\joint-ppo\\treasury-reference-v3\\policy-2026\\complete.json": "6d8109b1871f5f7792d6b7478e31660635b22c3cc1ba1ab370cc6b458f2ff29b"
   },
-  "style": "academic-v0.6-vector",
+  "style": "academic-v0.8-vector",
   "figures": [
     "annual.pdf",
     "architecture.pdf",
