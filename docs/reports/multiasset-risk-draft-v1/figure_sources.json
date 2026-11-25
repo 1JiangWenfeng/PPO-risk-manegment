@@ -1,12 +1,15 @@
 {
-  "description": "Frozen ledgers and summary; no new strategy evaluation",
+  "description": "Direct treasury Q5 reference: audited frozen ledgers and freshly trained annual policies; rendering only",
   "source_sha256": {
-    "artifacts\\joint-ppo\\report-three-methods-v1-summary\\comparison.json": "779691a5aed7d6b145a2d543860a4a2ee0040919432c39fe3180cf84b8f3d906",
-    "artifacts\\joint-ppo\\report-three-methods-v1\\full_q5\\ledger.jsonl": "103ad937e16f0e5e7e98ecfdb4013458770da30609271020fe2ba36f37be1447",
-    "artifacts\\joint-ppo\\report-three-methods-v1\\hmm_cvar\\ledger.jsonl": "e1c1d58b78a388d69f5f73ceb881cdcfd81cdc9bedeb9715444dd047a582a1f7",
-    "artifacts\\joint-ppo\\report-three-methods-v1\\ppo_cvar\\ledger.jsonl": "b20d7fc33f6385dc5f24fca8b66458133638e92c3f1cea2f8af83a72c1ad62f7"
+    "artifacts\\joint-ppo\\treasury-reference-v3-summary\\comparison.json": "da8acb1c1437b55e5dd1ff5fd3fae57747cc9be89ca9f950c0d2af8c4c638120",
+    "artifacts\\joint-ppo\\treasury-reference-v3\\full_q5\\ledger.jsonl": "bc872fd05debcd973442186c1ca3e5b7535ed504d6ee2f5f43881946b9c3a954",
+    "artifacts\\joint-ppo\\treasury-reference-v3\\hmm_cvar\\ledger.jsonl": "367e1e6be037b9041f4fa1f552a441496a12b763730e625d97f2b88340ef300f",
+    "artifacts\\joint-ppo\\treasury-reference-v3\\ppo_cvar\\ledger.jsonl": "e0babedecef9fc771916c798157e6182be11e013a00ab3f0fc5a162f1615707b",
+    "artifacts\\joint-ppo\\treasury-reference-v3\\policy-2024\\complete.json": "62d06271de314c4026607f7faadcaeecfb28fc3133667ca0ecb19793daa52486",
+    "artifacts\\joint-ppo\\treasury-reference-v3\\policy-2025\\complete.json": "18b75edcc4d2702c9508811bc8ae72660be33119c49812982481fd1ea617ac0c",
+    "artifacts\\joint-ppo\\treasury-reference-v3\\policy-2026\\complete.json": "6d8109b1871f5f7792d6b7478e31660635b22c3cc1ba1ab370cc6b458f2ff29b"
   },
-  "style": "academic-v0.3-vector",
+  "style": "academic-v0.6-vector",
   "figures": [
     "annual.pdf",
     "architecture.pdf",

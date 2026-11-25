@@ -11,9 +11,11 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT/'docs/reports/multiasset-risk-draft-v1'
 FIG = OUT/'figures'
 FIG.mkdir(parents=True, exist_ok=True)
-SRC = ROOT/'artifacts/joint-ppo/report-three-methods-v1'
-SUMMARY = ROOT/'artifacts/joint-ppo/report-three-methods-v1-summary/comparison.json'
+SRC = ROOT/'artifacts/joint-ppo/treasury-reference-v3'
+SUMMARY = ROOT/'artifacts/joint-ppo/treasury-reference-v3-summary/comparison.json'
 report = json.loads(SUMMARY.read_text(encoding='utf-8'))
+assert report['ppo_retrained']
+assert report['protocol']['risk_budget'] == 'HMM_equity_original_stock_Q5_plus_fresh_equal_weight_treasury_Q5'
 labels = {'full_q5':'满仓目标Q5', 'hmm_cvar':'HMM-CVaR', 'ppo_cvar':'PPO-CVaR'}
 data={}
 fingerprints={}
@@ -22,6 +24,9 @@ def sha(p):
 for n,h in json.loads((SRC/'complete.json').read_text())['files'].items():
     assert sha(SRC/n)==h,n
 fingerprints[str(SUMMARY.relative_to(ROOT))]=sha(SUMMARY)
+assert report['source_sha256'] == sha(SRC/'complete.json')
+for n,h in json.loads((SUMMARY.parent/'complete.json').read_text())['files'].items():
+    assert sha(SUMMARY.parent/n)==h,n
 for k in labels:
     p=SRC/k/'ledger.jsonl'
     rows=[]
@@ -59,8 +64,23 @@ table('breach_table',['方法','目标 / 142','成交后 / 142','日终 / 666'],
  [labels[k],a['target_breaches'],a['execution_breaches'],a['full']['risk_breach_days']] for k,a in report['accounts'].items()])
 train=[]
 for y in [2024,2025,2026]:
-    p=ROOT/f'artifacts/joint-ppo/q5-au-v1/policy-{y}/complete.json'
+    p=SRC/f'policy-{y}/complete.json'
     d=json.loads(p.read_text());train.append([y,'2021-01-04',str(d['last_training_date']),str(d['first_signal']),20])
+    assert d['risk_reference']=='treasury_q5'
+    assert d['checkpoint_sha256']==sha(p.parent/'checkpoint-20.pt')
+    fingerprints[str(p.relative_to(ROOT))]=sha(p)
 table('train_table',['模型年份','历史起点','末训练日期','首评价信号','训练轮数'],train)
-(OUT/'figure_sources.json').write_text(json.dumps({'description':'Frozen ledgers and summary; no new strategy evaluation','source_sha256':fingerprints,'style':'academic-v0.3-vector','figures':[p.name for p in sorted(FIG.glob('*.pdf'))]},ensure_ascii=False,indent=2),encoding='utf-8')
-print('Generated',len(list(FIG.glob('*.png'))),'figures and 6 tables')
+accounts=report['accounts']
+ppo=accounts['ppo_cvar']['full']
+improvements=[]
+for key,label in [('volatility','年化波动下降'),('cvar95','日CVaR95下降'),('maximum_drawdown','最大回撤幅度下降')]:
+    improvements.append([label]+[pct(1-ppo[key]/accounts[k]['full'][key]) for k in ('full_q5','hmm_cvar')])
+improvements.append(['夏普比率提高']+[f"{ppo['sharpe']-accounts[k]['full']['sharpe']:.4f}" for k in ('full_q5','hmm_cvar')])
+table('improvement_table',['指标','相对满仓目标Q5','相对HMM-CVaR'],improvements)
+derived={'source':str(SUMMARY.relative_to(ROOT)), 'source_sha256':sha(SUMMARY),
+         'risk_reduction_formula':'1 - PPO/reference','sharpe_change_formula':'PPO - reference',
+         'values':{k:{field:accounts[k]['full'][field] for field in ('volatility','cvar95','maximum_drawdown','sharpe','calmar','monthly_win_rate')} for k in labels},
+         'risk_reference':'treasury_q5','source_ppo_retrained':True,'new_training':False,'new_backtest':False}
+(OUT/'derived_metrics.json').write_text(json.dumps(derived,ensure_ascii=False,indent=2),encoding='utf-8')
+(OUT/'figure_sources.json').write_text(json.dumps({'description':'Direct treasury Q5 reference: audited frozen ledgers and freshly trained annual policies; rendering only','source_sha256':fingerprints,'style':'academic-v0.6-vector','figures':[p.name for p in sorted(FIG.glob('*.pdf'))]},ensure_ascii=False,indent=2),encoding='utf-8')
+print('Generated',len(list(FIG.glob('*.png'))),'figures and 7 tables')

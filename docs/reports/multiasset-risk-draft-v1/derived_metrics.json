@@ -1,6 +1,6 @@
 {
-  "source": "docs\\experiment-results\\report-three-methods-unified-v1.json",
-  "source_sha256": "6a9d0c741c83fd0c83baed52e971bef09e41bb3cd5f50507f5ec5bc5d29bca7e",
+  "source": "artifacts\\joint-ppo\\treasury-reference-v3-summary\\comparison.json",
+  "source_sha256": "da8acb1c1437b55e5dd1ff5fd3fae57747cc9be89ca9f950c0d2af8c4c638120",
   "risk_reduction_formula": "1 - PPO/reference",
   "sharpe_change_formula": "PPO - reference",
   "values": {
@@ -13,22 +13,24 @@
       "monthly_win_rate": 0.7575757575757576
     },
     "hmm_cvar": {
-      "volatility": 0.2245862498308213,
-      "cvar95": 0.03405187938091179,
-      "maximum_drawdown": 0.25083837165408995,
-      "sharpe": 1.2429482249856223,
-      "calmar": 1.1512997939386915,
+      "volatility": 0.2212473790655152,
+      "cvar95": 0.03346437165826811,
+      "maximum_drawdown": 0.2359429092142824,
+      "sharpe": 1.2302256261304907,
+      "calmar": 1.190151090579947,
       "monthly_win_rate": 0.7272727272727273
     },
     "ppo_cvar": {
-      "volatility": 0.10220867091681438,
-      "cvar95": 0.015886566437612305,
-      "maximum_drawdown": 0.11978001999567911,
-      "sharpe": 1.6295218483323746,
-      "calmar": 1.4609365806349945,
+      "volatility": 0.10230160234776275,
+      "cvar95": 0.01590281418794393,
+      "maximum_drawdown": 0.11980930455206984,
+      "sharpe": 1.6271696123337145,
+      "calmar": 1.4596117837857294,
       "monthly_win_rate": 0.8181818181818182
     }
   },
+  "risk_reference": "treasury_q5",
+  "source_ppo_retrained": true,
   "new_training": false,
   "new_backtest": false
 }
