@@ -1,0 +1,20 @@
+{
+  "description": "Frozen ledgers and summary; no new strategy evaluation",
+  "source_sha256": {
+    "artifacts\\joint-ppo\\report-three-methods-v1-summary\\comparison.json": "779691a5aed7d6b145a2d543860a4a2ee0040919432c39fe3180cf84b8f3d906",
+    "artifacts\\joint-ppo\\report-three-methods-v1\\full_q5\\ledger.jsonl": "103ad937e16f0e5e7e98ecfdb4013458770da30609271020fe2ba36f37be1447",
+    "artifacts\\joint-ppo\\report-three-methods-v1\\hmm_cvar\\ledger.jsonl": "e1c1d58b78a388d69f5f73ceb881cdcfd81cdc9bedeb9715444dd047a582a1f7",
+    "artifacts\\joint-ppo\\report-three-methods-v1\\ppo_cvar\\ledger.jsonl": "b20d7fc33f6385dc5f24fca8b66458133638e92c3f1cea2f8af83a72c1ad62f7"
+  },
+  "figures": [
+    "annual.png",
+    "architecture.png",
+    "monthly.png",
+    "nav_drawdown.png",
+    "network.png",
+    "risk_budget.png",
+    "tail_risk_return.png",
+    "timeline.png",
+    "weights.png"
+  ]
+}
