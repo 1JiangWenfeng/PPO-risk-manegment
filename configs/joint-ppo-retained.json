@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "retained_id": "joint-ppo-treasury-q5-retained-v1",
+  "status": "user_selected_research_reference",
+  "formal_promotion": false,
+  "account": "ppo_cvar_q5_au",
+  "run_directory": "artifacts/joint-ppo/q5-au-v1",
+  "bond_selection": "q5",
+  "run_manifest_sha256": "984b07b0f1bf25e26b481f88051eaa50aa83f0d1704c3af3c93ec3a9c3166169",
+  "record": "docs/experiment-results/joint-ppo-treasury-q5-retained-v1.json",
+  "record_sha256": "e6894b1c2c55304fd8724cca6598a0d15efaa26941efa5ce15f686ff40773a62",
+  "comparison_directory": "artifacts/joint-ppo/q5-vs-top10-v1",
+  "historical_control": "artifacts/joint-ppo/top10-au-v3",
+  "usage": "后续联合PPO研究默认对照；旧CLI默认top10保留兼容，新Q5复跑必须显式传--bond-selection q5，输出新目录；本文件不是自动训练开关"
+}

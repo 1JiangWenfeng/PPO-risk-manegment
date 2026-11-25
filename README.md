@@ -398,3 +398,10 @@ run失败封存：T/G/S生成完整666日，B0/B1/R0/R1/R2数值失败；八账�
 ## 实证研究二
 
 [PPO与CVaR多资产配置研究](docs/实证研究二_PPO与CVaR多资产配置研究.md)保存2024—2026年9月三组主结果及等权、换手、现金对照，含六组分年指标、报告引用正文和证据保留规则。全精度指标见[研究清单](docs/experiment-results/empirical-study-02-v1.json)与[指标CSV](docs/experiment-results/empirical-study-02-v1.csv)。本研究存在A500发布前回溯数据的可得性前视，作为已看历史上的描述性材料保存。
+
+
+## 当前保留的联合 PPO 研究版本（2026-11-25）
+
+用户确认保留 **国债 Q5＋PPO-CVaR**，作为后续联合配置实验的默认研究对照。股票 Q5 分桶＋国债 Q5 等权＋Au99.99＋现金，样本外夏普 **1.6295**、日 CVaR95 **1.5887%**、年化收益 **17.50%**、最大回撤 **−11.98%**。原 Top10 对照与模型继续保留。
+
+[方法及对比](docs/国债Q5联合PPO-CVaR回测对照.md) · [冻结指标与产物清单](docs/experiment-results/joint-ppo-treasury-q5-retained-v1.json) · [研究版本指针](configs/joint-ppo-retained.json)。历史非盲、单种子、合同现金流未认证，尚未正式晋升最优模型。
