@@ -180,7 +180,8 @@ class JointEnvironment(PortfolioEnv):
         decision = dict(signal_date=int(m.dates[signal]), cutoff=int(m.dates[signal-1]),
                         end_date=int(m.dates[self.day]), raw_action=np.asarray(latent).tolist(),
                         proposal=preference.tolist(), target=target, target_codes=target_codes,
-                        bond_top10=basket, scenario_proxy_cells=proxy,
+                        bond_basket=basket, bond_selection=m.bonds.selection if m.direct_bonds else "etf",
+                        scenario_proxy_cells=proxy,
                         execution_excess=max_trade_excess, order=asdict(order),
                         reward=reward, nav=nav, fees=fees)
         self.decisions.append(decision)

@@ -1,6 +1,7 @@
 """Run the common-calendar joint research controls and annual PPO-CVaR."""
 
 import argparse
+from dataclasses import asdict
 import json
 import math
 from pathlib import Path
@@ -31,7 +32,7 @@ def _read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _inputs(forward, treasury, gold):
+def _inputs(forward, treasury, gold, bond_selection="top10"):
     marker = _read(forward / "complete.json")
     evidence = marker["annual_evidence"]
     if (marker["years"] != list(range(2019, 2027))
@@ -53,7 +54,7 @@ def _inputs(forward, treasury, gold):
     if base.q.shape != (len(rows), base.n) or base.ranks.shape != base.q.shape:
         raise ValueError("invalid stock signal panel shape")
     base.score_positions = {int(row): i for i, row in enumerate(rows)}
-    bonds = BondHistory.read(treasury, BOND, base.dates)
+    bonds = BondHistory.read(treasury, BOND, base.dates, bond_selection)
     spot = read_gold(gold, base.dates)
     sources = dict(
         corrected_forward=digest(forward / "complete.json"),
@@ -97,8 +98,9 @@ def _verify_ledger(folder, env):
         if cert["target_cvar"]-cert["budget"] > 2e-6:
             raise ArithmeticError("target CVaR exceeded")
         weights = dict(zip(step["target_codes"], step["target"]["weights"]))
-        if not np.allclose([weights[c] for c in step["bond_top10"]],
-                           cert["category_weights"][1]/len(step["bond_top10"]),
+        basket = step.get("bond_basket", step.get("bond_top10"))
+        if not np.allclose([weights[c] for c in basket],
+                           cert["category_weights"][1]/len(basket),
                            atol=1e-9, rtol=0):
             raise ArithmeticError("target government-bond basket is not equal weight")
     return max_error
@@ -143,12 +145,26 @@ def _evaluate(market, folder, annual_policies=None):
     return report
 
 
-def run(forward, bond_source, gold_source, output, *, fixed_only=False, resume_from=None):
-    base, bonds, gold, sources = _inputs(forward, bond_source, gold_source)
+def run(forward, bond_source, gold_source, output, *, fixed_only=False, resume_from=None,
+        bond_selection="top10"):
+    if resume_from is not None:
+        prior_protocol = resume_from / "experiment.json"
+        previous_selection = _read(prior_protocol)["bond_selection"] if prior_protocol.exists() else "top10"
+        if previous_selection != bond_selection:
+            raise ValueError("cannot resume PPO across different bond selection rules")
+    protocol = dict(bond_selection=bond_selection, ppo=asdict(PPOConfig()),
+        selection_rule="ceil(candidate_count / 5)" if bond_selection == "q5" else "fixed Top 10",
+        history_start=HISTORY_START, evaluation=[BEGIN, END],
+        code={p.relative_to(REPO).as_posix(): digest(p)
+              for p in sorted((REPO / "src/cvar_portfolio/multiasset_ppo").glob("*.py"))})
+    save_json(output / "experiment.json", protocol)
+    base, bonds, gold, sources = _inputs(forward, bond_source, gold_source, bond_selection)
     save_json(output / "inputs.json", sources)
+    save_json(output / "bond-selection.json", bonds.selection_evidence)
+    fixed_arms = FIXED_ARMS if bond_selection == "top10" else (("fixed_q5_au", True, True),)
     if resume_from is None:
         comparisons = {}
-        for label, direct, spot in FIXED_ARMS:
+        for label, direct, spot in fixed_arms:
             print(f"START {label}", flush=True)
             comparisons[label] = _evaluate(
                 JointMarket(base, bonds, gold, direct_bonds=direct, spot_gold=spot),
@@ -158,7 +174,7 @@ def run(forward, bond_source, gold_source, output, *, fixed_only=False, resume_f
         if not (resume_from / "failed.json").is_file() or _read(resume_from / "inputs.json") != sources:
             raise ValueError("resume input is not a stopped run with identical data hashes")
         comparisons = _read(resume_from / "fixed-comparisons.json")
-        if set(comparisons) != {label for label, _, _ in FIXED_ARMS}:
+        if set(comparisons) != {label for label, _, _ in fixed_arms}:
             raise ValueError("the resume run lacks the fixed arms")
         for label in comparisons:
             prior = resume_from / label
@@ -195,7 +211,8 @@ def run(forward, bond_source, gold_source, output, *, fixed_only=False, resume_f
             "last_training_date": through, "first_signal": int(market.dates[first]),
             "checkpoint_sha256": digest(folder / "checkpoint-20.pt")})
         policies[year] = (policy.eval(), normalizer)
-    comparisons["ppo_cvar_top10_au"] = _evaluate(market, output / "ppo_cvar_top10_au", policies)
+    label = f"ppo_cvar_{bond_selection}_au"
+    comparisons[label] = _evaluate(market, output / label, policies)
     save_json(output / "metrics.json", comparisons)
     save_json(output / "complete.json", dict(
         status="completed_research_unverified",
@@ -211,6 +228,7 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--fixed-only", action="store_true")
     parser.add_argument("--resume-from", type=Path)
+    parser.add_argument("--bond-selection", choices=("top10", "q5"), default="top10")
     parser.add_argument("--wait-for-forward", type=Path,
                         help="Wait for the named in-progress corrected-forward status file")
     args = parser.parse_args()
@@ -226,7 +244,7 @@ def main():
                                        f"{state['status']}")
                 time.sleep(10)
         run(args.forward, args.bonds, args.gold, args.output, fixed_only=args.fixed_only,
-            resume_from=args.resume_from)
+            resume_from=args.resume_from, bond_selection=args.bond_selection)
     except Exception as exc:
         save_json(args.output / "failed.json", dict(status="failed", reason=repr(exc)))
         raise

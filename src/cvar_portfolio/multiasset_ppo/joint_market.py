@@ -1,7 +1,7 @@
 """Point-in-time quote and scenario views for the joint PPO research accounts."""
 
 import csv
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from io import TextIOWrapper
 from pathlib import Path
 from zipfile import ZipFile
@@ -45,7 +45,21 @@ def read_gold(path, dates):
     return result[:, 0], result[:, 1] > 0
 
 
-def _forward_bonds(frozen, dates):
+def _select_bonds(group, selection):
+    if selection not in ("top10", "q5"):
+        raise ValueError(f"unknown bond selection: {selection}")
+    if not group.height or group["issue_key"].n_unique() != group.height:
+        raise ValueError("bond candidates must be nonempty and unique by issue")
+    if not np.isfinite(group["score"].to_numpy()).all():
+        raise ValueError("nonfinite bond ranking score")
+    count = TOP if selection == "top10" else (group.height+4)//5
+    top = group.sort(["score", "ts_code"], descending=[True, False]).head(count)
+    if top.height != count:
+        raise ValueError("treasury basket incomplete")
+    return top
+
+
+def _forward_bonds(frozen, dates, selection="top10", evidence=None):
     frozen = Path(frozen)
     manifest = json.loads((frozen / "complete.json").read_text(encoding="utf-8"))
     names = ["training.json", "candidate-panel.parquet", "source.json"]
@@ -76,10 +90,13 @@ def _forward_bonds(frozen, dates):
         prediction = predict_model(model, transform(pool, process).select(columns).to_numpy())
         scores = pool.with_columns(pl.Series("score", prediction))
         for (i,), group in scores.group_by("session"):
-            top = group.sort(["score", "ts_code"], descending=[True, False]).head(TOP)
-            if top.height != TOP or top["issue_key"].n_unique() != TOP:
-                raise ValueError(f"treasury basket incomplete on signal {dates[i+1]}")
+            top = _select_bonds(group, selection)
             result[i+1] = tuple(top["column"])
+            if evidence is not None:
+                evidence[i+1] = dict(signal_date=int(dates[i+1]), cutoff=int(dates[i]),
+                    model_year=year, model_cutoff=lo, candidate_count=group.height,
+                    selected_count=top.height, selection=selection,
+                    codes=top["ts_code"].to_list(), issues=top["issue_key"].to_list())
     return result
 
 
@@ -102,16 +119,19 @@ class BondHistory:
     picks: dict
     observed_return: np.ndarray
     curve: np.ndarray
+    selection: str = "top10"
+    selection_evidence: dict = field(default_factory=dict)
 
     @classmethod
-    def read(cls, source, frozen, dates):
+    def read(cls, source, frozen, dates, selection="top10"):
         market = load_market(source)
         if not np.array_equal(dates, _market_dates(market)):
             raise ValueError("joint stock and bond dates differ")
         evidence = json.loads((Path(frozen) / "source.json").read_text(encoding="utf-8"))
         if digest(source) != evidence["sha256"]:
             raise ValueError("bond source differs from Top 10 training")
-        picks = _forward_bonds(frozen, dates)
+        evidence = {}
+        picks = _forward_bonds(frozen, dates, selection, evidence)
         observed = market.marks[1:].copy()
         issue_to_codes = {}
         for j, issue in enumerate(market.issues):
@@ -131,7 +151,7 @@ class BondHistory:
                               side="right")-1
         aligned = np.full((len(idx), len(TENORS)), np.nan)
         aligned[idx >= 0] = market.curve[idx[idx >= 0]]
-        return cls(market, picks, observed, aligned)
+        return cls(market, picks, observed, aligned, selection, evidence)
 
     def scenarios(self, cutoff, cols):
         lo = cutoff-LOOKBACK
@@ -159,7 +179,7 @@ class JointMarket:
         self.direct_bonds = direct_bonds
         self.spot_gold = spot_gold
         self.gold_code = GOLD_SPOT if spot_gold else GOLD_ETF
-        self.category_names = ("Q5", "treasury_top10" if direct_bonds else "511010",
+        self.category_names = ("Q5", f"treasury_{bonds.selection}" if direct_bonds else "511010",
                                self.gold_code)
         self.dates = base.dates
         self.stocks = base.stocks

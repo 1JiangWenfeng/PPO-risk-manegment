@@ -4,7 +4,7 @@ from scipy import sparse
 
 from cvar_portfolio.multiasset_ppo import allocation
 from cvar_portfolio.multiasset_ppo.allocation import allocate
-from cvar_portfolio.multiasset_ppo.joint_market import fill_bond_scenarios
+from cvar_portfolio.multiasset_ppo.joint_market import fill_bond_scenarios, _select_bonds
 from cvar_portfolio.q5_multiasset.contracts import AccountState, FrozenOrder
 from cvar_portfolio.q5_multiasset.execution import execute_order
 
@@ -100,3 +100,49 @@ def test_execution_cash_uses_trade_price_and_nav_uses_valuation():
                            execution_prices={"B": 100.})
     assert result.state.cash == pytest.approx(799.9)
     assert result.state.previous_nav == pytest.approx(1001.9)
+
+
+@pytest.mark.parametrize("size,expected", [(1, 1), (44, 9), (50, 10), (51, 11), (74, 15)])
+def test_bond_q5_uses_unique_candidate_count_and_deterministic_ties(size, expected):
+    import polars as pl
+    group = pl.DataFrame(dict(issue_key=[f"I{i:03}" for i in range(size)],
+                              ts_code=[f"B{i:03}" for i in range(size)],
+                              score=np.ones(size), column=np.arange(size))).reverse()
+    selected = _select_bonds(group, "q5")
+    assert selected.height == expected
+    assert selected["column"].to_list() == list(range(expected))
+    if size >= 10:
+        assert _select_bonds(group, "top10")["column"].to_list() == list(range(10))
+
+
+def test_bond_selection_rejects_duplicate_issues_and_missing_scores():
+    import polars as pl
+    group = pl.DataFrame(dict(issue_key=["I", "I"], ts_code=["A", "B"], score=[1., 2.]))
+    with pytest.raises(ValueError, match="unique"):
+        _select_bonds(group, "q5")
+    group = group.with_columns(pl.Series("issue_key", ["I", "J"]),
+                               pl.Series("score", [1., float("nan")]))
+    with pytest.raises(ValueError, match="nonfinite"):
+        _select_bonds(group, "q5")
+
+
+@pytest.mark.parametrize("count", [9, 15])
+def test_variable_q5_basket_keeps_equal_weights_and_excludes_old_bond(count):
+    q = np.full(10, .1)
+    returns = np.column_stack((np.full((252, 10), -.02), np.zeros((252, count+2))))
+    prior = np.r_[np.zeros(10+count), .2, 0., .8]
+    result = allocate(q, np.arange(10), prior, returns, np.full(252, 1/252),
+                      .5, .06, np.full(4, .25), True,
+                      bond_weights=np.r_[np.full(count, 1/count), 0.],
+                      reference_bond=np.zeros(252))
+    w = np.array(result["weights"])
+    np.testing.assert_allclose(w[10:10+count], result["certificate"]["category_weights"][1]/count,
+                               atol=1e-9, rtol=0)
+    assert w[10+count] == 0
+    assert result["certificate"]["fixed_turnover_from_exclusions"] == pytest.approx(.1)
+
+
+def test_joint_resume_rejects_top10_checkpoint_for_q5_before_loading_data(tmp_path):
+    from cvar_portfolio.multiasset_ppo.joint_run import run
+    with pytest.raises(ValueError, match="different bond selection"):
+        run(None, None, None, tmp_path / "new", resume_from=tmp_path, bond_selection="q5")
