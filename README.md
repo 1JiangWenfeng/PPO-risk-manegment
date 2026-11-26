@@ -427,3 +427,8 @@ run失败封存：T/G/S生成完整666日，B0/B1/R0/R1/R2数值失败；八账�
 ## 课程报告方法修订（v0.8）
 
 [最新PDF](artifacts/deliverables/多资产配置风险管理研究报告_方法修订版_v0.8.pdf)与[源码ZIP](artifacts/deliverables/多资产配置风险管理研究报告_LaTeX源码_v0.8.zip)：27页、9图、16表，补清HMM与风险时点，公式增加通俗解释和算例，实证结果保持。
+
+
+## 课程报告术语修订（v0.9）
+
+[最新PDF](artifacts/deliverables/多资产配置风险管理研究报告_术语修订版_v0.9.pdf)与[源码ZIP](artifacts/deliverables/多资产配置风险管理研究报告_LaTeX源码_v0.9.zip)：九条批注已落实，术语改为前20%优选标的，27页、9图、16表，绩效结果保持。

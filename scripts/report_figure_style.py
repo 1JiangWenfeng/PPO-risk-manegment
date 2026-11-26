@@ -8,7 +8,7 @@ from matplotlib.lines import Line2D
 from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
 from matplotlib.ticker import MaxNLocator
 
-LABELS = {'full_q5':'满仓目标Q5', 'hmm_cvar':'HMM-CVaR', 'ppo_cvar':'PPO-CVaR'}
+LABELS = {'full_q5':'满仓股票基准', 'hmm_cvar':'HMM-CVaR', 'ppo_cvar':'PPO-CVaR'}
 COLORS = ['#B66B45', '#416B9C', '#16837A']
 INK, MUTED, GRID = '#243748', '#60717F', '#E5EBEF'
 ASSET_COLORS = ['#446D98', '#6AA99B', '#D5AF59', '#DDE3E9']
@@ -64,7 +64,7 @@ def render(data, report, destination):
     fig,ax=plt.subplots(figsize=(7.6,5.2));fig.subplots_adjust(0,0,1,1)
     ax.set(xlim=(0,1),ylim=(0,1));ax.axis('off')
     for x,title,body,c in zip([.015,.355,.695],['股票候选','国债候选','黄金与现金'],
-                            ['年度前向评分\nQ5名单 · 五桶结构','LambdaRank评分\nQ5筛选 · 类内等权','Au99.99单资产\n现金独立结转'],ASSET_COLORS):
+                            ['滚动前向因子得分\n优选前20% · 五桶结构','LambdaRank因子得分\n优选前20% · 类内等权','Au99.99单资产\n现金独立结转'],ASSET_COLORS):
         card(ax,x,.79,.29,.18,title,body,accent=c)
         arrow(ax,(x+.145,.78),(x+.145,.69))
     card(ax,.015,.49,.97,.20,'PPO：形成四类配置偏好','输入：市场统计、候选篮子、HMM与实际账户状态',fc='#EDF6F3',accent=COLORS[2],fs=12)

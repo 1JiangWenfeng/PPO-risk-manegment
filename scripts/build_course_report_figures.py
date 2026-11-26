@@ -16,7 +16,7 @@ SUMMARY = ROOT/'artifacts/joint-ppo/treasury-reference-v3-summary/comparison.jso
 report = json.loads(SUMMARY.read_text(encoding='utf-8'))
 assert report['ppo_retrained']
 assert report['protocol']['risk_budget'] == 'HMM_equity_original_stock_Q5_plus_fresh_equal_weight_treasury_Q5'
-labels = {'full_q5':'满仓目标Q5', 'hmm_cvar':'HMM-CVaR', 'ppo_cvar':'PPO-CVaR'}
+labels = {'full_q5':'满仓股票基准', 'hmm_cvar':'HMM-CVaR', 'ppo_cvar':'PPO-CVaR'}
 data={}
 fingerprints={}
 def sha(p):
@@ -87,11 +87,11 @@ improvements=[]
 for key,label in [('volatility','年化波动下降'),('cvar95','日CVaR95下降'),('maximum_drawdown','最大回撤幅度下降')]:
     improvements.append([label]+[pct(1-ppo[key]/accounts[k]['full'][key]) for k in ('full_q5','hmm_cvar')])
 improvements.append(['夏普比率提高']+[f"{ppo['sharpe']-accounts[k]['full']['sharpe']:.4f}" for k in ('full_q5','hmm_cvar')])
-table('improvement_table',['指标','相对满仓目标Q5','相对HMM-CVaR'],improvements)
+table('improvement_table',['指标','相对满仓股票基准','相对HMM-CVaR'],improvements)
 derived={'source':str(SUMMARY.relative_to(ROOT)), 'source_sha256':sha(SUMMARY),
          'risk_reduction_formula':'1 - PPO/reference','sharpe_change_formula':'PPO - reference',
          'values':{k:{field:accounts[k]['full'][field] for field in ('volatility','cvar95','maximum_drawdown','sharpe','calmar','monthly_win_rate')} for k in labels},
          'risk_reference':'treasury_q5','source_ppo_retrained':True,'new_training':False,'new_backtest':False}
 (OUT/'derived_metrics.json').write_text(json.dumps(derived,ensure_ascii=False,indent=2),encoding='utf-8')
-(OUT/'figure_sources.json').write_text(json.dumps({'description':'Direct treasury Q5 reference: audited frozen ledgers and freshly trained annual policies; rendering only','source_sha256':fingerprints,'style':'academic-v0.8-vector','figures':[p.name for p in sorted(FIG.glob('*.pdf'))]},ensure_ascii=False,indent=2),encoding='utf-8')
+(OUT/'figure_sources.json').write_text(json.dumps({'description':'Direct treasury Q5 reference: audited frozen ledgers and freshly trained annual policies; rendering only','source_sha256':fingerprints,'style':'academic-v0.9-vector','figures':[p.name for p in sorted(FIG.glob('*.pdf'))]},ensure_ascii=False,indent=2),encoding='utf-8')
 print('Generated',len(list(FIG.glob('*.png'))),'figures and 7 tables')
