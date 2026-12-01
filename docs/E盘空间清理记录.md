@@ -1,5 +1,27 @@
 # E盘空间清理记录
 
+## 2026-12-01｜项目中间文件清理
+
+清理范围是本项目工作区。E盘可用空间从62.28 GiB增至70.49 GiB，净增8.21 GiB。
+
+| 处理内容 | 数量 | 文件占用减少 |
+| --- | ---: | ---: |
+| 删除可重建的Python字节码、pytest及LaTeX编译缓存 | 1,613 | 33.93 MiB |
+| 删除字节完全一致的旧版Parquet中间副本 | 2 | 0.52 GiB |
+| 原路径NTFS无损压缩已结束运行的账本、风险记录和冻结派生数组 | 179 | 7.66 GiB |
+
+两份Parquet在删除前分别与保留副本核对完整SHA-256，删除后复核保留副本。需要重跑旧阶段脚本时，可按下表从保留文件复制回原路径，也可按原配置重新生成。
+
+| 原路径 | 保留副本 |
+| --- | --- |
+| `artifacts/stage1/panel/daily_panel.parquet` | `artifacts/runs/_stages/data/77490a4cbd14851d/panel.parquet` |
+| `artifacts/stage2/features/weekly_stock_features.parquet` | `artifacts/runs/_stages/features/5cebb4d05c77b714/stock_features.parquet` |
+
+179份压缩文件逐份核对完整SHA-256、逻辑大小和修改时间。原始数据、提交包、报告交付文件、研究指标和配置在清理前后共核对3,662份SHA-256。实证研究一/二、模型、前向评分和失败记录保留，旧版共享硬链接、运行环境及其他项目保持原位。
+
+执行证据位于 `artifacts/disk-cleanup/20261201/`，可查 `summary.json`、清理清单、逐项记录、前后保护哈希和重复副本恢复映射。空间为当次测量，后续写入会改变 E 盘可用空间。
+
+
 ## 2026-11-25：新增无A500训练矩阵清理，恢复约75 GiB
 
 - 用户再次要求释放E盘至约75G，现场可用约38.2 GiB。本轮清理后核验约75.5 GiB，增加约37.2 GiB；正在运行的新任务仍会写入，空间读数随之浮动。
