@@ -1,0 +1,14 @@
+{
+  "id": "treasury-q5-hmm-stock-mapping-v1",
+  "baseline_run": "artifacts/joint-ppo/treasury-reference-v3",
+  "evaluation_dates": [20240102, 20260930],
+  "state_order": ["p_low", "p_normal", "p_stress"],
+  "original_anchors": [1.0, 0.85, 0.60],
+  "candidate_anchors": [1.0, 0.75, 0.50],
+  "red_alert_stock_cap": 0.75,
+  "risk_budget": "unchanged_original_hybrid_stock_and_direct_treasury_q5_reference",
+  "cvar_buffer": 0.0,
+  "allow_turnover_relaxation": false,
+  "selection": "one_fixed_rule_before_replay_no_grid_search",
+  "historical_test_is_nonblind": true
+}

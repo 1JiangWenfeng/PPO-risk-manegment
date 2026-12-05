@@ -1,0 +1,15 @@
+{
+  "run": "artifacts/joint-ppo/a500-five-methods-v1",
+  "manifest_sha256": "5cc20796872125fe96f0dc347ff83b74c651a3b86d22ec13ffe74d79c7c73881",
+  "verified_files": 17,
+  "previous_report_sha256": "87a6b99ca3225cd34a2912bcab498fa9c53df1bdf6c2769a846bfe438bc3b42b",
+  "index_cost": 0,
+  "other_cost_per_side": 0.001,
+  "new_training": false,
+  "new_backtest": false,
+  "skills": [
+    "scientific-visualization",
+    "matplotlib"
+  ],
+  "figure_scope": "six empirical figures; diagrams preserved"
+}

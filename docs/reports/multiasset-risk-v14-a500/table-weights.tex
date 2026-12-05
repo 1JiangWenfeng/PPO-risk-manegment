@@ -1,0 +1,11 @@
+\begin{table}[htbp]\centering\small
+\caption{日终实际持仓的时间平均值}\label{tab:weights}
+\begin{tabular}{lrrrr}\toprule
+方法 & 股票 & 国债 & 黄金 & 现金\\\midrule
+四类等权基准 & 24.98\% & 26.13\% & 25.07\% & 23.82\%\\
+满仓股票 & 99.65\% & 0.00\% & 0.00\% & 0.35\%\\
+HMM-CVaR & 50.28\% & 39.24\% & 8.29\% & 2.19\%\\
+PPO-CVaR & 21.39\% & 30.75\% & 25.74\% & 22.12\%\\
+\bottomrule\end{tabular}
+\note{等权基准在周度调仓时设定各25\%目标；价格变化、费用和未成交会使实际比例偏离目标。}
+\end{table}

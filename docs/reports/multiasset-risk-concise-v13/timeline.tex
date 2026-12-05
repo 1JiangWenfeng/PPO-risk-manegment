@@ -1,0 +1,9 @@
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[>=Stealth,font=\small,box/.style={draw=black!35,fill=blue!3,rounded corners=2pt,align=center,text width=43mm,minimum height=18mm}]
+\node[box] (a) {$t-1$：信息截止\\历史行情与组合状态};
+\node[box,right=5mm of a] (b) {$t$：配置决策\\模型偏好与风险约束};
+\node[box,right=5mm of b] (c) {$t+1$及以后\\持有收益与风险评价};
+\draw[->,thick] (a)--(b);\draw[->,thick] (b)--(c);
+\end{tikzpicture}
+\caption{共同交易日历下的信息与收益时序}\label{fig:timeline}
+\end{figure}

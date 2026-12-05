@@ -29,7 +29,7 @@ def weighted_cvar(losses, probabilities):
     return float(mass @ losses[order] / (1-ALPHA))
 
 
-def _profile(q, ranks, previous, cap, bond):
+def _profile(q, ranks, previous, cap, bond, retain_old_bonds=False):
     n = len(q)
     selected = np.flatnonzero(q > 0)
     selected = selected[np.argsort(-ranks[selected], kind='stable')]
@@ -38,12 +38,17 @@ def _profile(q, ranks, previous, cap, bond):
     if len(old):
         groups.append(old)
     groups.append(n + np.flatnonzero(bond > 0))
+    old_bonds = n + np.flatnonzero((bond == 0) & (previous[n:n+len(bond)] > 0))
+    if retain_old_bonds and len(old_bonds):
+        groups.append(old_bonds)
     groups.extend(np.array([i]) for i in range(n + len(bond), n + len(bond) + 2))
     profile = np.zeros((len(previous), len(groups)))
     limits = np.ones(len(groups))
     for j, ids in enumerate(groups):
         if n <= ids[0] < n + len(bond):
-            raw = bond[ids - n]
+            raw = bond[ids - n] if bond[ids[0]-n] > 0 else previous[ids]
+            if bond[ids[0]-n] == 0:
+                limits[j] = min(1., raw.sum())
         elif ids[0] >= n:
             raw = np.ones(1)
         else:
@@ -203,11 +208,14 @@ def _compact_qp(P, c, E, f, profile, limits, previous, returns, probabilities,
 
 
 def allocate(q, ranks, previous, scenarios, probabilities, equity_reference,
-             single_cap, proposal, controlled, *, bond_weights=None, reference_bond=None):
+             single_cap, proposal, controlled, *, bond_weights=None, reference_bond=None,
+             cvar_buffer=0., retain_old_bonds=False, allow_turnover_relaxation=True):
     """Return ``weights`` (N stocks, bond, gold, cash) and JSON certificate.
 
     Q5 weights must sum to one. Non-Q5 ranks may be missing; their objective
     coefficient is zero, matching the original stock score convention.
+    A CVaR buffer reduces the solver's limit while retaining the reference
+    budget in the decision certificate for post-trade evaluation.
     """
     q, ranks, previous, r, p, proposal = [np.asarray(v, float) for v in
         (q, ranks, previous, scenarios, probabilities, proposal)]
@@ -229,6 +237,8 @@ def allocate(q, ranks, previous, scenarios, probabilities, equity_reference,
             or not isinstance(controlled, (bool, np.bool_))):
         raise ValueError('Invalid unified allocation inputs')
     reference = np.r_[equity_reference*q, (1-equity_reference)*bond, 0., 0.]
+    if not np.isfinite(cvar_buffer) or cvar_buffer < 0 or (cvar_buffer and not controlled):
+        raise ValueError('invalid CVaR buffer')
     if reference_bond is None:
         if bond_weights is not None:
             raise ValueError('joint basket requires a common reference bond series')
@@ -239,7 +249,8 @@ def allocate(q, ranks, previous, scenarios, probabilities, equity_reference,
             raise ValueError('invalid common reference bond series')
         budget = weighted_cvar(-(r[:, :n] @ reference[:n] +
                                  (1-equity_reference)*reference_bond), p)
-    profile, limits, groups = _profile(q, ranks, previous, single_cap, bond)
+    optimization_budget = budget - cvar_buffer
+    profile, limits, groups = _profile(q, ranks, previous, single_cap, bond, retain_old_bonds)
     # Securities outside the proposed baskets have zero target, so their
     # planned sale contributes a constant to the asset-level L1 turnover.
     fixed_turnover = float(previous[profile.sum(axis=1) == 0].sum()/2)
@@ -268,7 +279,7 @@ def allocate(q, ranks, previous, scenarios, probabilities, equity_reference,
             row[2*m] = -1; row[2*m+1+k] = -1; add(row, 0.)
             row = np.zeros(total); row[2*m+1+k] = -1; add(row, 0.)
         row = np.zeros(total); row[2*m] = 1; row[2*m+1:] = p/(1-ALPHA)
-        add(row, budget*100)
+        add(row, optimization_budget*100)
     A, b = sparse.csc_matrix(np.asarray(rows)), np.asarray(rhs)
     E = sparse.csc_matrix(np.r_[np.ones(m), np.zeros(total-m)][None, :])
     f = np.ones(1)
@@ -286,6 +297,8 @@ def allocate(q, ranks, previous, scenarios, probabilities, equity_reference,
         actual_min = float(np.abs(profile @ minimum_result.x[:m]-previous).sum()/2)
         if abs(actual_min-minimum) > TOL or minimum <= TURNOVER_CAP-TOL:
             raise AllocationError('Minimum turnover certificate inconsistent')
+        if not allow_turnover_relaxation:
+            raise AllocationError(f'Strict turnover cap infeasible: minimum={minimum:.12f}, cap={TURNOVER_CAP}')
         cap = max(TURNOVER_CAP, minimum) + 1e-9
     A, b = normal_A, np.r_[b, cap-fixed_turnover]
     category = np.zeros((4, total))
@@ -299,7 +312,7 @@ def allocate(q, ranks, previous, scenarios, probabilities, equity_reference,
     if reference_bond is not None:
         categories = category[:, :m]
         C = sparse.csc_matrix(categories)
-        arguments = (profile, limits, previous, r, p, cap, budget, controlled)
+        arguments = (profile, limits, previous, r, p, cap, optimization_budget, controlled)
         x, statuses1 = _compact_qp(2*(C.T @ C), -2*categories.T @ proposal,
                                    E[:, :m], f, *arguments, anchor=feasibility.x[:m]
                                    if not relaxed else minimum_result.x[:m], roundoff=1e-8)
@@ -319,6 +332,13 @@ def allocate(q, ranks, previous, scenarios, probabilities, equity_reference,
     # Remove only solver roundoff; all economic constraints are rechecked below.
     buckets = np.maximum(x[:m], 0.)
     buckets /= buckets.sum()
+    if retain_old_bonds:
+        for j, ids in enumerate(groups):
+            if n <= ids[0] < n+nb and bond[ids[0]-n] == 0:
+                # Remove solver roundoff at the reduce-only boundary before orders.
+                excess = max(0., buckets[j]-float(previous[ids].sum()))
+                buckets[j] -= excess
+                buckets[-1] += excess
     weights = profile @ buckets
     risk = weighted_cvar(-(r @ weights[:-1]), p)
     turnover = float(np.abs(weights-previous).sum()/2)
@@ -326,10 +346,13 @@ def allocate(q, ranks, previous, scenarios, probabilities, equity_reference,
     residuals = dict(funds=abs(weights.sum()-1), nonnegative=max(0., -weights.min()),
         single_cap=max(0., float(weights[:n].max()-single_cap)),
         old_increase=max(0., float(np.max((weights[:n]-previous[:n])[q == 0], initial=0.))),
-        turnover=max(0., turnover-cap), cvar=max(0., risk-budget) if controlled else 0.,
+        turnover=max(0., turnover-cap), cvar=max(0., risk-optimization_budget) if controlled else 0.,
         preference_lock=float(np.max(np.abs(classes-preferred))))
     if max(residuals.values()) > TOL:
         raise AllocationError('Independent asset audit failed: '+str(residuals))
+    old_bonds = n + np.flatnonzero(bond == 0)
+    if retain_old_bonds and np.max(weights[old_bonds]-previous[old_bonds], initial=0.) > TOL:
+        raise AllocationError('Retained bond target increased')
     certificate = dict(schema='multiasset-ppo-allocation-v1', controlled=bool(controlled),
         budget=budget, reference_weights=reference.tolist(), target_cvar=risk,
         target_turnover=turnover, turnover_cap=cap, turnover_relaxed=relaxed,
@@ -343,6 +366,15 @@ def allocate(q, ranks, previous, scenarios, probabilities, equity_reference,
         solver_statuses=[[s['status'] for s in attempt] for attempt in (statuses1, statuses2)],
         solver_precision=[statuses1, statuses2], optimality_tolerance=OPTIMALITY_TOL,
         residuals={k: float(v) for k,v in residuals.items()})
+    if cvar_buffer:
+        certificate.update(optimization_budget=float(optimization_budget), cvar_buffer=float(cvar_buffer))
+    if retain_old_bonds:
+        selected_bonds = n + np.flatnonzero(bond > 0)
+        certificate.update(bond_transition='old_holdings_reduce_only',
+            selected_bond_weight=float(weights[selected_bonds].sum()),
+            retained_bond_weight=float(weights[old_bonds].sum()),
+            old_bond_indices=old_bonds.tolist(),
+            old_bond_previous_weights=previous[old_bonds].tolist())
     if reference_bond is not None:
         certificate['budget_reference_bond'] = '511010.SH'
         certificate['reference_weights'] = np.r_[reference[:n], 1-equity_reference, 0., 0.].tolist()

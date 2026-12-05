@@ -101,8 +101,16 @@ def _verify_ledger(folder, env):
             raise ArithmeticError("target CVaR exceeded")
         weights = dict(zip(step["target_codes"], step["target"]["weights"]))
         basket = step.get("bond_basket", step.get("bond_top10"))
+        selected_weight = cert["category_weights"][1]
+        if cert.get("bond_transition") == "old_holdings_reduce_only":
+            selected_weight = cert["selected_bond_weight"]
+            if abs(selected_weight+cert["retained_bond_weight"]-cert["category_weights"][1]) > 2e-6:
+                raise ArithmeticError("transition bond total mismatch")
+            raw = np.asarray(step["target"]["weights"])
+            if np.max(raw[cert["old_bond_indices"]]-cert["old_bond_previous_weights"], initial=0.) > 2e-6:
+                raise ArithmeticError("old bond target increased")
         if basket and not np.allclose([weights[c] for c in basket],
-                           cert["category_weights"][1]/len(basket),
+                           selected_weight/len(basket),
                            atol=1e-9, rtol=0):
             raise ArithmeticError("target government-bond basket is not equal weight")
     return max_error

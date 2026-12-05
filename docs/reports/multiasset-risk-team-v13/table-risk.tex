@@ -1,0 +1,10 @@
+\begin{table}[htbp]\centering\small
+\caption{超过共同情景风险参照的次数}\label{tab:risk}
+\begin{tabular}{lrrr}\toprule
+方法 & 目标（142次） & 交易后（142次） & 日终（666日）\\\midrule
+满仓股票 & 138 & 132 & 611\\
+HMM-CVaR & 0 & 0 & 15\\
+PPO-CVaR & 0 & 0 & 0\\
+\bottomrule\end{tabular}
+\note{满仓股票不施加CVaR约束，其次数仅作共同参照诊断。统计采用原研究的数值判定容差。}
+\end{table}

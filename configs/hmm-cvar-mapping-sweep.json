@@ -1,0 +1,19 @@
+{
+  "id": "hmm-mapping-sensitivity-v1",
+  "baseline_run": "artifacts/joint-ppo/treasury-reference-v3",
+  "previous_mapping_run": "artifacts/joint-ppo/hmm-stock-mapping-v1",
+  "common_mapping_config": "configs/hmm-cvar-stock-mapping.json",
+  "evaluation_dates": [20240102, 20260930],
+  "candidate_matrix": {
+    "m100_80_55": [1.0, 0.80, 0.55],
+    "m100_70_45": [1.0, 0.70, 0.45],
+    "m100_65_40": [1.0, 0.65, 0.40],
+    "m100_75_40": [1.0, 0.75, 0.40],
+    "m90_75_50": [0.90, 0.75, 0.50]
+  },
+  "red_alert_cap": 0.75,
+  "budget_buffer": 0.0,
+  "design": "five_fixed_candidates_no_adaptive_expansion",
+  "evaluation_status": "nonblind_parameter_sensitivity_not_independent_validation",
+  "promotion": false
+}

@@ -1,0 +1,4 @@
+fonts/*.otf
+*.aux
+*.log
+main.pdf

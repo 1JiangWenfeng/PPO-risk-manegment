@@ -125,3 +125,13 @@ def test_resume_matches_uninterrupted_training(tmp_path):
             uninterrupted / "rollout-03.npz") as full:
         np.testing.assert_array_equal(resumed["actions"], full["actions"])
         np.testing.assert_array_equal(resumed["inputs"], full["inputs"])
+
+
+def test_widened_policy_restores_the_configured_width(tmp_path):
+    config = PPOConfig(episodes=1, epochs=1, hidden_width_1=128)
+    result = train_ppo(ToyEnv(), tmp_path / "wider", config=config)
+    policy, normalizer, _, _ = load_checkpoint(tmp_path / "wider" / "checkpoint-01.pt")
+    assert policy.actor[0].weight.shape == (128, 4)
+    assert policy.critic[2].weight.shape == (64, 128)
+    assert evaluate_policy(ToyEnv(), policy, normalizer) == evaluate_policy(
+        ToyEnv(), result.policy, result.normalizer)

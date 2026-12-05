@@ -1,0 +1,10 @@
+\begin{table}[htbp]\centering\small
+\caption{三种模型方案超过共同情景风险参照的次数}\label{tab:risk}
+\begin{tabular}{lrrr}\toprule
+方法 & 目标（142次） & 交易后（142次） & 日终（666日）\\\midrule
+满仓股票 & 138 & 132 & 611\\
+HMM-CVaR & 0 & 0 & 9\\
+PPO-CVaR & 0 & 0 & 0\\
+\bottomrule\end{tabular}
+\note{满仓股票不施加CVaR约束，其次数仅作参照。等权基准不参加本表的共同风险预算比较，尾部风险仍按实际日收益评价。}
+\end{table}

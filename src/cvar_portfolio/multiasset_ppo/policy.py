@@ -48,12 +48,14 @@ class ObservationNormalizer:
 
 
 class ActorCritic(nn.Module):
-    def __init__(self, observation_dim: int):
+    def __init__(self, observation_dim: int, hidden_width_1: int = 64, hidden_width_2: int = 64):
         super().__init__()
         self.observation_dim = observation_dim
+
         def network(output):
-            return nn.Sequential(nn.Linear(observation_dim, 64), nn.Tanh(),
-                                 nn.Linear(64, 64), nn.Tanh(), nn.Linear(64, output))
+            return nn.Sequential(nn.Linear(observation_dim, hidden_width_1), nn.Tanh(),
+                                 nn.Linear(hidden_width_1, hidden_width_2), nn.Tanh(),
+                                 nn.Linear(hidden_width_2, output))
         self.actor = network(3)
         self.critic = network(1)
         self.log_std = nn.Parameter(torch.zeros(3))

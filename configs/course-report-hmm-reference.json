@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "status": "user_selected_current_report_hmm",
+  "selected_on": "2026-11-27",
+  "report_version": "1.4",
+  "formal_robustness_verified": false,
+  "historical_test_is_nonblind": true,
+  "preference_states": 5,
+  "preference_anchors": [
+    1,
+    0.8,
+    0.6,
+    0.4,
+    0.2
+  ],
+  "mapping": "filtered_probability_weighted",
+  "common_risk_reference_states": 3,
+  "bond_transition": "selected_equal_weight_plus_proportional_reduce_only_old",
+  "evaluation": [
+    20240102,
+    20260930
+  ],
+  "run_directory": "artifacts\\joint-ppo\\hmm-five-state-v1",
+  "run_manifest_sha256": "6dcbf587f3217157d94e506a50eff0196523ed87473cde86d90302b063bc78a7",
+  "comparison": "artifacts\\joint-ppo\\hmm-five-state-v1\\comparison.json",
+  "comparison_sha256": "78d7e276b4c823070fd045109e1461c5d1e52825d0fb6531be163e50a12c92ef",
+  "account_paths": {
+    "full_q5": "artifacts/joint-ppo/treasury-reference-v3/full_q5",
+    "hmm_cvar": "artifacts/joint-ppo/hmm-five-state-v1/mapped",
+    "ppo_cvar": "artifacts/joint-ppo/treasury-reference-wide-resume-v1/ppo_cvar"
+  },
+  "report": "artifacts/deliverables/多资产配置风险管理研究报告_v1.4.pdf",
+  "report_sha256": "79845393efda517a892238c3cf92e74233ac0efc39600c16070aa06fbeb7a544",
+  "report_manifest": "artifacts/deliverables/多资产配置风险管理研究报告_v1.4.manifest.json",
+  "report_manifest_sha256": "62fce730c79dfe636a5ad98d6f32045974cb94b65194d5235688ed66a93cd86e",
+  "full_period_metrics": {
+    "days": 666,
+    "start": 20240102,
+    "end": 20260930,
+    "cumulative_return": 0.7294650879209235,
+    "annual_return": 0.230327357002158,
+    "volatility": 0.15279777069921646,
+    "sharpe": 1.4334862505814465,
+    "cvar95": 0.022364064026327835,
+    "maximum_drawdown": 0.13032461484913016,
+    "fees": 40927.51590143012,
+    "risk_breach_days": 15,
+    "average_categories": [
+      0.513593289800636,
+      0.3684876938911795,
+      0.08226643797422839,
+      0.03565257833395541
+    ],
+    "annual_gross_turnover": 22.739513753360153,
+    "requested_orders": 162177,
+    "unfilled_orders": 50245,
+    "worst_daily_return": -0.07214748981079988,
+    "calmar": 1.7673357966090724,
+    "monthly_win_rate": 0.7575757575757576,
+    "annual_half_turnover": 11.369756876680077,
+    "category_min": [
+      0.15858002779717756,
+      0.031139221284921442,
+      1.9271720720924435e-11,
+      2.798927756231251e-11
+    ],
+    "category_max": [
+      0.96883239847421,
+      0.71610618361469,
+      0.3389371484567635,
+      0.5334170978472437
+    ],
+    "execution_breaches": 0
+  },
+  "experiment_baseline_version": "1.2",
+  "historical_report_archive": "artifacts/archives/report-history-20261128.zip"
+}

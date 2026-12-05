@@ -1,0 +1,26 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" type="device">
+  <diagram id="timeline" name="信息与交易时序">
+    <mxGraphModel page="1" pageScale="1" pageWidth="720" pageHeight="102" grid="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="cutoff" value="&lt;b&gt;t-1 · 信息截止&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;历史行情与组合状态&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;估计市场状态与风险&lt;/span&gt;" vertex="1" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EEF3F8;strokeColor=#829BB4;strokeWidth=1.2;fontColor=#22384A;fontFamily=SimHei;fontSize=18;">
+          <mxGeometry x="12" y="9" width="208" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="signal" value="&lt;b&gt;t · 形成配置决策&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;给出各类建议比例&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;按风险约束确定目标&lt;/span&gt;" vertex="1" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F4F1;strokeColor=#639C91;strokeWidth=1.2;fontColor=#22384A;fontFamily=SimHei;fontSize=18;">
+          <mxGeometry x="256" y="9" width="208" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="execute" value="&lt;b&gt;t+1 · 调整组合&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;在下一共同交易日执行&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;跟踪持有收益与风险&lt;/span&gt;" vertex="1" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F3E8;strokeColor=#B39A67;strokeWidth=1.2;fontColor=#22384A;fontFamily=SimHei;fontSize=18;">
+          <mxGeometry x="500" y="9" width="208" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" edge="1" parent="1" source="cutoff" target="signal" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;endSize=7;strokeColor=#536C7E;strokeWidth=1.6;dashed=0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" edge="1" parent="1" source="signal" target="execute" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;endSize=7;strokeColor=#536C7E;strokeWidth=1.6;dashed=0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

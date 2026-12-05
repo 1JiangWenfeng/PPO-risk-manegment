@@ -1,0 +1,11 @@
+{
+  "base": "C:\\Users\\jwf19\\Desktop\\多资产配置风险管理研究报告_v1.3.pdf",
+  "base_sha256": "44edb50f8119a2363931c8927156a5849dd322bd1313712154b9b59737b8da09",
+  "base_pages": 24,
+  "base_equations": 41,
+  "target_pages": 21,
+  "target_equations": 30,
+  "model_baseline": "v1.2",
+  "new_training": false,
+  "new_backtest": false
+}

@@ -1,12 +1,15 @@
 extends: ../main.yaml
 suite: robustness
 runs:
+  # 单边费率是小数而不是百分数：主配置 10bp = 0.001，故 5/20/30bp 分别为
+  # 0.0005/0.002/0.003（2026-11-08 修正：此前写成 0.005/0.020/0.030，
+  # 实际是 50/200/300bp，与标签不符）。
   - label: cost_5bp
     dimension: cost
-    cost: { per_side_rate: 0.005 }
+    cost: { per_side_rate: 0.0005 }
   - label: cost_20bp
     dimension: cost
-    cost: { per_side_rate: 0.020 }
+    cost: { per_side_rate: 0.002 }
   - label: cost_30bp
     dimension: cost
-    cost: { per_side_rate: 0.030 }
+    cost: { per_side_rate: 0.003 }

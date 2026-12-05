@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "selected_on": "2026-11-28",
+  "status": "user_selected_joint_integrated_10bp_completed",
+  "formal_robustness_verified": false,
+  "model": "LightGBM LambdaRank",
+  "numeric_factors": 28,
+  "input_columns": 28,
+  "explicit_missing_indicators": false,
+  "imputation": "frozen training median",
+  "run_directory": "artifacts/treasury-factor-experiment/no-mask-v1",
+  "manifest_sha256": "7749dc0011a6ec1c2b239cc902555566b9214d133715ac07b84e773c45a04c6d",
+  "annual_models": [
+    2020,
+    2021,
+    2022,
+    2023
+  ],
+  "evaluation_model_year": 2023,
+  "evaluation_trees": 8,
+  "selection": "top 20%, equal weight",
+  "historical_nonblind": true,
+  "joint_integration_complete": true,
+  "ppo_training_paused": false,
+  "report_changed": true,
+  "joint_reference_run": "artifacts/joint-ppo/bond28-v1",
+  "current_joint_run": "artifacts/joint-ppo/ten-bp-v4",
+  "ppo_old_bond_transition": "reduce_only_proportional",
+  "history_2019_paused": true,
+  "last_completed_joint_run": "artifacts/joint-ppo/ten-bp-v4",
+  "current_cost_per_side": 0.001,
+  "current_report_evidence": "configs/report-current-evidence.json"
+}

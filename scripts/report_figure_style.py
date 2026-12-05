@@ -15,7 +15,7 @@ ASSET_COLORS = ['#446D98', '#6AA99B', '#D5AF59', '#DDE3E9']
 LINESTYLES = ['-', '--', '-']
 
 
-def render(data, report, destination):
+def render(data, report, destination, *, hidden_widths=(64, 64)):
     plt.rcParams.update({
         'font.family':'Microsoft YaHei', 'font.size':10.5,
         'axes.labelsize':10, 'axes.titlesize':11, 'axes.titleweight':'medium',
@@ -91,9 +91,10 @@ def render(data, report, destination):
     fig,ax=plt.subplots(figsize=(7.6,4.8));fig.subplots_adjust(0,0,1,1)
     ax.set(xlim=(0,1),ylim=(0,1));ax.axis('off')
     card(ax,.025,.72,.22,.20,'62维状态','训练段标准化',fs=10.5)
-    card(ax,.37,.72,.28,.20,'Actor：64 → 64 → 3','Tanh · 原始高斯动作',fc='#EDF6F3',accent=COLORS[2],fs=10)
+    first, second = hidden_widths
+    card(ax,.37,.72,.28,.20,f'Actor：{first} → {second} → 3','Tanh · 原始高斯动作',fc='#EDF6F3',accent=COLORS[2],fs=10)
     card(ax,.75,.72,.22,.20,'四类偏好','Softmax；现金logit=0',fc='#FBF6EA',accent='#C09A48',fs=10)
-    card(ax,.025,.40,.28,.20,'Critic：64 → 64 → 1','Tanh · 状态价值',fs=10)
+    card(ax,.025,.40,.28,.20,f'Critic：{first} → {second} → 1','Tanh · 状态价值',fs=10)
     card(ax,.37,.40,.28,.20,'奖励与下一状态','净收益 · 回撤 · 实际持仓',fc='#EDF6F3',accent=COLORS[2],fs=10)
     card(ax,.75,.40,.22,.20,'风险约束与执行','CVaR → 订单 → 账户',fc='#FBF6EA',accent='#C09A48',fs=10)
     card(ax,.37,.075,.28,.20,'PPO更新','优势估计 · 裁剪目标',fs=10.5)

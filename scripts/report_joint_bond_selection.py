@@ -105,8 +105,18 @@ def audit_account(folder, expected):
         assert len(basket) == len(set(basket))
         weights = dict(zip(step["target_codes"], step["target"]["weights"]))
         cert = step["target"]["certificate"]
+        selected_weight = cert["category_weights"][1]
+        if cert.get("bond_transition") == "old_holdings_reduce_only":
+            selected_weight = sum(weights[c] for c in basket)
+            np.testing.assert_allclose(selected_weight, cert["selected_bond_weight"], atol=1e-9, rtol=0)
+            old_codes = [step["target_codes"][i] for i in cert["old_bond_indices"]]
+            assert not set(old_codes).intersection(basket)
+            np.testing.assert_allclose(sum(weights[c] for c in old_codes), cert["retained_bond_weight"], atol=1e-9, rtol=0)
+            np.testing.assert_allclose(selected_weight+cert["retained_bond_weight"], cert["category_weights"][1], atol=1e-9, rtol=0)
+            for c in old_codes:
+                assert step["order"]["delta"].get(c, 0.) <= 1e-6, "old bond buy order"
         if basket:
-            np.testing.assert_allclose([weights[c] for c in basket], cert["category_weights"][1]/len(basket),
+            np.testing.assert_allclose([weights[c] for c in basket], selected_weight/len(basket),
                                        atol=1e-9, rtol=0)
         target_breaches += cert["target_cvar"]-cert["budget"] > 2e-6
     counts = [len(d.get("bond_basket", d.get("bond_top10"))) for d in decisions]

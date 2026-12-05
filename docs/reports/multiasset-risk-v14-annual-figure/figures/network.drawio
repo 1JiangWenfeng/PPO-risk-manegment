@@ -1,0 +1,65 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" type="device">
+  <diagram id="network" name="PPO-CVaR结构">
+    <mxGraphModel page="1" pageScale="1" pageWidth="720" pageHeight="444" grid="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="state" value="&lt;b&gt;62 维状态输入&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;市场与资产池 42 + 组合 20&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;按训练期统计量标准化&lt;/span&gt;" vertex="1" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EEF3F8;strokeColor=#829BB4;strokeWidth=1.2;fontColor=#22384A;fontFamily=SimHei;fontSize=18;">
+          <mxGeometry x="12" y="20" width="206" height="87" as="geometry" />
+        </mxCell>
+        <mxCell id="actor" value="&lt;b&gt;策略网络 Actor&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;128 → 64 → 3&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;Tanh · 高斯原始动作&lt;/span&gt;" vertex="1" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F4F1;strokeColor=#639C91;strokeWidth=1.2;fontColor=#22384A;fontFamily=SimHei;fontSize=18;">
+          <mxGeometry x="257" y="20" width="206" height="87" as="geometry" />
+        </mxCell>
+        <mxCell id="weights" value="&lt;b&gt;四类建议比例&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;Softmax 映射&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;现金对应的数值为 0&lt;/span&gt;" vertex="1" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F4F1;strokeColor=#639C91;strokeWidth=1.2;fontColor=#22384A;fontFamily=SimHei;fontSize=18;">
+          <mxGeometry x="502" y="20" width="206" height="87" as="geometry" />
+        </mxCell>
+        <mxCell id="critic" value="&lt;b&gt;价值网络 Critic&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;128 → 64 → 1&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;Tanh · 估计状态价值&lt;/span&gt;" vertex="1" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EEF3F8;strokeColor=#829BB4;strokeWidth=1.2;fontColor=#22384A;fontFamily=SimHei;fontSize=18;">
+          <mxGeometry x="12" y="183" width="206" height="87" as="geometry" />
+        </mxCell>
+        <mxCell id="feedback" value="&lt;b&gt;收益与风险反馈&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;净收益与新增回撤 → 奖励&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;最新持仓 → 下一状态&lt;/span&gt;" vertex="1" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F1F3F5;strokeColor=#9BAAB5;strokeWidth=1.2;fontColor=#22384A;fontFamily=SimHei;fontSize=18;">
+          <mxGeometry x="257" y="183" width="206" height="87" as="geometry" />
+        </mxCell>
+        <mxCell id="risk" value="&lt;b&gt;独立 CVaR 约束层&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;两步调整配置比例&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;执行后形成实际持仓&lt;/span&gt;" vertex="1" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F3E8;strokeColor=#B39A67;strokeWidth=1.2;fontColor=#22384A;fontFamily=SimHei;fontSize=18;">
+          <mxGeometry x="502" y="183" width="206" height="87" as="geometry" />
+        </mxCell>
+        <mxCell id="update" value="&lt;b&gt;PPO 训练更新&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;按原始动作概率与优势更新&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;共同训练 Actor 和 Critic&lt;/span&gt;" vertex="1" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EEF3F8;strokeColor=#829BB4;strokeWidth=1.2;fontColor=#22384A;fontFamily=SimHei;fontSize=18;">
+          <mxGeometry x="257" y="338" width="206" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" edge="1" parent="1" source="state" target="actor" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;endSize=7;strokeColor=#536C7E;strokeWidth=1.6;dashed=0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" edge="1" parent="1" source="actor" target="weights" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;endSize=7;strokeColor=#536C7E;strokeWidth=1.6;dashed=0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" edge="1" parent="1" source="state" target="critic" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;endSize=7;strokeColor=#536C7E;strokeWidth=1.6;dashed=0;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" edge="1" parent="1" source="weights" target="risk" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;endSize=7;strokeColor=#536C7E;strokeWidth=1.6;dashed=0;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" edge="1" parent="1" source="risk" target="feedback" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;endSize=7;strokeColor=#536C7E;strokeWidth=1.6;dashed=0;exitX=0;exitY=0.5;entryX=1;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" edge="1" parent="1" source="feedback" target="state" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;endSize=7;strokeColor=#536C7E;strokeWidth=1.6;dashed=1;exitX=0.5;exitY=0;entryX=0.78;entryY=1;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="360" y="135" />
+              <mxPoint x="172.68" y="135" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e7" edge="1" parent="1" source="feedback" target="update" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;endSize=7;strokeColor=#536C7E;strokeWidth=1.6;dashed=0;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" edge="1" parent="1" source="critic" target="update" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;endSize=7;strokeColor=#536C7E;strokeWidth=1.6;dashed=0;exitX=0.5;exitY=1;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="115" y="384" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

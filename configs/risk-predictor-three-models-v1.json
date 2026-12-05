@@ -1,0 +1,19 @@
+{
+  "source": "artifacts/joint-ppo/forward-safety-samples-v5",
+  "years": [2024,2025,2026],
+  "models": ["linear","mlp","binary"],
+  "input": "same 62 causal state plus 4 candidate preferences; no new gate features",
+  "target": "20-session dynamic PPO continuation maximum origin loss; binary loss > 0.03",
+  "seed": 42,
+  "epochs": 100,
+  "learning_rate": 0.001,
+  "ridge_alpha": 1.0,
+  "huber_delta_pp": 1.0,
+  "weighting": "one total weight per training anchor, shared among successful candidates",
+  "selection": "frozen purged prior-year H1 natural B4 rows; no calibration refit",
+  "alarm_quantile": 0.8,
+  "evaluation": "natural B4 actions only; selection 80th percentile threshold frozen before test",
+  "calibration": "reserved; no positive events so no probability calibration or trading filter",
+  "automatic_promotion": false,
+  "nonblind_research": true
+}

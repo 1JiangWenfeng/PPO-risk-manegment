@@ -14,6 +14,10 @@ from .environment import EXECUTION, PortfolioEnv, proposal_from_latent
 
 
 class JointEnvironment(PortfolioEnv):
+    cvar_buffer = 0.
+    retain_old_bonds = False
+    strict_turnover = False
+
     def allocation_preference(self, latent):
         return proposal_from_latent(latent)
 
@@ -80,7 +84,9 @@ class JointEnvironment(PortfolioEnv):
         try:
             result = allocate(q[ids], ranks[ids], prior, rows, p, equity, cap,
                               preference, self.controlled, bond_weights=profile,
-                              reference_bond=reference)
+                              reference_bond=reference, cvar_buffer=self.cvar_buffer,
+                              retain_old_bonds=self.retain_old_bonds,
+                              allow_turnover_relaxation=not self.strict_turnover)
         except AllocationError as exc:
             raise AllocationError(f"joint signal {m.dates[day]}, decision {self.k+1}: {exc}") from exc
         if abs(budget-result["certificate"]["budget"]) > 1e-10:

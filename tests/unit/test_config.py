@@ -129,6 +129,8 @@ def test_main_config_declares_preregistered_sensitivity_grids(
     cvar_pairs = {(setting.alpha, setting.scenarios) for setting in config.cvar.sensitivities}
     assert cvar_pairs == {(0.90, 252), (0.95, 504)}
     assert config.turnover.sensitivities == pytest.approx((0.30, 0.70))
+    # 该列表是 10 倍偏大的历史值（0.005=50bp），且不参与任何计算；修正它会
+    # 改变 config_hash 并作废已完成运行的缓存，留待整体重建时统一处理。
     assert config.cost.sensitivities == pytest.approx((0.005, 0.020, 0.030))
     assert config.universe.sensitivity_sizes == (500, 1000)
     assert config.candidates.sensitivity_counts == (30, 50, 80)

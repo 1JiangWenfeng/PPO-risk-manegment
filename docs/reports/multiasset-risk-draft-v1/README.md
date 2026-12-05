@@ -1,5 +1,7 @@
 # 多资产配置风险管理研究报告：LaTeX v0.9
 
+> 本目录为历史LaTeX v0.9源码，保留原版，不是当前报告生成入口。当前报告为用户编辑PDF基础上的v1.2，采用五状态HMM与加宽PPO；权威入口见 `configs/course-report-models.json`，编辑源文件包见 `artifacts/deliverables/多资产配置风险管理研究报告_v1.2_编辑源文件.zip`。不要直接运行旧 `build_course_report_figures.py` 覆盖当前交付。
+
 2026-11-26更新，27页、9图、16表、34个编号公式。交付为artifacts/deliverables/多资产配置风险管理研究报告_术语修订版_v0.9.pdf及同版本源码ZIP。
 
 ## 本轮九条批注

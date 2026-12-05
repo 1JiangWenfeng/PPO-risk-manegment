@@ -1,0 +1,23 @@
+{
+  "id": "hmm-reduce-only-bond-transition-v1",
+  "baseline_run": "artifacts/joint-ppo/treasury-reference-v3",
+  "previous_run": "artifacts/joint-ppo/hmm-lower-mapping-v1",
+  "evaluation_dates": [20240102, 20260930],
+  "target_turnover_cap": 0.5,
+  "allow_turnover_relaxation": false,
+  "transition": "current_selected_equal_weight_plus_old_bond_proportional_reduce_only_bucket",
+  "old_bond_exit_deadline": null,
+  "old_bond_exit_penalty": 0.0,
+  "risk_budget": "unchanged_original_hmm_stock_and_treasury_q5_reference",
+  "buffer": 0.0,
+  "matrix": {
+    "hmm_original": [1.0, 0.85, 0.60],
+    "m80_65_50": [0.80, 0.65, 0.50],
+    "m70_60_50": [0.70, 0.60, 0.50],
+    "m70_55_40": [0.70, 0.55, 0.40],
+    "m60_45_30": [0.60, 0.45, 0.30],
+    "m50_35_20": [0.50, 0.35, 0.20]
+  },
+  "historical_evaluation": "nonblind",
+  "promotion": false
+}

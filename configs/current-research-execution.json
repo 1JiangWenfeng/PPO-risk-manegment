@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "selected_on": "2026-11-28",
+  "status": "user_authorized",
+  "cost_per_side": 0.001,
+  "cost_bp_per_side": 10,
+  "applies_to": ["stocks", "direct_treasuries", "Au99.99"],
+  "cash_trading_fee": 0,
+  "initial_capital": 100000000,
+  "models": ["full_q5", "hmm_cvar", "ppo_cvar"],
+  "ppo_training_cost_per_side": 0.001,
+  "evaluation": [20240102, 20260930],
+  "treasury_registry": "configs/current-treasury-model.json",
+  "old_bond_transition": "reduce_only_proportional",
+  "historical_five_bp_results_immutable": true,
+  "note": "当前三模型研究的训练、订单资金预留、成交扣费和独立审计统一每边10bp；历史冻结实验不覆盖。"
+}

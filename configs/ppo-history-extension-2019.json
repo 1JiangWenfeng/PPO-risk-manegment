@@ -1,0 +1,21 @@
+{
+  "id": "ppo-history-extension-2019-v1",
+  "authorized": true,
+  "historical_test_is_nonblind": true,
+  "evaluation": [20240102, 20260930],
+  "initial_capital": 100000000,
+  "cost_per_side": 0.0005,
+  "hmm_states": 3,
+  "hmm_min_train": 504,
+  "hmm_max_train": 756,
+  "risk_window": 252,
+  "strict_turnover_cap": 0.5,
+  "ppo": {
+    "seed": 42, "learning_rate": 0.0003, "gamma": 0.99,
+    "gae_lambda": 0.95, "clip": 0.2, "value_coefficient": 0.5,
+    "entropy_coefficient": 0.0, "max_grad_norm": 0.5,
+    "episodes": 20, "epochs": 4, "batch_size": 64,
+    "reward_scale": 100.0, "cpu_threads": 2,
+    "hidden_width_1": 128, "hidden_width_2": 64
+  }
+}

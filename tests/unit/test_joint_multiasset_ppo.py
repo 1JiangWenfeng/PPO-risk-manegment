@@ -52,6 +52,23 @@ def test_compact_joint_solve_matches_epigraph_when_risk_and_turnover_bind():
                for stage in cert["solver_precision"])
 
 
+def test_joint_cvar_buffer_tightens_target_but_keeps_common_reference():
+    stocks = np.full(10, .1)
+    returns = np.column_stack((np.full((252, 10), -.04), np.zeros((252, 2))))
+    args = (stocks, np.arange(10.), np.r_[np.zeros(12), 1.], returns,
+            np.full(252, 1/252), .2, .07, [.92, .04, .03, .01], True)
+    bond = dict(bond_weights=[1.], reference_bond=returns[:, -2])
+    original = allocate(*args, **bond)
+    assert original == allocate(*args, **bond, cvar_buffer=0.)
+    buffered = allocate(*args, **bond, cvar_buffer=.001)
+    old, new = (result["certificate"] for result in (original, buffered))
+    assert old["budget"] == new["budget"]
+    assert old["reference_weights"] == new["reference_weights"]
+    assert new["optimization_budget"] == pytest.approx(old["budget"] - .001)
+    assert new["target_cvar"] == pytest.approx(new["optimization_budget"], abs=1e-8)
+    assert new["turnover_cap"] == old["turnover_cap"] == .5
+
+
 def test_small_qp_recovery_has_independent_objective_certificate(monkeypatch):
     def failed_solver(*args):
         raise allocation.AllocationError("iteration limit")

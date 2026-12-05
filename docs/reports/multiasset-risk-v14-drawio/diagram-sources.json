@@ -1,0 +1,10 @@
+{
+  "skill": "drawio",
+  "format": "native draw.io XML",
+  "pdf_renderer": "ReportLab",
+  "figures": [
+    "architecture",
+    "network",
+    "timeline"
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "main_target": "first candidate execution then unfiltered frozen PPO weekly continuation for 20 trading sessions",
+  "auxiliary_target": "same initial candidate execution then hold for 20 trading sessions",
+  "loss_threshold": 0.03,
+  "horizon_sessions": 20,
+  "sources": ["single_balanced_2022", "b4_development_2023", "b4_evaluation_2024_2026"],
+  "pressure_rule": "t-1 p_stress >= .5 OR stock drawdown60 >= .10 OR gold drawdown60 >= .10 OR account drawdown >= .05",
+  "all_dates_original_action": true,
+  "pressure_auxiliary_candidates": [[0.1,0.5,0.1,0.3],[0.25,0.25,0.25,0.25],[0.6,0.15,0.15,0.1],[0.85,0.05,0.05,0.05],[0.1,0.15,0.65,0.1],[0.05,0.8,0.05,0.1]],
+  "auxiliary_use": "training only, never calibrate or evaluate unconditional event frequency using oversampled candidate rows",
+  "split_unit": "anchor date with all candidate branches; purge full 20-day maturity across boundaries",
+  "cost_per_side": 0.001,
+  "strict_turnover": 0.5,
+  "risk_states": 3,
+  "risk_models_retrained": false,
+  "ppo_retrained": false,
+  "nonblind_research": true
+}

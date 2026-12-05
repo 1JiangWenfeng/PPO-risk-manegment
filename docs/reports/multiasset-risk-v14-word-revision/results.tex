@@ -1,0 +1,55 @@
+\section{实证结果}
+\subsection{全期收益与风险}
+表\ref{tab:full}给出三种方案在共同评价区间的结果。满仓股票获得最高累计收益\FullCumulative，HMM-CVaR与PPO-CVaR分别为\HmmCumulative 和\PpoCumulative。三者年化收益分别为\FullAnnual、\HmmAnnual 和\PpoAnnual，反映了不同股票仓位与资产配置结构下的收益差异。
+
+\input{table-full.tex}
+
+风险调整后的排序与累计收益排序不同。满仓股票、HMM-CVaR和PPO-CVaR的夏普比率分别为\FullSharpe、\HmmSharpe 和\PpoSharpe；实现日CVaR$_{0.95}$分别为\FullCvar、\HmmCvar 和\PpoCvar。PPO-CVaR在三组中具有较小的年化波动和尾部平均损失，最大回撤幅度为\PpoDrawdown。HMM-CVaR同时降低了满仓股票方案的波动与回撤，在保留较高股票配置的同时改善了全期夏普。
+
+\fig{nav_drawdown}{1}{三种方案的累计净值与回撤路径}{fig:nav}
+
+图\ref{fig:nav}中，满仓股票上涨阶段的收益更高，波动也更大；HMM-CVaR的净值变化较为平缓；PPO-CVaR的年化波动率为9.53\%，低于另外两种方案。配置层不仅改变最终收益，也改变获得收益时经历的回撤。
+
+\subsection{尾部风险改善的幅度}
+风险降幅按“参照值与PPO值之差，占参照值的比例”计算；夏普比率则直接比较差值。表\ref{tab:reduction}显示，PPO-CVaR的实现日CVaR$_{0.95}$相对满仓股票降低\PpoFullCvarReduction，相对HMM-CVaR降低\PpoHmmCvarReduction。其风险改善既体现在整体波动，也体现在损失分布的尾部。
+
+\input{table-reduction.tex}
+
+CVaR衡量较差交易日的平均损失，最大回撤衡量净值从此前峰值到后续低点的最大跌幅。HMM-CVaR与PPO-CVaR的最大回撤分别为\HmmDrawdown 和\PpoDrawdown，Calmar比率分别为\HmmCalmar 和\PpoCalmar。本期PPO的夏普和CVaR更优，HMM的收益相对于最大回撤更高。
+
+\subsection{分年表现与市场阶段}
+表\ref{tab:annual}与图\ref{fig:annual}进一步分解年度表现。2024年，PPO-CVaR累计收益20.73\%，夏普为2.2062；HMM-CVaR累计收益21.79\%，夏普为1.3069。两种方案的累计收益接近，PPO-CVaR的波动、实现日CVaR$_{0.95}$和最大回撤幅度均较低。
+
+2025年三组收益均明显上升。满仓股票累计收益63.53\%，HMM-CVaR为35.18\%，PPO-CVaR为25.79\%。满仓股票从较高股票仓位中获得更多收益；PPO以较低波动取得3.1974的夏普比率，实现日CVaR$_{0.95}$为1.0393\%，最大回撤幅度约3.97\%。HMM则保留了较多权益收益，夏普达到2.2779。
+
+\input{table-annual.tex}
+\fig{annual}{1}{分年夏普比率、实现日CVaR$_{0.95}$与累计收益}{fig:annual}
+
+2026年前九个月，满仓股票、HMM-CVaR和PPO-CVaR累计收益分别为10.81\%、5.04\%和3.26\%。PPO-CVaR在三个分年区间的实现日CVaR$_{0.95}$均为最低。其夏普比率在2024年和2025年居首，2026年前九个月排第三。全期结论因此同时保留年度差异，避免仅以一个累计指标概括所有市场环境。
+
+\subsection{收益尾部与月度分布}
+图\ref{fig:tail}左侧比较收益分布中损失较大的部分。满仓股票最差单日约为$-11.91\%$，HMM-CVaR约为$-7.21\%$，PPO-CVaR约为$-3.97\%$。从单日极值与尾部均值看，PPO均表现出较小的损失幅度。右侧收益—波动平面则将三种方案置于同一坐标系：股票仓位较高的方案具有较高收益，也承担较大波动。
+
+\fig{tail_risk_return}{1}{收益左尾分布与全期收益—波动关系}{fig:tail}
+
+33个评价月份中，满仓股票和HMM-CVaR各有25个月收益为正，PPO-CVaR有26个月，月胜率分别为75.76\%、75.76\%和78.79\%。各月的收益幅度见图\ref{fig:monthly}。
+
+\fig{monthly}{1}{三种方案扣费后的月度收益分布}{fig:monthly}
+
+\subsection{资产配置与风险预算使用}
+表\ref{tab:weights}和图\ref{fig:weights}给出实际持仓的平均值及动态变化。满仓股票平均权益比例接近100\%；HMM-CVaR平均股票比例为\HmmStock，国债比例为36.85\%；PPO-CVaR平均股票比例为\PpoStock，其余部分分别配置于国债、黄金和现金。两类风险约束方案均通过减少对股票的依赖改变了收益分布。
+
+\input{table-weights.tex}
+\fig{weights}{1}{三种方案的日终实际资产权重}{fig:weights}
+
+五状态HMM采用概率加权，将市场风险强弱连续映射为股票建议比例。HMM-CVaR的日终股票权重在15.86\%至96.88\%之间变化。PPO股票仓位在10.51\%至32.07\%之间变化，整体更偏向跨资产分散。PPO的现金平均比例为26.57\%，既反映其学习到的配置倾向，也与换手及风险条件共同作用；HMM的初始现金偏好为零，优化后仍形成一定现金持仓。
+
+\input{table-risk.tex}
+
+表\ref{tab:risk}区分目标、交易后和日终三个风险观察时点。HMM-CVaR和PPO-CVaR的142次目标配置及交易后组合均未超过共同情景预算。日终持仓风险中，HMM有15个观察日高于当日参照，PPO为零。满仓股票不受CVaR约束，其超参照次数仅用于描述较高股票仓位在同一风险标准下的位置。
+
+\fig{daily_cvar}{1}{共同动态风险预算与三种方案的日终持仓情景CVaR}{fig:daily}
+
+图\ref{fig:daily}将三组日终持仓情景CVaR和共同预算置于同一时间轴。预算随历史联合风险变化，组合曲线则同时反映当时的持仓结构。HMM-CVaR的日终情景风险总体较满仓股票明显收敛，PPO-CVaR进一步保留了较多预算余量。三组平均日终持仓情景CVaR分别为\FullScenario、\HmmScenario 和\PpoScenario。该指标衡量各时点持仓在历史情景中的风险；全期实现日CVaR$_{0.95}$则衡量已经发生的日收益尾部，二者含义不同而相互补充。
+
+本次回测中，PPO-CVaR的平均股票权重和实现日CVaR$_{0.95}$均低于另外两种方案。HMM-CVaR的年化收益高于PPO-CVaR。这里比较的是完整配置方案，结合仓位与风险路径解释结果。

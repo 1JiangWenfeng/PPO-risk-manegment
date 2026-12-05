@@ -1,0 +1,60 @@
+{
+  "report_version": "1.4",
+  "revision": "替换图 5 分年表现柱状图",
+  "pages": 22,
+  "numbered_equations": 30,
+  "figures": 9,
+  "tables": 12,
+  "pdf_sha256": "f0e7c2831f1800a9d827ebcb0238c7763ee3f5ab5c2d913daecaf4df6d5bfe70",
+  "source": "docs/reports/multiasset-risk-v14-annual-figure",
+  "evidence": "artifacts/report-v14-annual-figure",
+  "model_run": "artifacts/joint-ppo/ten-bp-v4",
+  "benchmark_run": "artifacts/joint-ppo/equal25-a500-all-bonds-v1",
+  "numeric_treasury_factors": 28,
+  "explicit_missing_masks": false,
+  "cost_per_side": 0.001,
+  "ppo_retrained_at_cost_per_side": 0.001,
+  "ppo_state_count": 3,
+  "hmm_preference_state_count": 5,
+  "ppo_parameters": 32903,
+  "new_training_this_edit": false,
+  "new_backtest_this_edit": false,
+  "previous_pdf_sha256": "f6028d41b437449878172aa2ffbb1d3287009a05596d888cf4e3a4517ad4a956",
+  "unchanged_tex_files": [
+    "methods.tex",
+    "theory.tex",
+    "references.tex",
+    "table-weights.tex",
+    "table-risk.tex"
+  ],
+  "all_equations_unchanged": true,
+  "report_pdf": "artifacts/deliverables/多资产配置风险管理研究报告_v1.4.pdf",
+  "account_paths": {
+    "equal25": "E:\\AI+风险管理\\github-project\\artifacts\\joint-ppo\\equal25-a500-all-bonds-v1",
+    "full_q5": "E:\\AI+风险管理\\github-project\\artifacts\\joint-ppo\\ten-bp-v4\\full_q5_10bp\\capital_100m\\full_q5",
+    "hmm_cvar": "E:\\AI+风险管理\\github-project\\artifacts\\joint-ppo\\ten-bp-v4\\hmm_10bp\\capital_100m\\hmm_cvar",
+    "ppo_cvar": "E:\\AI+风险管理\\github-project\\artifacts\\joint-ppo\\ten-bp-v4\\retrained_ppo_10bp\\capital_100m\\ppo_cvar"
+  },
+  "historic_model_registry": "configs/course-report-models.json",
+  "historic_registry_role": "保留历史五状态HMM路径供既有训练脚本加载；当前报告指标以本文件及新运行清单为准。",
+  "a500_comparison": "artifacts/joint-ppo/a500-five-methods-v1",
+  "a500_cost": 0,
+  "a500_normalization": "close / close_20231229",
+  "other_cost_per_side": 0.001,
+  "skills_used": [
+    "scientific-visualization",
+    "matplotlib"
+  ],
+  "diagrams_unchanged": false,
+  "diagram_pages": [
+    5,
+    8,
+    11
+  ],
+  "diagram_skill": "drawio",
+  "diagram_format": "native draw.io XML",
+  "diagram_pdf_renderer": "ReportLab",
+  "revised_figure": 5,
+  "revised_figure_page": 16,
+  "annual_figure_source": "artifacts/figures/分年表现柱状图/figure-provenance.json"
+}

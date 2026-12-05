@@ -1,0 +1,21 @@
+{
+  "id": "report-three-methods-initial-capital-100m-v1",
+  "purpose": "仅改变初始资金，重放报告选定的三个模型，并进行同引擎100万元对照",
+  "initial_capital_control": 1000000,
+  "initial_capital_experiment": 100000000,
+  "evaluation": [20240102, 20260930],
+  "model_order": ["full_q5", "hmm_cvar", "ppo_cvar"],
+  "retrain": false,
+  "hmm": "frozen_five_state_preference",
+  "ppo": "frozen_annual_wide_128_64_three_state_inputs",
+  "risk_budget": "unchanged_three_state_direct_treasury_q5_reference",
+  "cost_each_side": 0.0005,
+  "unit_step": 1e-8,
+  "target_turnover_cap": 0.5,
+  "market_impact_model": false,
+  "trade_volume_participation_cap": false,
+  "historical_evaluation": "nonblind",
+  "minimum_available_memory_gib": 5,
+  "minimum_free_disk_gib": 3,
+  "promotion": false
+}

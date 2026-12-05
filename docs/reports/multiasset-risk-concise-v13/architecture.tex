@@ -1,0 +1,15 @@
+\begin{figure}[htbp]\centering
+\begin{tikzpicture}[>=Stealth,font=\small,
+box/.style={draw=black!35,fill=blue!3,rounded corners=2pt,align=center,minimum height=12mm,text width=42mm},
+wide/.style={box,text width=140mm},arr/.style={->,thick,draw=black!55}]
+\node[box] (s) {股票多因子模型\\筛选得分前20\%的股票};
+\node[box,right=3mm of s] (b) {国债排序模型\\筛选得分前20\%的期次};
+\node[box,right=3mm of b] (g) {黄金与现金\\单资产参与配置};
+\node[wide,below=8mm of b,fill=green!4] (p) {类别配置：HMM或PPO形成股票、国债、黄金与现金的建议权重};
+\node[wide,below=7mm of p] (r) {第一步：在CVaR预算、换手与集中度约束下确定类别权重\\第二步：保持类别总量，优化股票分组权重};
+\node[wide,below=7mm of r,fill=gray!5] (v) {组合收益、持仓结构与尾部风险评价};
+\draw[arr] (s.south)--(s.south|-p.north);\draw[arr] (b)--(p);\draw[arr] (g.south)--(g.south|-p.north);
+\draw[arr] (p)--(r);\draw[arr] (r)--(v);
+\end{tikzpicture}
+\caption{多资产筛选、动态配置与风险约束的分层结构}\label{fig:architecture}
+\end{figure}

@@ -1,0 +1,50 @@
+{
+  "cost_per_side": 0.001,
+  "initial_capital": 100000000.0,
+  "risk_states": 5,
+  "ppo_inputs": 64,
+  "ppo": {
+    "seed": 42,
+    "learning_rate": 0.0003,
+    "gamma": 0.99,
+    "gae_lambda": 0.95,
+    "clip": 0.2,
+    "value_coefficient": 0.5,
+    "entropy_coefficient": 0.0,
+    "max_grad_norm": 0.5,
+    "episodes": 20,
+    "epochs": 4,
+    "batch_size": 64,
+    "reward_scale": 100.0,
+    "cpu_threads": 2,
+    "hidden_width_1": 128,
+    "hidden_width_2": 64
+  },
+  "training_start": 20210104,
+  "evaluation": [
+    20240102,
+    20260930
+  ],
+  "cutoff": "entire decision snapshot t-1; t+1 execution",
+  "supervised_retrained": false,
+  "hmm_retrained": true,
+  "ppo_retrained": true,
+  "stock_anchors": [
+    1,
+    0.8,
+    0.6,
+    0.4,
+    0.2
+  ],
+  "preserved": [
+    "original red alerts",
+    "single-stock caps",
+    "old-bonds-reduce-only"
+  ],
+  "turnover_rule": "50% normally; only certified infeasibility permits minimum necessary turnover plus 1e-9 solver margin",
+  "emergency_rule_user_approved": true,
+  "original_budget_never_relaxed": true,
+  "historical_nonblind": true,
+  "a500_prelaunch": "retrospective reference only",
+  "automatic_promotion": false
+}

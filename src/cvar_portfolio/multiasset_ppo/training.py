@@ -30,6 +30,8 @@ class PPOConfig:
     batch_size: int = 64
     reward_scale: float = 100.
     cpu_threads: int = 2
+    hidden_width_1: int = 64
+    hidden_width_2: int = 64
 
 
 @dataclass
@@ -150,7 +152,7 @@ def load_checkpoint(path, *, restore_rng=True):
     payload = torch.load(Path(path), map_location="cpu", weights_only=False)
     config = PPOConfig(**payload["config"])
     torch.set_num_threads(config.cpu_threads)
-    policy = ActorCritic(payload["observation_dim"])
+    policy = ActorCritic(payload["observation_dim"], config.hidden_width_1, config.hidden_width_2)
     policy.load_state_dict(payload["policy"])
     normalizer = ObservationNormalizer(payload["observation_dim"])
     normalizer.load_state_dict(payload["normalizer"])
@@ -164,8 +166,9 @@ def load_checkpoint(path, *, restore_rng=True):
 
 
 def train_ppo(env, output_dir, *, config=PPOConfig(), validation_env=None, resume_checkpoint=None):
-    if min(config.episodes, config.epochs, config.batch_size, config.cpu_threads) < 1:
-        raise ValueError("positive training counts required")
+    if min(config.episodes, config.epochs, config.batch_size, config.cpu_threads,
+           config.hidden_width_1, config.hidden_width_2) < 1:
+        raise ValueError("positive training counts and hidden widths required")
     if validation_env is env:
         raise ValueError("validation requires an independent environment")
     output_dir = Path(output_dir)
@@ -176,7 +179,7 @@ def train_ppo(env, output_dir, *, config=PPOConfig(), validation_env=None, resum
     first_episode = 0
     diagnostics, previous_observations = [], None
     if resume_checkpoint is None:
-        policy = ActorCritic(len(observation))
+        policy = ActorCritic(len(observation), config.hidden_width_1, config.hidden_width_2)
         normalizer = ObservationNormalizer(len(observation))
         optimizer = torch.optim.Adam(policy.parameters(), lr=config.learning_rate)
         initial_hash = hashlib.sha256(b"".join(p.detach().numpy().tobytes()
@@ -189,7 +192,7 @@ def train_ppo(env, output_dir, *, config=PPOConfig(), validation_env=None, resum
         policy, normalizer, optimizer, payload = load_checkpoint(checkpoint)
         first_episode = payload["completed_episodes"]
         diagnostics = list(payload["diagnostics"])
-        if (payload["config"] != asdict(config) or policy.observation_dim != len(observation)
+        if (PPOConfig(**payload["config"]) != config or policy.observation_dim != len(observation)
                 or not 1 <= first_episode <= config.episodes
                 or [d["episode"] for d in diagnostics] != list(range(1, first_episode+1))
                 or checkpoint.name != f"checkpoint-{first_episode:02d}.pt"):
@@ -203,7 +206,8 @@ def train_ppo(env, output_dir, *, config=PPOConfig(), validation_env=None, resum
                 or not np.isfinite(previous_observations).all()):
             raise ValueError("resume checkpoint does not match the previous rollout")
         run_config = json.loads((source / "config.json").read_text(encoding="utf-8"))
-        if any(run_config.get(k) != v for k, v in asdict(config).items()):
+        legacy_widths = {"hidden_width_1": 64, "hidden_width_2": 64}
+        if any(run_config.get(k, legacy_widths.get(k)) != v for k, v in asdict(config).items()):
             raise ValueError("resume run configuration changed")
 
     output_dir.mkdir(parents=True, exist_ok=False)

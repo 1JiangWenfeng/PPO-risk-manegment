@@ -58,3 +58,24 @@ desktop.ini
 
 # isolated implementation workspaces
 .worktrees/
+
+# 本机凭据与私有配置
+.env
+.env.*
+!.env.example
+!.env.template
+*.pem
+*.key
+.ssh/
+.aws/
+credentials.json
+client_secret*.json
+
+# LaTeX 可重建中间文件
+*.aux
+*.toc
+*.out
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+*.xdv

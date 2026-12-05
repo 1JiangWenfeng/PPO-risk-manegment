@@ -1,0 +1,11 @@
+\begin{table}[htbp]\centering\small
+\caption{PPO-CVaR相对其他方案的收益风险变化}\label{tab:reduction}
+\begin{tabular}{lrrr}\toprule
+指标 & 相对等权基准 & 相对满仓股票 & 相对HMM-CVaR\\\midrule
+年化波动下降 & -10.59\% & 70.62\% & 38.33\%\\
+实现日CVaR$_{0.95}$下降 & -8.83\% & 71.85\% & 36.84\%\\
+最大回撤幅度下降 & -26.80\% & 67.14\% & 8.91\%\\
+夏普比率提高 & 0.6182 & 0.8889 & 0.4968\\
+\bottomrule\end{tabular}
+\note{下降幅度为负值表示风险反而更高。比较对象同时包含选标的和配置规则的差异。}
+\end{table}

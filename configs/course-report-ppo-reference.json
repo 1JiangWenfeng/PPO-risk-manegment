@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "status": "user_selected_best_current_report_ppo",
+  "selected_on": "2026-11-27",
+  "report_version": "1.4",
+  "formal_robustness_verified": false,
+  "hidden_widths": [
+    128,
+    64
+  ],
+  "parameters": 32903,
+  "seed": 42,
+  "evaluation": [
+    20240102,
+    20260930
+  ],
+  "historical_test_is_nonblind": true,
+  "run_directory": "artifacts/joint-ppo/treasury-reference-wide-resume-v1",
+  "run_manifest_sha256": "f84ec2f41a162de93fef5ed5c33f36fc02edcd36993a5f9d53ee8097c74927ea",
+  "comparison": "artifacts/joint-ppo/treasury-reference-wide-resume-v1/comparison.json",
+  "comparison_sha256": "82178239f6ac25ce9cffaaf0926c5477a16c308a7a8e2f221f3b3492dc1ecfd5",
+  "account_paths": {
+    "full_q5": "artifacts/joint-ppo/treasury-reference-v3/full_q5",
+    "hmm_cvar": "artifacts/joint-ppo/hmm-five-state-v1/mapped",
+    "ppo_cvar": "artifacts/joint-ppo/treasury-reference-wide-resume-v1/ppo_cvar"
+  },
+  "report": "artifacts/deliverables/多资产配置风险管理研究报告_v1.4.pdf",
+  "report_sha256": "79845393efda517a892238c3cf92e74233ac0efc39600c16070aa06fbeb7a544",
+  "report_manifest": "artifacts/deliverables/多资产配置风险管理研究报告_v1.4.manifest.json",
+  "report_manifest_sha256": "62fce730c79dfe636a5ad98d6f32045974cb94b65194d5235688ed66a93cd86e",
+  "full_period_metrics": {
+    "cumulative_return": 0.5682577596430964,
+    "annual_return": 0.1856096786219601,
+    "sharpe": 1.8345459909853816,
+    "cvar95": 0.014265936500106947,
+    "volatility": 0.09531810952610827,
+    "maximum_drawdown": 0.11860687175689077
+  },
+  "experiment_baseline_version": "1.2",
+  "historical_report_archive": "artifacts/archives/report-history-20261128.zip"
+}

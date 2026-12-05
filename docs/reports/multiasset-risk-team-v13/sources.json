@@ -1,0 +1,22 @@
+{
+  "evidence": "artifacts\\report-draft-v12\\report-evidence.json",
+  "evidence_sha256": "ba71775ae7d6c58be5c976667502e82890341c552433757886655a2aa241e9a9",
+  "account_paths": {
+    "full_q5": "artifacts/joint-ppo/treasury-reference-v3/full_q5",
+    "hmm_cvar": "artifacts/joint-ppo/hmm-five-state-v1/mapped",
+    "ppo_cvar": "artifacts/joint-ppo/treasury-reference-wide-resume-v1/ppo_cvar"
+  },
+  "copied_figure_sha256": {
+    "nav_drawdown": "55664d34522803015f3a45ba122e7bd922087a3399e996fa7404fdfe3e4e5129",
+    "annual": "e987f0bc33a8e991768e8021e10cdc88f40a44fa36efe760f29d9df74930fd43",
+    "tail_risk_return": "40d2b0f01cf6fdbd4cc5910e56abd2029a9fe3fe73f766c1cf6427e6d3687c0c",
+    "monthly": "d7b951f1a9b2c95a8d5aac150c13813b56068f027200c6d8f53ae401e2eb3010",
+    "weights": "8da9b794397f7516396de5f5b28c92039e92e4f87e28792814e3f9427ffbe30a",
+    "daily_cvar": "433ff077fe0cbc2a78a87bb69e5fb33fab67b110c8fbfd15471d0471789ffb4c"
+  },
+  "model_baseline": "v1.2",
+  "new_training": false,
+  "new_backtest": false,
+  "edited_network_sha256": "9de3e099a67d35de473813ef94ae808379258cbe6edd74ea731d3f5dc38fd89e",
+  "editorial_revision": "v1.3同名更新：去除账户资金表述、全文通俗化"
+}

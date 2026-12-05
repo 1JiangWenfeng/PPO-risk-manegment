@@ -1,0 +1,59 @@
+\documentclass[UTF8,11pt,a4paper,fontset=none]{ctexart}
+\setCJKmainfont[Path=../multiasset-risk-team-v13/fonts/,BoldFont=FandolSong-Bold.otf,ItalicFont=FandolKai-Regular.otf]{FandolSong-Regular.otf}
+\setCJKsansfont[Path=../multiasset-risk-team-v13/fonts/,BoldFont=FandolSong-Bold.otf]{FandolSong-Regular.otf}
+\setCJKmonofont[Path=../multiasset-risk-team-v13/fonts/]{FandolSong-Regular.otf}
+\usepackage[margin=2.5cm,headheight=15pt]{geometry}
+\usepackage{amsmath,amssymb,graphicx,tabularx,array}
+\usepackage{xcolor,tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{url}
+\newcommand{\href}[2]{#2}
+\linespread{1.25}
+\setlength{\parskip}{0pt}
+\setlength{\emergencystretch}{2em}
+\setlength{\textfloatsep}{15pt plus 3pt minus 2pt}
+\setlength{\floatsep}{12pt plus 2pt minus 2pt}
+\clubpenalty=10000 \widowpenalty=10000 \displaywidowpenalty=10000
+\ctexset{section={format=\centering\Large\bfseries},subsection={format=\large\bfseries}}
+\makeatletter
+\def\ps@report{\def\@oddhead{\small\reportheader\hfil\thepage}\let\@evenhead\@oddhead\def\@oddfoot{}\let\@evenfoot\@oddfoot}
+\long\def\@makecaption#1#2{\vskip 7pt\small\sbox\@tempboxa{#1: #2}%
+\ifdim\wd\@tempboxa>\hsize #1: #2\par\else\global\@minipagefalse\hb@xt@\hsize{\hfil\box\@tempboxa\hfil}\fi\vskip 7pt}
+\makeatother
+\pagestyle{report}
+\renewcommand{\sectionmark}[1]{\markboth{\thesection\quad #1}{\thesection\quad #1}}
+\newcommand{\toprule}{\noalign{\hrule height .8pt\vskip 3pt}}
+\newcommand{\midrule}{\noalign{\vskip 2pt\hrule height .35pt\vskip 3pt}}
+\newcommand{\bottomrule}{\noalign{\vskip 2pt\hrule height .8pt}}
+\newcommand{\FloatBarrier}{\clearpage}
+\renewcommand{\topfraction}{.95}\renewcommand{\bottomfraction}{.85}
+\renewcommand{\textfraction}{.05}\renewcommand{\floatpagefraction}{.7}
+\setcounter{totalnumber}{4}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\CVaR}{\operatorname{CVaR}}\newcommand{\VaR}{\operatorname{VaR}}
+\newcommand{\E}{\mathbb{E}}\newcommand{\R}{\mathbb{R}}
+\newcommand{\note}[1]{\par\vspace{3pt}{\footnotesize\noindent 注：#1\par}}
+\newcommand{\fig}[4]{\begin{figure}[htbp]\centering\includegraphics[width=#2\textwidth]{figures/#1.pdf}\caption{#3}\label{#4}\end{figure}}
+\newtheorem{definition}{定义}[section]\newtheorem{theorem}{定理}[section]
+\input{headers.tex}
+\input{metrics.tex}
+\begin{document}
+\thispagestyle{plain}
+\vspace*{12mm}
+\begin{center}
+{\LARGE\bfseries 机器学习驱动的多资产动态配置与尾部风险控制研究\par}
+\vspace{4pt}{\large ——基于 PPO/HMM 配置策略与 CVaR 约束的实证分析\par}
+\end{center}
+\vspace{14mm}
+\begin{abstract}
+本文研究如何在股票、国债、黄金与现金之间分配资产，并控制较大亏损。股票采用LightGBM、XGBoost与多层感知机（MLP）集成评分，国债采用28个数值因子的LambdaRank模型，分别选择得分排名前20\%的标的；黄金使用Au99.99现货。HMM或PPO先给出四类资产的建议比例，CVaR约束再根据风险上限、换手和集中度要求调整权重。风险优化分两步：先确定各类资产比例，再保持股票总比例不变，调整股票内部的分组权重。研究比较满仓股票、HMM-CVaR和PPO-CVaR，并加入A500价格指数，以及股票、全部合格国债等权、黄金和现金各占25\%的固定配置基准。2024年1月至2026年9月共666个交易日，四组配置方案均扣除每边10 bp费用，PPO也在这一费率下重新训练；A500作为不扣费的市场参照。三种模型方案的年化收益分别为\FullAnnual、\HmmAnnual 和\PpoAnnual，夏普比率分别为\FullSharpe、\HmmSharpe 和\PpoSharpe；等权基准的年化收益为\BaseAnnual，夏普比率为\BaseSharpe。A500年化收益为\IndexAnnual，夏普为\IndexSharpe。PPO-CVaR的夏普比率最高，相比A500、满仓股票和HMM-CVaR，其较差交易日的平均损失更小；等权基准的尾部损失和最大回撤则更低。结果表明，较高收益、较高夏普和较小亏损并不总由同一种方案同时取得。
+\par\vspace{5pt}\noindent\textbf{关键词：}近端策略优化（PPO）；条件风险价值（CVaR）；隐马尔可夫模型（HMM）；机器学习；尾部风险；多资产配置
+\end{abstract}
+\input{background.tex}
+\input{theory.tex}
+\input{methods.tex}
+\input{experiment.tex}
+\input{results.tex}
+\input{conclusion.tex}
+\input{references.tex}
+\end{document}

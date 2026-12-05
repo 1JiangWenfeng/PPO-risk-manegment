@@ -1,0 +1,12 @@
+{
+  "id": "treasury-q5-hmm-cvar-buffer-v1",
+  "baseline_run": "artifacts/joint-ppo/treasury-reference-v3",
+  "calibration_dates": [20210104, 20231228],
+  "calibration_statistic": "higher_empirical_quantile_of_positive_part_of_execution_cvar_minus_target_cvar_on_signal_scenarios",
+  "calibration_quantile": 0.9,
+  "evaluation_dates": [20240102, 20260930],
+  "optimization_budget": "common_reference_budget_minus_fixed_calibrated_buffer",
+  "evaluation_budget": "same_dynamic_treasury_q5_reference_as_baseline",
+  "allow_turnover_relaxation": false,
+  "historical_test_is_nonblind": true
+}

@@ -1,0 +1,50 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net" type="device">
+  <diagram id="architecture" name="多资产配置流程">
+    <mxGraphModel page="1" pageScale="1" pageWidth="720" pageHeight="347" grid="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="stocks" value="&lt;b&gt;股票因子评分&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;筛选得分前 20% 的股票&lt;/span&gt;" vertex="1" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EEF3F8;strokeColor=#829BB4;strokeWidth=1.2;fontColor=#22384A;fontFamily=SimHei;fontSize=18;">
+          <mxGeometry x="12" y="9" width="216" height="65" as="geometry" />
+        </mxCell>
+        <mxCell id="bonds" value="&lt;b&gt;国债因子排序&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;筛选得分前 20% 的期次&lt;/span&gt;" vertex="1" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EEF3F8;strokeColor=#829BB4;strokeWidth=1.2;fontColor=#22384A;fontFamily=SimHei;fontSize=18;">
+          <mxGeometry x="252" y="9" width="216" height="65" as="geometry" />
+        </mxCell>
+        <mxCell id="other" value="&lt;b&gt;黄金与现金&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;Au99.99 与现金直接参与&lt;/span&gt;" vertex="1" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EEF3F8;strokeColor=#829BB4;strokeWidth=1.2;fontColor=#22384A;fontFamily=SimHei;fontSize=18;">
+          <mxGeometry x="492" y="9" width="216" height="65" as="geometry" />
+        </mxCell>
+        <mxCell id="proposal" value="&lt;b&gt;配置建议&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;HMM 或 PPO 给出股票、国债、黄金与现金的建议比例&lt;/span&gt;" vertex="1" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F4F1;strokeColor=#639C91;strokeWidth=1.2;fontColor=#22384A;fontFamily=SimHei;fontSize=18;">
+          <mxGeometry x="12" y="100" width="696" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="classrisk" value="&lt;b&gt;第一步 · 确定四类权重&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;满足 CVaR、换手与集中度约束&lt;/span&gt;" vertex="1" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F3E8;strokeColor=#B39A67;strokeWidth=1.2;fontColor=#22384A;fontFamily=SimHei;fontSize=18;">
+          <mxGeometry x="12" y="188" width="329" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="bucketrisk" value="&lt;b&gt;第二步 · 调整股票分组&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;保持各类总权重，优化股票组间比例&lt;/span&gt;" vertex="1" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F8F3E8;strokeColor=#B39A67;strokeWidth=1.2;fontColor=#22384A;fontFamily=SimHei;fontSize=18;">
+          <mxGeometry x="379" y="188" width="329" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="review" value="&lt;b&gt;组合评价&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:15px;color:#465A69&quot;&gt;收益、实际持仓与尾部风险&lt;/span&gt;" vertex="1" parent="1" style="rounded=1;absoluteArcSize=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F1F3F5;strokeColor=#9BAAB5;strokeWidth=1.2;fontColor=#22384A;fontFamily=SimHei;fontSize=18;">
+          <mxGeometry x="12" y="282" width="696" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" edge="1" parent="1" source="stocks" target="proposal" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;endSize=7;strokeColor=#536C7E;strokeWidth=1.6;dashed=0;exitX=0.5;exitY=1;entryX=0.15517241379310345;entryY=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" edge="1" parent="1" source="bonds" target="proposal" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;endSize=7;strokeColor=#536C7E;strokeWidth=1.6;dashed=0;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" edge="1" parent="1" source="other" target="proposal" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;endSize=7;strokeColor=#536C7E;strokeWidth=1.6;dashed=0;exitX=0.5;exitY=1;entryX=0.8448275862068966;entryY=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" edge="1" parent="1" source="proposal" target="classrisk" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;endSize=7;strokeColor=#536C7E;strokeWidth=1.6;dashed=0;exitX=0.23635057471264367;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" edge="1" parent="1" source="classrisk" target="bucketrisk" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;endSize=7;strokeColor=#536C7E;strokeWidth=1.6;dashed=0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" edge="1" parent="1" source="bucketrisk" target="review" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;endSize=7;strokeColor=#536C7E;strokeWidth=1.6;dashed=0;exitX=0.5;exitY=1;entryX=0.7636494252873564;entryY=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

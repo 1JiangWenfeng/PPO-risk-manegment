@@ -1,0 +1,53 @@
+\section{理论基础}
+\subsection{CVaR风险衡量与凸优化}
+设随机变量$L$表示组合损失，损失为正、盈利为负。给定置信水平$\alpha\in(0,1)$，VaR定义为
+\begin{equation}\VaR_\alpha(L)=\inf\{\ell\in\R:\Pr(L\leq\ell)\geq\alpha\}.\end{equation}
+VaR说明损失在何处进入尾部，CVaR进一步衡量这一尾部的平均损失。95\%置信水平下，CVaR可理解为最差5\%情形的平均损失。为同时适用于连续分布和有限历史样本，采用以下表示\cite{ru2002}：
+\begin{equation}\label{eq:cvar-general}\CVaR_\alpha(L)=\min_{\eta\in\R}\left\{\eta+\frac{1}{1-\alpha}\E[(L-\eta)_+]\right\},\qquad (x)_+=\max(x,0).\end{equation}
+其中$\eta$是划分尾部的辅助阈值，$(L-\eta)_+$只保留超过阈值的损失。CVaR具有次可加性，即合并后的风险不高于各部分风险之和，与分散投资的思路一致\cite{artzner,pflug,acerbi}。VaR一般不具有这一性质\cite{gaivoronski,basak,alexander}。
+
+对于线性组合损失$L=-w^\top R$，上式关于权重和阈值是凸函数，因此可以将风险约束与权重选择一起求解。这一结论建立了风险衡量与组合求解之间的联系\cite{ru2000,ru2002}。若收益由$N$个离散情景$R_s$表示、情景概率为$p_s$，引入超额损失变量$u_s$，即可将CVaR最小化写为
+\begin{equation}\begin{aligned}
+\min_{w,\eta,u}\quad&\eta+\frac{1}{1-\alpha}\sum_{s=1}^{N}p_su_s,\\
+\text{s.t.}\quad&u_s\geq-w^\top R_s-\eta,\quad u_s\geq0,\quad w\in\mathcal W.
+\end{aligned}\end{equation}
+当$\mathcal W$由线性等式和不等式构成时，上式为线性规划。若加入凸二次配置目标，则形成带线性约束的凸二次规划。因而，CVaR风险约束可以与预算、集中度、换手等组合条件共同处理，而不必单独进行事后筛除。
+
+均值—CVaR方法通常在收益要求下最小化风险，或在风险预算内提高预期收益\cite{krokhmal}。本文借鉴后一种思路，但不直接比较跨资产预测收益，而是在风险上限内尽量保留HMM或PPO提出的配置比例。
+
+\subsection{监督学习与多因子评分}
+监督学习利用历史特征$x_{i,t}$与后续收益标签$y_{i,t}$估计映射$f(x)$。对于股票筛选，模型主要承担同日排序任务：在同一时点比较证券之间的相对吸引力，而非要求所有预测值都具有精确的收益含义。
+
+梯度提升树以多个弱学习器逐步拟合损失函数的下降方向，其一般形式为
+\begin{equation}f_M(x)=f_0(x)+\nu\sum_{m=1}^{M}g_m(x),\end{equation}
+其中$g_m$为第$m$棵树、$\nu$为学习率。LightGBM与XGBoost均属于这一类方法，但在树结构生长、分裂搜索和正则化设计上各有侧重\cite{lightgbm,xgboost}。树模型适合表达因子阈值及特征之间的非线性关系。
+
+多层感知机（MLP）通过多层加权变换与非线性激活学习特征之间的联系\cite{goodfellow}。树模型侧重阈值划分，MLP侧重连续关系；本文按固定比例集成两类模型的得分，综合其对股票相对表现的判断。
+
+\subsection{LambdaRank排序学习}
+国债筛选更关注同日不同发行期次的相对顺序。LambdaRank将排序质量的变化纳入样本对的更新权重，使模型更重视可能影响前列标的选择的排序错误\cite{burges}。对于真实相关性较高的标的$i$与较低的标的$j$，成对逻辑损失可写为
+\begin{equation}\ell_{ij}=\log\!\left[1+\exp\{-\sigma(f_i-f_j)\}\right].\end{equation}
+其中$f_i$与$f_j$为模型得分，$\sigma$控制得分差对损失的影响。LambdaRank进一步按交换两个标的后排序质量的变化加权，使前列资产的排序错误受到更多关注\cite{burges}。
+
+\subsection{强化学习与PPO}
+资产配置可表示为马尔可夫决策过程：状态$s_k$包含市场和组合信息，动作$a_k$对应配置选择，奖励$r_k$反映下一持有期的收益与风险变化。策略$\pi_\theta(a\mid s)$的目标是最大化期望折扣回报\cite{sutton}：
+\begin{equation}J(\theta)=\E_{\pi_\theta}\left[\sum_{k=0}^{\infty}\gamma^kr_k\right],\qquad0\leq\gamma<1.\end{equation}
+Actor给出动作分布，Critic估计状态价值$V_\psi(s)$。优势函数衡量某一动作相对当前状态平均价值的改善。本文使用广义优势估计（GAE）\cite{gae}：
+\begin{equation}\delta_k=r_k+\gamma V_\psi(s_{k+1})-V_\psi(s_k),\qquad
+\widehat A_k=\sum_{l\geq0}(\gamma\lambda)^l\delta_{k+l}.\end{equation}
+参数$\lambda$决定较远期反馈的影响程度，用来平衡估计的稳定性与及时性。
+
+PPO通过限制新旧策略的概率比，缓和一次更新造成的策略变化\cite{ppo}。令
+\begin{equation}\rho_k(\theta)=\frac{\pi_\theta(a_k\mid s_k)}{\pi_{\theta_{\rm old}}(a_k\mid s_k)},\end{equation}
+其裁剪目标为
+\begin{equation}\label{eq:ppo-clip}L^{\mathrm{clip}}(\theta)=\E_k\!\left[\min\!\left\{\rho_k\widehat A_k,
+\operatorname{clip}(\rho_k,1-\epsilon,1+\epsilon)\widehat A_k\right\}\right].\end{equation}
+当动作带来正优势时，更新倾向于提高其概率；负优势则对应降低概率。裁剪削弱过大的单次调整，但并不直接约束资产权重或CVaR。投资组合的风险限制仍需由独立的配置约束表达。
+
+\subsection{隐马尔可夫模型}
+HMM假设观测序列由不可直接观察的市场状态驱动\cite{rabiner}。设隐状态$z_t\in\{1,\ldots,K\}$、状态转移概率为$A_{ij}$，观测向量为$o_t$，则
+\begin{equation}\Pr(z_t=j\mid z_{t-1}=i)=A_{ij},\qquad o_t\mid z_t=j\sim b_j(\cdot).\end{equation}
+当前状态的过滤概率只使用截至$t$的观测。若上一期概率为$p_{t-1,i}$，其递推为
+\begin{equation}p_{t,j}=\frac{b_j(o_t)\sum_iA_{ij}p_{t-1,i}}
+{\sum_m b_m(o_t)\sum_iA_{im}p_{t-1,i}}.\end{equation}
+该形式将状态持续性与新增观测结合。对于资产配置，状态概率比单一硬分类保留了更多不确定性信息：模型可以同时对多个市场状态赋予非零概率，再据此形成连续的仓位偏好。本文采用向前过滤而非利用完整区间的事后平滑，使配置依据与当时的信息集合相一致。

@@ -1,0 +1,18 @@
+{
+  "status": "user_approved",
+  "source_run": "artifacts/joint-ppo/bond28-v1",
+  "proposed_entry": "scripts/run_joint_bond28_transition.py",
+  "proposed_output": "artifacts/joint-ppo/bond28-transition-v1",
+  "change": "allow old nonselected bonds to be retained proportionally, reduce only",
+  "keep_cvar_budget": true,
+  "keep_turnover_cap": 0.5,
+  "selected_bonds_equal_weight": true,
+  "ppo_training_from_scratch": true,
+  "rerun_frozen_policy_under_same_transition": true,
+  "diagnostic_turnover": 0.405985355515873,
+  "diagnostic_cvar": 0.00494017298573521,
+  "diagnostic_budget": 0.0195553945733938,
+  "single_state_check_only": true,
+  "approved_on": "2026-11-28",
+  "authorization": "用户选择A：采用旧债逐步退出，重跑对照并从头训练PPO"
+}

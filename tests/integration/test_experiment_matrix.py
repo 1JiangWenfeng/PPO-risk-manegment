@@ -75,9 +75,9 @@ DIMENSION_LEAVES: dict[str, frozenset[tuple[Any, ...]]] = {
 RUN_LEAF_VALUES: dict[str, dict[tuple[Any, ...], float]] = {
     "cvar_90_252": {("cvar", "alpha"): 0.90, ("cvar", "scenarios"): 252},
     "cvar_95_504": {("cvar", "alpha"): 0.95, ("cvar", "scenarios"): 504},
-    "cost_5bp": {("cost", "per_side_rate"): 0.005},
-    "cost_20bp": {("cost", "per_side_rate"): 0.020},
-    "cost_30bp": {("cost", "per_side_rate"): 0.030},
+    "cost_5bp": {("cost", "per_side_rate"): 0.0005},
+    "cost_20bp": {("cost", "per_side_rate"): 0.002},
+    "cost_30bp": {("cost", "per_side_rate"): 0.003},
     "turnover_30": {("turnover", "cap"): 0.30},
     "turnover_70": {("turnover", "cap"): 0.70},
     "pool_500": {("universe", "size"): 500},
@@ -582,7 +582,7 @@ def test_run_ids_are_stable_and_sensitive_to_the_cost_rate(
                 {
                     "label": "cost_20bp_copy",
                     "dimension": "cost",
-                    "cost": {"per_side_rate": 0.020},
+                    "cost": {"per_side_rate": 0.002},
                 }
             ],
         },
