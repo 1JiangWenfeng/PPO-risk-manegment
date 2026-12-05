@@ -79,3 +79,6 @@ client_secret*.json
 *.fls
 *.fdb_latexmk
 *.xdv
+
+# 公开展示的最终研究报告
+!/docs/report/多资产配置风险管理研究报告_v1.4.pdf
